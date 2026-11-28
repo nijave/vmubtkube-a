@@ -150,9 +150,9 @@ spec:
               trace_statements: &strip_coding_agent_k8s_attrs
                 - context: resource
                   conditions:
-                    - attributes["telemetry.source"] == "coding-agent"
+                    - resource.attributes["telemetry.source"] == "coding-agent"
                   statements:
-                    - delete_matching_keys(attributes, "^(k8s|container)\\.")
+                    - delete_matching_keys(resource.attributes, "^(k8s|container)\\.")
               log_statements: *strip_coding_agent_k8s_attrs
 
           receivers:

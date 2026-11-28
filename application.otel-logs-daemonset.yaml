@@ -102,12 +102,12 @@ spec:
               log_statements:
                 - context: resource
                   statements:
-                    - set(attributes["service.name"], attributes["k8s.deployment.name"])  where attributes["service.name"] == nil and attributes["k8s.deployment.name"]  != nil
-                    - set(attributes["service.name"], attributes["k8s.daemonset.name"])   where attributes["service.name"] == nil and attributes["k8s.daemonset.name"]   != nil
-                    - set(attributes["service.name"], attributes["k8s.statefulset.name"]) where attributes["service.name"] == nil and attributes["k8s.statefulset.name"] != nil
-                    - set(attributes["service.name"], attributes["k8s.job.name"])         where attributes["service.name"] == nil and attributes["k8s.job.name"]         != nil
-                    - set(attributes["service.name"], attributes["k8s.cronjob.name"])     where attributes["service.name"] == nil and attributes["k8s.cronjob.name"]     != nil
-                    - set(attributes["service.name"], attributes["k8s.container.name"])   where attributes["service.name"] == nil and attributes["k8s.container.name"]  != nil
+                    - set(resource.attributes["service.name"], resource.attributes["k8s.deployment.name"])  where resource.attributes["service.name"] == nil and resource.attributes["k8s.deployment.name"]  != nil
+                    - set(resource.attributes["service.name"], resource.attributes["k8s.daemonset.name"])   where resource.attributes["service.name"] == nil and resource.attributes["k8s.daemonset.name"]   != nil
+                    - set(resource.attributes["service.name"], resource.attributes["k8s.statefulset.name"]) where resource.attributes["service.name"] == nil and resource.attributes["k8s.statefulset.name"] != nil
+                    - set(resource.attributes["service.name"], resource.attributes["k8s.job.name"])         where resource.attributes["service.name"] == nil and resource.attributes["k8s.job.name"]         != nil
+                    - set(resource.attributes["service.name"], resource.attributes["k8s.cronjob.name"])     where resource.attributes["service.name"] == nil and resource.attributes["k8s.cronjob.name"]     != nil
+                    - set(resource.attributes["service.name"], resource.attributes["k8s.container.name"])   where resource.attributes["service.name"] == nil and resource.attributes["k8s.container.name"]  != nil
 
           exporters:
             otlp:
