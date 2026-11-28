@@ -10,9 +10,11 @@
 #  - A NATS user is "CN=<certificate commonName>". Adding a client = one
 #    Certificate on ClusterIssuer nats-ca + one user entry below.
 #  - A client subscribes under its own inbox prefix only:
-#    `subscribe: ["_INBOX.<user name>.>"]`, never `_INBOX.>`. The client sets
-#    the same prefix (nats-py `inbox_prefix`, the `nats` CLI
-#    `--inbox-prefix`), and a JetStream subscriber uses its own prefix too.
+#    `subscribe: ["_INBOX.<commonName>.>"]`, using the commonName of its
+#    certificate (the token after `CN=`). The client sets the same prefix
+#    (nats-py `inbox_prefix`, the `nats` CLI `--inbox-prefix`), and a JetStream
+#    subscriber uses its own prefix too. Never a bare `_INBOX.>`; a user with
+#    no `permissions` block (nats-operator) gets it implicitly.
 #  - Workload users get no "$JS.API.>" permission: it allows stream delete
 #    and purge across the whole account.
 #  - Create streams with --replicas 3; the server does not enforce it.

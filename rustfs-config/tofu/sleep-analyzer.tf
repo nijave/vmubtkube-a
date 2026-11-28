@@ -14,10 +14,10 @@
 # anything; the one rule per bucket aborts multipart uploads that never
 # finished.
 #
-# Secret s3-<user> goes to namespace sleep-analyzer, which binds ClusterRole
-# rustfs-config-secret-writer to the reconciler (README.md, "Adding a
-# consumer"). The buckets are fixed in the clients' own settings, so the
-# Secrets carry no BUCKET field.
+# Secret s3-<user> goes to namespace sleep-analyzer, whose Role gives the
+# reconciler write access to the three names only (README.md, "A consumer with
+# a shape of its own"). The buckets are fixed in the clients' own settings, so
+# the Secrets carry no BUCKET field.
 locals {
   sleep_namespace = "sleep-analyzer"
   sleep_buckets   = toset(["sleep-recordings", "sleep-results"])
