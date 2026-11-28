@@ -133,13 +133,12 @@ secret).
   stored costs two on the shared `midline` pool. The zvols are thin, so pool
   space is the real limit; `RustfsHACapacity` warns at 80% of usable.
 - **Not backed up.** NAS snapshots and replication skip the zvols. A consumer that needs a backup copies its bucket elsewhere.
-- **LAN uploads (open issue, 2026-11).** Uploads over about 64KB from LAN
-  hosts to any ClusterIP stall for about 52 seconds on HTTP/1.1 and fail on
-  HTTP/2. The likely cause, not yet confirmed on the router: LAN clients
-  send through the router and replies return direct, so its firewall sees
-  one direction only. In-cluster clients and LAN
-  downloads work. Until the router handles this, LAN uploads need
-  `--disable-http2` (rclone) and patience.
+- **LAN uploads (fixed 2026-11-28).** Uploads over about 64KB from LAN hosts
+  to any ClusterIP used to stall about 52 seconds. LAN clients send through
+  the router and replies return direct, and the router's automatic outbound
+  rule kept a strict pf state that never saw the SYN-ACK. A floating rule on
+  OPNsense (out on LAN to `k8s_routed`, sloppy state) fixed it; details and
+  the check are in the owner's notes (`opnsense-k8s-asymmetric-routing.md`).
 - **Descheduler.** The cluster descheduler evicts rustfs pods to balance
   nodes, one at a time under the PDB. Each eviction moves a zvol to another
   worker; the pod is back in well under a minute.
