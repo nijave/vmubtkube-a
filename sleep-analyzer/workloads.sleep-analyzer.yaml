@@ -40,7 +40,7 @@ spec:
       containers:
         - name: sleep-worker
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-worker
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-worker:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-worker:latest@sha256:1d038d784ca5a1eaa297c9d0b789d12d4b4c51dfaf7346c23dbfe82df4745056
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -167,7 +167,7 @@ spec:
       containers:
         - name: sleep-stager-ezscore
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:2e6c4feec6bce1a1c0024f93ef44bc56a276128f2b41cad50df518db8e006041
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -203,7 +203,7 @@ spec:
               # Marker in each result: the same pin as the image line above.
               # Renovate updates this value line with that image (same depName).
               # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:2e6c4feec6bce1a1c0024f93ef44bc56a276128f2b41cad50df518db8e006041
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -283,7 +283,7 @@ spec:
       containers:
         - name: sleep-stager-ensemble
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:703ec971011a3ba584546e3f24dbfa9aa6127f388e94a8a473e89681d2c71b06
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -319,7 +319,7 @@ spec:
               # Marker in each result: the same pin as the image line above.
               # Renovate updates this value line with that image (same depName).
               # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:703ec971011a3ba584546e3f24dbfa9aa6127f388e94a8a473e89681d2c71b06
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -399,7 +399,7 @@ spec:
       containers:
         - name: sleep-stager-sleepecg
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:a532a58a3f39d4bbd03c0156c298a78c4ca74e204606fe478157d71c8c881f49
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -435,7 +435,7 @@ spec:
               # Marker in each result: the same pin as the image line above.
               # Renovate updates this value line with that image (same depName).
               # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:a532a58a3f39d4bbd03c0156c298a78c4ca74e204606fe478157d71c8c881f49
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
