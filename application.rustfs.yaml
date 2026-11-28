@@ -275,8 +275,8 @@ spec:
                 exporters:
                   prometheus:
                     endpoint: 0.0.0.0:8889
-                    resource_to_telemetry_conversion:
-                      enabled: true
+                    resource_constant_labels:
+                      included: ["*"]
                 service:
                   telemetry:
                     logs:
@@ -293,6 +293,10 @@ spec:
               namespace: rustfs
               labels:
                 app: rustfs-metrics
+              annotations:
+                # otel-collector reads collector.yaml once at startup; roll the
+                # pod whenever the ConfigMap changes.
+                configmap.reloader.stakater.com/reload: rustfs-metrics
             spec:
               replicas: 1
               selector:
