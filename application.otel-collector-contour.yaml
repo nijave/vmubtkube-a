@@ -53,7 +53,7 @@ spec:
             zipkin: null
 
           exporters:
-            otlp:
+            otlp_grpc:
               endpoint: otel-collector.k8s.somemissing.info:4317
               tls:
                 insecure: false
@@ -65,7 +65,7 @@ spec:
               traces:
                 receivers: [otlp]
                 processors: [batch]
-                exporters: [otlp]
+                exporters: [otlp_grpc]
 
         ports:
           jaeger-compact:
