@@ -281,13 +281,14 @@
       "versioning": "regex:^(?<major>latest)$"
     },
     {
-      "description": "sleep-analyzer worker and stagers: self-built by the Woodpecker pipeline of the sleep-analyzer repository; latest = newest CI build of main, tracked by digest (docs/renovate-private-registry-datasource-design.md)",
+      "description": "sleep-analyzer worker and stagers: self-built by the Woodpecker pipeline of the sleep-analyzer repository; latest = newest CI build of main, tracked by digest (docs/renovate-private-registry-datasource-design.md). One group: the worker and the stagers refuse each other's unknown message fields, so their digests must move in one PR.",
       "matchPackageNames": [
         "registry.apps.nickv.me/nijave/sleep-analyzer-worker",
         "registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore",
         "registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble",
         "registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg"
       ],
+      "groupName": "sleep-analyzer images",
       "pinDigests": true,
       "versioning": "regex:^(?<major>latest)$"
     },

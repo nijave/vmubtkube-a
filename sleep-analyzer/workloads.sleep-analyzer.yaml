@@ -7,6 +7,10 @@ metadata:
     # Restart on a renewed NATS client certificate or a changed S3 key:
     # the process loads both once, at start.
     reloader.stakater.com/auto: "true"
+    # Wave 1: Argo CD applies this only once the stagers (wave 0) are running.
+    # A request sent before a stager is up waits in JetStream, and a slow first
+    # pull can cost one attempt for every night already waiting.
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     app: sleep-worker
 spec:
@@ -37,7 +41,9 @@ spec:
         - name: sleep-worker
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-worker
           image: registry.apps.nickv.me/nijave/sleep-analyzer-worker:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          imagePullPolicy: Always
+          # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
+          # does not need the registry while a certificate renews.
+          imagePullPolicy: IfNotPresent
           env:
             - name: SLEEP_NATS_URL
               value: tls://nats.k8s.somemissing.info:4222
@@ -92,8 +98,11 @@ spec:
             requests:
               cpu: 500m
               memory: 2Gi
+              # Matches the scratch volume's sizeLimit below.
+              ephemeral-storage: 8Gi
             limits:
               memory: 6Gi
+              ephemeral-storage: 8Gi
           volumeMounts:
             - name: nats-tls
               mountPath: /nats-tls
@@ -128,6 +137,8 @@ metadata:
     # Restart on a renewed NATS client certificate or a changed S3 key:
     # the process loads both once, at start.
     reloader.stakater.com/auto: "true"
+    # Wave 0: the stagers start before the worker (sleep-worker, wave 1).
+    argocd.argoproj.io/sync-wave: "0"
   labels:
     app: sleep-stager-ezscore
 spec:
@@ -156,7 +167,9 @@ spec:
         - name: sleep-stager-ezscore
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore
           image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          imagePullPolicy: Always
+          # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
+          # does not need the registry while a certificate renews.
+          imagePullPolicy: IfNotPresent
           env:
             - name: SLEEP_NATS_URL
               value: tls://nats.k8s.somemissing.info:4222
@@ -186,7 +199,10 @@ spec:
                   name: s3-sleep-stager
                   key: AWS_SECRET_ACCESS_KEY
             - name: SLEEP_IMAGE
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore
+              # Marker in each result: the same pin as the image line above.
+              # Renovate updates this value line with that image (same depName).
+              # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -197,8 +213,11 @@ spec:
             requests:
               cpu: 250m
               memory: 1Gi
+              # Matches the scratch volume's sizeLimit below.
+              ephemeral-storage: 4Gi
             limits:
               memory: 3Gi
+              ephemeral-storage: 4Gi
           volumeMounts:
             - name: nats-tls
               mountPath: /nats-tls
@@ -233,6 +252,8 @@ metadata:
     # Restart on a renewed NATS client certificate or a changed S3 key:
     # the process loads both once, at start.
     reloader.stakater.com/auto: "true"
+    # Wave 0: the stagers start before the worker (sleep-worker, wave 1).
+    argocd.argoproj.io/sync-wave: "0"
   labels:
     app: sleep-stager-ensemble
 spec:
@@ -261,7 +282,9 @@ spec:
         - name: sleep-stager-ensemble
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble
           image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          imagePullPolicy: Always
+          # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
+          # does not need the registry while a certificate renews.
+          imagePullPolicy: IfNotPresent
           env:
             - name: SLEEP_NATS_URL
               value: tls://nats.k8s.somemissing.info:4222
@@ -291,7 +314,10 @@ spec:
                   name: s3-sleep-stager
                   key: AWS_SECRET_ACCESS_KEY
             - name: SLEEP_IMAGE
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble
+              # Marker in each result: the same pin as the image line above.
+              # Renovate updates this value line with that image (same depName).
+              # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -302,8 +328,11 @@ spec:
             requests:
               cpu: 250m
               memory: 1500Mi
+              # Matches the scratch volume's sizeLimit below.
+              ephemeral-storage: 4Gi
             limits:
               memory: 4Gi
+              ephemeral-storage: 4Gi
           volumeMounts:
             - name: nats-tls
               mountPath: /nats-tls
@@ -338,6 +367,8 @@ metadata:
     # Restart on a renewed NATS client certificate or a changed S3 key:
     # the process loads both once, at start.
     reloader.stakater.com/auto: "true"
+    # Wave 0: the stagers start before the worker (sleep-worker, wave 1).
+    argocd.argoproj.io/sync-wave: "0"
   labels:
     app: sleep-stager-sleepecg
 spec:
@@ -366,7 +397,9 @@ spec:
         - name: sleep-stager-sleepecg
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg
           image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          imagePullPolicy: Always
+          # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
+          # does not need the registry while a certificate renews.
+          imagePullPolicy: IfNotPresent
           env:
             - name: SLEEP_NATS_URL
               value: tls://nats.k8s.somemissing.info:4222
@@ -396,7 +429,10 @@ spec:
                   name: s3-sleep-stager
                   key: AWS_SECRET_ACCESS_KEY
             - name: SLEEP_IMAGE
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg
+              # Marker in each result: the same pin as the image line above.
+              # Renovate updates this value line with that image (same depName).
+              # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:0000000000000000000000000000000000000000000000000000000000000000
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -407,8 +443,11 @@ spec:
             requests:
               cpu: 250m
               memory: 256Mi
+              # Matches the scratch volume's sizeLimit below.
+              ephemeral-storage: 4Gi
             limits:
               memory: 1Gi
+              ephemeral-storage: 4Gi
           volumeMounts:
             - name: nats-tls
               mountPath: /nats-tls
