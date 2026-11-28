@@ -55,10 +55,24 @@ tofu fmt -check -recursive
    namespace holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
    `AWS_ENDPOINT_URL`, `AWS_REGION` and `BUCKET`.
 
+If the namespace and its RoleBinding arrive after the Sync-hook Job's pod
+has started, the pod fails writing the Secret and Kubernetes retries it. The
+Job allows 8 failures, about 25 minutes with the default pod back-off (10 s,
+20 s, 40 s, ... capped at 6 min), so a consumer's namespace that syncs late
+still gets its Secret with no manual step.
+
 The policy allows the consumer's own bucket only, and not `CreateBucket`.
 Clients that create the bucket before an upload (rclone by default) need that
 turned off: `--s3-no-check-bucket` for rclone, `no_check_bucket = true` in its
 config.
+
+### A consumer with a shape of its own
+
+`local.consumers` gives one user one bucket. A consumer whose users share
+buckets or need rights per prefix gets a file of its own in `tofu/`, listed
+in `kustomization.yaml`, with the same resources and the same Secret shape:
+`tofu/sleep-analyzer.tf` (two buckets, three users, a lifecycle rule that
+aborts unfinished multipart uploads). Its Secrets carry no `BUCKET`.
 
 ## Removing a consumer
 
