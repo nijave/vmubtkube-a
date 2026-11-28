@@ -1,0 +1,79 @@
+# One NATS client certificate per workload, from the NATS client CA
+# (nats-pki.yaml). The NATS server maps the common name to the user
+# "CN=<commonName>"; each name has a user entry in application.nats.yaml with
+# the subjects that `sleep-analyzer events permissions` prints (health/sleep).
+# No SANs: with a SAN present, verify_and_map would match that and not the
+# subject. The pods mount the Secrets; Reloader restarts a Deployment when
+# cert-manager renews its certificate. The capture box's certificate is
+# nats-device-sleep-capture in namespace nats (nats-pki.yaml).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sleep-worker
+  namespace: sleep-analyzer
+spec:
+  secretName: sleep-worker-nats-tls
+  commonName: sleep-worker
+  usages:
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: nats-ca
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sleep-stager-ezscore
+  namespace: sleep-analyzer
+spec:
+  secretName: sleep-stager-ezscore-nats-tls
+  commonName: sleep-stager-ezscore
+  usages:
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: nats-ca
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sleep-stager-ensemble
+  namespace: sleep-analyzer
+spec:
+  secretName: sleep-stager-ensemble-nats-tls
+  commonName: sleep-stager-ensemble
+  usages:
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: nats-ca
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sleep-stager-sleepecg
+  namespace: sleep-analyzer
+spec:
+  secretName: sleep-stager-sleepecg-nats-tls
+  commonName: sleep-stager-sleepecg
+  usages:
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: nats-ca
+    group: cert-manager.io

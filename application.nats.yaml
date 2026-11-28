@@ -9,6 +9,12 @@
 #    merge REPLACES the list and drops the chart's config, data and TLS mounts.
 #  - A NATS user is "CN=<certificate commonName>". Adding a client = one
 #    Certificate on ClusterIssuer nats-ca + one user entry below.
+#  - A client subscribes under its own inbox prefix only:
+#    `subscribe: ["_INBOX.<commonName>.>"]`, using the commonName of its
+#    certificate (the token after `CN=`). The client sets the same prefix
+#    (nats-py `inbox_prefix`, the `nats` CLI `--inbox-prefix`), and a JetStream
+#    subscriber uses its own prefix too. Never a bare `_INBOX.>`; a user with
+#    no `permissions` block (nats-operator) gets it implicitly.
 #  - Workload users get no "$JS.API.>" permission: it allows stream delete
 #    and purge across the whole account.
 #  - Create streams with --replicas 3; the server does not enforce it.
@@ -81,6 +87,53 @@ spec:
                 jetstream: enabled
                 users:
                   - user: CN=nats-operator
+                  # sleep-analyzer (health/sleep). Each list is what
+                  # `sleep-analyzer events permissions` prints; each client
+                  # subscribes under its own inbox prefix only. nats-operator
+                  # creates the streams and consumers (`sleep-analyzer events
+                  # setup`). sleep-capture is the LAN box (Certificate
+                  # nats-device-sleep-capture in nats-pki.yaml); the other
+                  # four are Certificates in namespace sleep-analyzer.
+                  - user: CN=sleep-capture
+                    permissions:
+                      publish: ["sleep.night.*.finished"]
+                      subscribe: ["_INBOX.sleep-capture.>"]
+                  - user: CN=sleep-worker
+                    permissions:
+                      publish:
+                        - "sleep.night.*.finished"
+                        - "sleep.night.*.stage.*.request"
+                        - "$JS.API.CONSUMER.INFO.SLEEP_FINISHED.sleep-worker"
+                        - "$JS.API.CONSUMER.MSG.NEXT.SLEEP_FINISHED.sleep-worker"
+                        - "$JS.ACK.SLEEP_FINISHED.sleep-worker.>"
+                        - "$JS.API.CONSUMER.INFO.SLEEP_STAGE.sleep-worker-done"
+                        - "$JS.API.CONSUMER.MSG.NEXT.SLEEP_STAGE.sleep-worker-done"
+                        - "$JS.ACK.SLEEP_STAGE.sleep-worker-done.>"
+                      subscribe: ["_INBOX.sleep-worker.>"]
+                  - user: CN=sleep-stager-ezscore
+                    permissions:
+                      publish:
+                        - "sleep.night.*.stage.ezscore.done"
+                        - "$JS.API.CONSUMER.INFO.SLEEP_STAGE.sleep-stager-ezscore"
+                        - "$JS.API.CONSUMER.MSG.NEXT.SLEEP_STAGE.sleep-stager-ezscore"
+                        - "$JS.ACK.SLEEP_STAGE.sleep-stager-ezscore.>"
+                      subscribe: ["_INBOX.sleep-stager-ezscore.>"]
+                  - user: CN=sleep-stager-ensemble
+                    permissions:
+                      publish:
+                        - "sleep.night.*.stage.ensemble.done"
+                        - "$JS.API.CONSUMER.INFO.SLEEP_STAGE.sleep-stager-ensemble"
+                        - "$JS.API.CONSUMER.MSG.NEXT.SLEEP_STAGE.sleep-stager-ensemble"
+                        - "$JS.ACK.SLEEP_STAGE.sleep-stager-ensemble.>"
+                      subscribe: ["_INBOX.sleep-stager-ensemble.>"]
+                  - user: CN=sleep-stager-sleepecg
+                    permissions:
+                      publish:
+                        - "sleep.night.*.stage.sleepecg.done"
+                        - "$JS.API.CONSUMER.INFO.SLEEP_STAGE.sleep-stager-sleepecg"
+                        - "$JS.API.CONSUMER.MSG.NEXT.SLEEP_STAGE.sleep-stager-sleepecg"
+                        - "$JS.ACK.SLEEP_STAGE.sleep-stager-sleepecg.>"
+                      subscribe: ["_INBOX.sleep-stager-sleepecg.>"]
         container:
           env:
             GOMEMLIMIT: 900MiB

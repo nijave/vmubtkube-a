@@ -315,11 +315,18 @@ accounts:
       - user: CN=nats-lan-test   # temporary, removed after acceptance
         permissions:
           publish: ["lantest.>"]
-          subscribe: ["lantest.>", "_INBOX.>"]
+          subscribe: ["lantest.>", "_INBOX.nats-lan-test.>"]
 ```
 
 A user with no `permissions` block has full access inside `APP`, which is
 what `nats-operator` needs and what a workload must not have.
+
+Reply inboxes are per user: `subscribe` on `_INBOX.<commonName>.>` only,
+never `_INBOX.>`, and the client sets the same prefix (nats-py
+`inbox_prefix`, the `nats` CLI `--inbox-prefix`; a JetStream subscriber
+uses its own prefix too). A shared `_INBOX.>` grant lets any client read
+another client's replies, and the per-user prefix keeps each one inside its
+own subjects.
 
 Workload users get no `$JS.API.>` access. That prefix covers stream delete
 and purge for every stream in the account, whatever the data-subject limits

@@ -166,3 +166,29 @@ spec:
     kind: ClusterIssuer
     name: nats-ca
     group: cert-manager.io
+---
+# LAN device: the sleep-analyzer capture box (piiot). NATS user
+# CN=sleep-capture in application.nats.yaml. The Ansible play in
+# ~/Documents/workspace/misc/ansible (piiot.yml) reads this Secret on the
+# controller each time it runs and installs tls.crt and tls.key on the box;
+# the box exports nats_client_cert_* for the device alerts. The name prefix
+# nats-device- puts it in the inventory of NatsClientCertMetricsMissing.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: nats-device-sleep-capture
+  namespace: nats
+spec:
+  secretName: nats-device-sleep-capture-tls
+  commonName: sleep-capture
+  duration: 8760h
+  renewBefore: 720h
+  usages:
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: nats-ca
+    group: cert-manager.io

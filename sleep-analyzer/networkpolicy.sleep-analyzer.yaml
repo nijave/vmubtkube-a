@@ -1,0 +1,14 @@
+# The worker and the stagers listen on no port: they only dial out, to NATS
+# (nats.k8s.somemissing.info:4222) and RustFS (s3.k8s.somemissing.info:443).
+# Nothing may connect to them. Egress stays open, as in every namespace of
+# this repository; the NATS and RustFS policies admit any source on their
+# client ports, and the client certificate and the S3 key decide access.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-ingress
+  namespace: sleep-analyzer
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress

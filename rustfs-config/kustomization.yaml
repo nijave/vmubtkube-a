@@ -14,4 +14,5 @@ configMapGenerator:
     files:
       - tofu/main.tf
       - tofu/consumers.tf
+      - tofu/sleep-analyzer.tf
       - tofu/.terraform.lock.hcl
