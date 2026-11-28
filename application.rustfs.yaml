@@ -277,6 +277,11 @@ spec:
                     endpoint: 0.0.0.0:8889
                     resource_constant_labels:
                       included: ["*"]
+                      # rustfs sets process.pid on both the OTel resource and
+                      # its rustfs_system_process_* datapoints; client_golang
+                      # rejects metrics whose variable labels collide with a
+                      # constant label.
+                      excluded: ["process.pid"]
                 service:
                   telemetry:
                     logs:
