@@ -293,6 +293,10 @@ spec:
               namespace: rustfs
               labels:
                 app: rustfs-metrics
+              annotations:
+                # otel-collector reads collector.yaml once at startup; roll the
+                # pod whenever the ConfigMap changes.
+                configmap.reloader.stakater.com/reload: rustfs-metrics
             spec:
               replicas: 1
               selector:
