@@ -213,12 +213,12 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 1Gi
+              memory: 3Gi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
             limits:
-              memory: 3Gi
+              memory: 8Gi
               ephemeral-storage: 6Gi
           volumeMounts:
             - name: nats-tls
@@ -329,12 +329,12 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 1500Mi
+              memory: 6Gi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
             limits:
-              memory: 4Gi
+              memory: 12Gi
               ephemeral-storage: 6Gi
           volumeMounts:
             - name: nats-tls
