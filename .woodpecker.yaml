@@ -75,7 +75,7 @@ steps:
 
   prepare:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     depends_on: [cache-restore]
     # Single writer for the caches the validating steps read, so neither of them
     # pays for a 734 MB schema clone or ~27 chart downloads, and neither races
@@ -109,7 +109,7 @@ steps:
 
   validate:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     depends_on: [prepare]
     environment:
       # renovate: datasource=github-releases depName=yannh/kubeconform
@@ -123,7 +123,7 @@ steps:
 
   validate-pluto:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     environment:
       # renovate: datasource=github-releases depName=FairwindsOps/pluto
       PLUTO_VERSION: v5.24.0
@@ -133,7 +133,7 @@ steps:
 
   validate-helm:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     depends_on: [prepare]
     when:
       - event: pull_request
@@ -156,7 +156,7 @@ steps:
 
   validate-prom-selectors:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     depends_on: [prepare]
     # No `when:` path filter: any manifest can add, fix, or orphan a
     # monitoring resource (and the rendered Helm Applications feed the check).
@@ -170,7 +170,7 @@ steps:
 
   validate-prom-rules:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     # Reads the object list validate-prom-selectors wrote, so Helm-rendered
     # rules (kube-prometheus-stack) are checked without rendering twice.
     depends_on: [validate-prom-selectors]
@@ -194,7 +194,7 @@ steps:
 
   vendir-sync:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     # No `when:` filter: mirror-images depends_on this step, and Woodpecker
     # rejects a DAG whose dependency is filtered out by conditions. The
     # equivalent gating (PR event + vendir file changes) lives in the script.
@@ -212,7 +212,7 @@ steps:
 
   vendir-push:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.2
+    image: alpine/k8s:1.37.3
     # Gated to pull_request so the PR-only deploy-key secret is never evaluated
     # on push events. Nothing depends_on this step, so filtering it out on push
     # keeps the DAG valid. vendir-sync signals it via .tmp/vendir-push-needed.
