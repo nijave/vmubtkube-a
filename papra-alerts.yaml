@@ -1,0 +1,59 @@
+# Alerts for the Papra document archive stack (namespace papra,
+# application.papra.yaml). Papra 26.7.1 has no native Prometheus /metrics
+# endpoint, so availability, crash loops, and PVC usage come from
+# kube-state-metrics and kubelet volume metrics. KSM series are aggregated with
+# min/max by (...) to collapse duplicate series from the two KSM replicas.
+# VolSync backup freshness is covered automatically by VolSyncVolumeOutOfSync
+# in volsync-alerts.yaml.
+# Design: docs/superpowers/specs/2026-12-03-papra-design.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: papra
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: papra
+      rules:
+        - alert: PapraUnavailable
+          expr: min by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="papra", deployment="papra"}) < 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Papra deployment has no available replicas
+            description: >-
+              Deployment papra/papra has {{ $value }} available replicas for
+              over 10m. Check pod status and bootstrap/papra logs: kubectl -n
+              papra get pods && kubectl -n papra logs deploy/papra
+              --all-containers.
+        - alert: PapraRestartLooping
+          expr: max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="papra", container=~"papra|docling"}[30m])) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "Papra stack container {{ $labels.container }} in pod {{ $labels.pod }} is restarting repeatedly"
+            description: >-
+              Container {{ $labels.container }} in papra/{{ $labels.pod }}
+              restarted more than twice in 30m. Check OOM kills or config
+              errors: kubectl -n papra describe pod {{ $labels.pod }} &&
+              kubectl -n papra logs {{ $labels.pod }} -c {{ $labels.container }}
+              --previous.
+        - alert: PapraPVCAlmostFull
+          expr: >-
+            max by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_used_bytes{namespace="papra", persistentvolumeclaim="papra"}
+              /
+              kubelet_volume_stats_capacity_bytes{namespace="papra", persistentvolumeclaim="papra"}
+            ) > 0.8
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Papra PVC is over 80% full
+            description: >-
+              PVC papra/papra is {{ $value | humanizePercentage }} full. Expand
+              persistence.size in papra/application.papra-app.yaml or clean up
+              trashed documents.

@@ -1,0 +1,101 @@
+# Unit tests for papra-alerts.yaml (PrometheusRule monitoring/papra).
+# Feeds series from two kube-state-metrics replicas (distinct instance labels)
+# and a decoy namespace to verify aggregation deduplication and scoping.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files:
+  - monitoring/papra.yaml
+evaluation_interval: 1m
+tests:
+  - name: healthy papra and docling, nothing fires
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="papra",deployment="papra",instance="10.0.0.1:8080"}'
+        values: '1+0x120'
+      - series: 'kube_deployment_status_replicas_available{namespace="papra",deployment="papra",instance="10.0.0.2:8080"}'
+        values: '1+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="papra",pod="papra-abc",container="papra",instance="10.0.0.1:8080"}'
+        values: '0+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="papra",pod="docling-xyz",container="docling",instance="10.0.0.1:8080"}'
+        values: '0+0x120'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="papra",persistentvolumeclaim="papra"}'
+        values: '10e9+0x120'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="papra",persistentvolumeclaim="papra"}'
+        values: '20e9+0x120'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: PapraUnavailable, exp_alerts: []}
+      - {eval_time: 2h, alertname: PapraRestartLooping, exp_alerts: []}
+      - {eval_time: 2h, alertname: PapraPVCAlmostFull, exp_alerts: []}
+
+  - name: papra unavailable for 10m fires once across dual KSM replicas
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="papra",deployment="papra",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="papra",deployment="papra",instance="10.0.0.2:8080"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: PapraUnavailable, exp_alerts: []}
+      - eval_time: 15m
+        alertname: PapraUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: papra
+              deployment: papra
+            exp_annotations:
+              summary: Papra deployment has no available replicas
+              description: >-
+                Deployment papra/papra has 0 available replicas for over 10m.
+                Check pod status and bootstrap/papra logs: kubectl -n papra get
+                pods && kubectl -n papra logs deploy/papra --all-containers.
+
+  - name: docling restart looping fires; other namespaces and containers ignored
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="papra",pod="docling-xyz",container="docling",instance="10.0.0.1:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="papra",pod="docling-xyz",container="docling",instance="10.0.0.2:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="other-1",container="papra",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="papra",pod="volsync-src-papra",container="restic",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PapraRestartLooping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: papra
+              pod: docling-xyz
+              container: docling
+            exp_annotations:
+              summary: "Papra stack container docling in pod docling-xyz is restarting repeatedly"
+              description: >-
+                Container docling in papra/docling-xyz restarted more than twice
+                in 30m. Check OOM kills or config errors: kubectl -n papra
+                describe pod docling-xyz && kubectl -n papra logs docling-xyz -c
+                docling --previous.
+
+  - name: papra PVC over 80 percent for 1h fires; 80 percent or below stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_used_bytes{namespace="papra",persistentvolumeclaim="papra"}'
+        values: '16e9+0x30 17e9+0x90'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="papra",persistentvolumeclaim="papra"}'
+        values: '20e9+0x121'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: PapraPVCAlmostFull, exp_alerts: []}
+      - {eval_time: 1h, alertname: PapraPVCAlmostFull, exp_alerts: []}
+      - eval_time: 2h
+        alertname: PapraPVCAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: papra
+              persistentvolumeclaim: papra
+            exp_annotations:
+              summary: Papra PVC is over 80% full
+              description: >-
+                PVC papra/papra is 85% full. Expand persistence.size in
+                papra/application.papra-app.yaml or clean up trashed documents.

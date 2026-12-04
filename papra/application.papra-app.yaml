@@ -1,0 +1,122 @@
+# Papra document archive installed via the HelmForge papra chart.
+# Design: docs/superpowers/specs/2026-12-03-papra-design.md
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: papra-app
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: papra
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - PruneLast=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    retry:
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m0s
+      limit: 2
+  source:
+    # Official HelmForge OCI registry (matches immich/application.immich.yaml).
+    # Using OCI avoids Helm colliding bare chart name `papra` with the local
+    # `./papra/` directory during `.ci/validate-helm.sh` (`helm --repo ... papra`).
+    repoURL: ghcr.io/helmforgedev/helm
+    chart: papra
+    # Leave image.tag unset so the official rootless image tracks the chart's
+    # appVersion (26.7.1-rootless in chart 1.0.4).
+    targetRevision: 1.0.4
+    helm:
+      releaseName: papra
+      valuesObject:
+        fullnameOverride: papra
+        replicaCount: 1
+        auth:
+          # mittwald-generated Secret in papra/secrets.yaml; required under
+          # ArgoCD because the chart's fallback uses Helm lookup().
+          existingSecret: papra-auth
+          secretKey: auth-secret
+          allowRegistration: false
+        bootstrap:
+          enabled: true
+          email: nick@venenga.com
+          name: Nick
+          existingSecret: papra-bootstrap
+          passwordKey: password
+        server:
+          port: 1221
+          # User-facing HTTPS/443 origin served by Contour HTTPProxy
+          # (papra/proxy.yaml); Papra itself speaks HTTP on 1221 inside cluster.
+          publicUrl: https://papra.apps.somemissing.info
+        storage:
+          driver: filesystem
+        persistence:
+          enabled: true
+          storageClass: zfs-generic-iscsi-csi
+          size: 20Gi
+          accessModes:
+            - ReadWriteOnce
+          retain: true
+          annotations:
+            argocd.argoproj.io/sync-options: Prune=confirm
+        extraEnv:
+          - name: CONTENT_EXTRACTION_STRATEGY
+            value: docling,internal
+          - name: DOCLING_BASE_URL
+            value: http://docling.papra.svc.cluster.local:5001
+          - name: DOCLING_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: papra-docling-api-key
+                key: api-key
+          - name: DOCLING_OPTIONS
+            value: '{"ocr_lang":["en"]}'
+          - name: DOCUMENTS_OCR_LANGUAGES
+            value: eng
+          - name: AI_IS_ENABLED
+            value: "false"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 384Mi
+          limits:
+            # Drop chart default CPU limit to match cluster memory-limit-only
+            # convention.
+            cpu: null
+            memory: 1Gi
+        networkPolicy:
+          enabled: true
+          egressIsolation: true
+          ingressFrom:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: projectcontour
+              podSelector:
+                matchLabels:
+                  app: envoy
+            - podSelector: {}
+          dnsEgress:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchLabels:
+                  k8s-app: kube-dns
+          webEgress: []
+          extraEgress:
+            - to:
+                - podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: docling
+              ports:
+                - protocol: TCP
+                  port: 5001
