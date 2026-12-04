@@ -1,0 +1,63 @@
+# Public HTTPS/443 mTLS-fronted entrypoint for Papra: Contour Envoy terminates
+# TLS with a Let's Encrypt certificate and enforces a homelab client certificate
+# signed by ca-ha.apps.somemissing.info. python-envoy-authz verifies the cert
+# and records OTel spans, passing papra.apps.somemissing.info through untouched
+# until OIDC federation is added in a follow-up.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ca-ha-homelab-somemissing-info-tls
+  namespace: papra
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  data:
+  - secretKey: ca.crt
+    remoteRef:
+      conversionStrategy: Default
+      key: ca-ha.apps.somemissing.info
+      decodingStrategy: None
+      metadataPolicy: None
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: papra-apps-somemissing-info-cert
+  namespace: papra
+spec:
+  secretName: papra-apps-somemissing-info-tls
+  issuerRef:
+    name: cert-manager-webhook-dnsimple-production
+    kind: ClusterIssuer
+  commonName: &cn papra.apps.somemissing.info
+  dnsNames:
+    - *cn
+---
+apiVersion: projectcontour.io/v1
+kind: HTTPProxy
+metadata:
+  name: papra-apps-somemissing-info
+  namespace: papra
+spec:
+  virtualhost:
+    fqdn: papra.apps.somemissing.info
+    tls:
+      secretName: papra-apps-somemissing-info-tls
+      clientValidation:
+        caSecret: ca-ha-homelab-somemissing-info-tls
+        optionalClientCertificate: false
+    authorization:
+      extensionRef:
+        name: python-envoy-authz
+        namespace: projectcontour
+  routes:
+    - conditions:
+        - prefix: /
+      services:
+        - name: papra
+          port: 1221
+      timeoutPolicy:
+        response: 5m
+        idle: 300s
