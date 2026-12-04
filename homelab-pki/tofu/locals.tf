@@ -16,7 +16,7 @@ locals {
         primary_email              = "nick@venenga.com"
         additional_email_addresses = ["nijave@gmail.com"]
       }
-      devices = ["nick-desktop", "nick-ipad", "nick-xps", "nick-pixel7", "nick-p11pro"]
+      devices = ["nick-desktop", "nick-ipad", "nick-xps", "nick-pixel7", "nick-p11pro", "office-pc"]
     }
     kara = {
       key  = { algorithm = "RSA", size = 2048 }
