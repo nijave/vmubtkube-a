@@ -74,6 +74,14 @@ spec:
               value: "/tmp"
             - name: XDG_CACHE_HOME
               value: "/tmp/cache"
+            - name: HF_HOME
+              value: "/tmp/cache/huggingface"
+            - name: TORCH_HOME
+              value: "/tmp/cache/torch"
+            - name: HF_HUB_OFFLINE
+              value: "1"
+            - name: TRANSFORMERS_OFFLINE
+              value: "1"
             - name: DOCLING_SERVE_API_KEY
               valueFrom:
                 secretKeyRef:
