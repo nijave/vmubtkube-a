@@ -1,9 +1,24 @@
-# OpenTofu plugin cache + TF_DATA_DIR. Regenerable: plain prune, no backup;
-# a wiped cache just means one cold `tofu init`.
+# OpenTofu plugin cache + TF_DATA_DIR per reconciler. Regenerable: plain prune,
+# no backup; a wiped cache just means one cold `tofu init`. Separate RWO PVCs
+# prevent Multi-Attach deadlocks when both Sync-hook Jobs run concurrently and
+# keep each instance's TF_DATA_DIR isolated.
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: rustfs-config-tofu-cache
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: zfs-generic-iscsi-csi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rustfs-vmubthh01-config-tofu-cache
 spec:
   accessModes:
     - ReadWriteOnce

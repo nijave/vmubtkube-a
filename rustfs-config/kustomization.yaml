@@ -5,9 +5,10 @@ namespace: rustfs
 resources:
   - rbac.yaml
   - pvc.yaml
+  - external-secret-vmubthh01.yaml
   - reconcile.yaml
 
-# Hash-suffixed ConfigMap so any .tf/lock change re-rolls the Job/CronJob
+# Hash-suffixed ConfigMaps so any .tf/lock change re-rolls the Job/CronJob
 # that reference it (kustomize rewrites the configMap.name in pod specs).
 configMapGenerator:
   - name: rustfs-config-tofu-config
@@ -16,3 +17,10 @@ configMapGenerator:
       - tofu/consumers.tf
       - tofu/sleep-analyzer.tf
       - tofu/.terraform.lock.hcl
+  - name: rustfs-vmubthh01-config-tofu-config
+    files:
+      - tofu-vmubthh01/main.tf
+      - tofu-vmubthh01/buckets.tf
+      - tofu-vmubthh01/imports.tf
+      - tofu-vmubthh01/consumers.tf
+      - tofu-vmubthh01/.terraform.lock.hcl
