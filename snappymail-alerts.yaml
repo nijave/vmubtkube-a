@@ -1,0 +1,58 @@
+# Alerts for SnappyMail remote webmail (namespace default, snappymail.yaml).
+# SnappyMail has no native Prometheus /metrics endpoint, so availability, crash
+# loops, and PVC usage come from kube-state-metrics and kubelet volume metrics.
+# KSM series are aggregated with min/max by (...) to collapse duplicate series
+# from the two KSM replicas. VolSync backup freshness is covered automatically
+# by VolSyncVolumeOutOfSync in volsync-alerts.yaml.
+# Design: docs/superpowers/specs/2026-12-03-snappymail-design.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: snappymail
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: snappymail
+      rules:
+        - alert: SnappyMailUnavailable
+          expr: min by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="default", deployment="snappymail"}) < 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: SnappyMail deployment has no available replicas
+            description: >-
+              Deployment default/snappymail has {{ $value }} available replicas
+              for over 10m. Check pod status and logs: kubectl -n default get
+              pods -l app.kubernetes.io/name=snappymail && kubectl -n default
+              logs deploy/snappymail --all-containers.
+        - alert: SnappyMailRestartLooping
+          expr: max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="default", pod=~"snappymail-.*", container="snappymail"}[30m])) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "SnappyMail container {{ $labels.container }} in pod {{ $labels.pod }} is restarting repeatedly"
+            description: >-
+              Container {{ $labels.container }} in default/{{ $labels.pod }}
+              restarted more than twice in 30m. Check OOM kills or startup
+              errors: kubectl -n default describe pod {{ $labels.pod }} &&
+              kubectl -n default logs {{ $labels.pod }} -c {{ $labels.container }}
+              --previous.
+        - alert: SnappyMailPVCAlmostFull
+          expr: >-
+            max by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_used_bytes{namespace="default", persistentvolumeclaim="snappymail-data"}
+              /
+              kubelet_volume_stats_capacity_bytes{namespace="default", persistentvolumeclaim="snappymail-data"}
+            ) > 0.8
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: SnappyMail PVC is over 80% full
+            description: >-
+              PVC default/snappymail-data is {{ $value | humanizePercentage }}
+              full. Expand storage in snappymail.yaml or prune cached data under
+              /var/lib/snappymail.
