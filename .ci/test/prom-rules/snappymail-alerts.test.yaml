@@ -1,0 +1,111 @@
+# Unit tests for snappymail-alerts.yaml (PrometheusRule monitoring/snappymail).
+# Feeds series from two kube-state-metrics replicas (distinct instance labels)
+# and decoy workloads/PVCs in namespace default to verify aggregation
+# deduplication and scoping.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files:
+  - monitoring/snappymail.yaml
+evaluation_interval: 1m
+tests:
+  - name: healthy snappymail deployment, pod, and PVC stay quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="snappymail",instance="10.0.0.1:8080"}'
+        values: '1+0x120'
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="snappymail",instance="10.0.0.2:8080"}'
+        values: '1+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="snappymail-abc",container="snappymail",instance="10.0.0.1:8080"}'
+        values: '0+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="snappymail-abc",container="snappymail",instance="10.0.0.2:8080"}'
+        values: '0+0x120'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="default",persistentvolumeclaim="snappymail-data"}'
+        values: '2e9+0x120'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="default",persistentvolumeclaim="snappymail-data"}'
+        values: '5e9+0x120'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: SnappyMailUnavailable, exp_alerts: []}
+      - {eval_time: 2h, alertname: SnappyMailRestartLooping, exp_alerts: []}
+      - {eval_time: 2h, alertname: SnappyMailPVCAlmostFull, exp_alerts: []}
+
+  - name: snappymail unavailable for 10m fires once across dual KSM replicas; decoys ignored
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="snappymail",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="snappymail",instance="10.0.0.2:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="selfoss",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: SnappyMailUnavailable, exp_alerts: []}
+      - eval_time: 15m
+        alertname: SnappyMailUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: default
+              deployment: snappymail
+            exp_annotations:
+              summary: SnappyMail deployment has no available replicas
+              description: >-
+                Deployment default/snappymail has 0 available replicas for over
+                10m. Check pod status and logs: kubectl -n default get pods -l
+                app.kubernetes.io/name=snappymail && kubectl -n default logs
+                deploy/snappymail --all-containers.
+
+  - name: snappymail restart looping fires once across dual KSM replicas; decoys in default ignored
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="snappymail-abc",container="snappymail",instance="10.0.0.1:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="snappymail-abc",container="snappymail",instance="10.0.0.2:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="snappymail-abc",container="seed-domains",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="selfoss-xyz",container="selfoss",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="volsync-src-snappymail-data-1",container="restic",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SnappyMailRestartLooping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: default
+              pod: snappymail-abc
+              container: snappymail
+            exp_annotations:
+              summary: "SnappyMail container snappymail in pod snappymail-abc is restarting repeatedly"
+              description: >-
+                Container snappymail in default/snappymail-abc restarted more
+                than twice in 30m. Check OOM kills or startup errors: kubectl -n
+                default describe pod snappymail-abc && kubectl -n default logs
+                snappymail-abc -c snappymail --previous.
+
+  - name: snappymail PVC over 80 percent for 1h fires; 80 percent and decoy PVCs stay quiet
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_used_bytes{namespace="default",persistentvolumeclaim="snappymail-data"}'
+        values: '4.0e9+0x30 4.2e9+0x90'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="default",persistentvolumeclaim="snappymail-data"}'
+        values: '5.0e9+0x121'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="default",persistentvolumeclaim="selfoss-data"}'
+        values: '9.5e9+0x121'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="default",persistentvolumeclaim="selfoss-data"}'
+        values: '10.0e9+0x121'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: SnappyMailPVCAlmostFull, exp_alerts: []}
+      - {eval_time: 1h, alertname: SnappyMailPVCAlmostFull, exp_alerts: []}
+      - eval_time: 2h
+        alertname: SnappyMailPVCAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: default
+              persistentvolumeclaim: snappymail-data
+            exp_annotations:
+              summary: SnappyMail PVC is over 80% full
+              description: >-
+                PVC default/snappymail-data is 84% full. Expand storage in
+                snappymail.yaml or prune cached data under /var/lib/snappymail.

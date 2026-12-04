@@ -1,0 +1,351 @@
+# SnappyMail remote webmail pointing at vmubt1604mail01 (imap/smtp.somemissing.info).
+# Protected behind homelab mTLS (ca-ha-homelab-somemissing-info-tls from
+# proxy_homeassistant.yaml + python-envoy-authz).
+# Design: docs/superpowers/specs/2026-12-03-snappymail-design.md
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: snappymail-domains
+  namespace: default
+data:
+  # Empty disabled file tells SnappyMail's setup.php not to copy stock domains
+  # or generate a bogus <pod-hostname>.json pointing at localhost.
+  disabled: ""
+  default.json: |
+    {
+      "IMAP": {
+        "host": "imap.somemissing.info",
+        "port": 143,
+        "type": 2,
+        "timeout": 300,
+        "shortLogin": false,
+        "lowerLogin": true,
+        "sasl": [
+          "SCRAM-SHA3-512",
+          "SCRAM-SHA-512",
+          "SCRAM-SHA-256",
+          "SCRAM-SHA-1",
+          "PLAIN",
+          "LOGIN"
+        ],
+        "ssl": {
+          "verify_peer": true,
+          "verify_peer_name": true,
+          "allow_self_signed": false,
+          "SNI_enabled": true,
+          "disable_compression": true,
+          "security_level": 1
+        },
+        "authserv_ids": [
+          "smtp.somemissing.info"
+        ],
+        "disabled_capabilities": [
+          "METADATA",
+          "OBJECTID",
+          "PREVIEW",
+          "STATUS=SIZE"
+        ],
+        "use_expunge_all_on_delete": false,
+        "fast_simple_search": false,
+        "force_select": false,
+        "message_all_headers": false,
+        "message_list_limit": 10000,
+        "search_filter": ""
+      },
+      "SMTP": {
+        "host": "smtp.somemissing.info",
+        "port": 587,
+        "type": 2,
+        "timeout": 60,
+        "shortLogin": false,
+        "lowerLogin": true,
+        "sasl": [
+          "SCRAM-SHA3-512",
+          "SCRAM-SHA-512",
+          "SCRAM-SHA-256",
+          "SCRAM-SHA-1",
+          "PLAIN",
+          "LOGIN"
+        ],
+        "ssl": {
+          "verify_peer": true,
+          "verify_peer_name": true,
+          "allow_self_signed": false,
+          "SNI_enabled": true,
+          "disable_compression": true,
+          "security_level": 1
+        },
+        "useAuth": true,
+        "setSender": false,
+        "usePhpMail": false
+      },
+      "Sieve": {
+        "enabled": true,
+        "host": "imap.somemissing.info",
+        "port": 4190,
+        "type": 2,
+        "timeout": 10,
+        "shortLogin": false,
+        "lowerLogin": true,
+        "sasl": [
+          "SCRAM-SHA3-512",
+          "SCRAM-SHA-512",
+          "SCRAM-SHA-256",
+          "SCRAM-SHA-1",
+          "PLAIN",
+          "LOGIN"
+        ],
+        "ssl": {
+          "verify_peer": true,
+          "verify_peer_name": true,
+          "allow_self_signed": false,
+          "SNI_enabled": true,
+          "disable_compression": true,
+          "security_level": 1
+        }
+      },
+      "whiteList": ""
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=confirm
+  name: snappymail-data
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOncePod
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: restic-repo-snappymail
+  namespace: default
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  target:
+    template:
+      type: Opaque
+      data:
+        RESTIC_REPOSITORY: s3:https://vmubthh01.s.nickv.me:/volsync-snappymail
+        RESTIC_PASSWORD: "{{ .password }}"
+        AWS_ACCESS_KEY_ID: "{{ .accessKey }}"
+        AWS_SECRET_ACCESS_KEY: "{{ .secretKey }}"
+  data:
+    - secretKey: password
+      remoteRef:
+        key: volsync-restic-password-1
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: accessKey
+      remoteRef:
+        key: volsync-restic-repo-id-1
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: secretKey
+      remoteRef:
+        key: volsync-restic-repo-secret-1
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: snappymail-data
+  namespace: default
+spec:
+  sourcePVC: snappymail-data
+  trigger:
+    schedule: "*/30 * * * *"
+  restic:
+    pruneIntervalDays: 14
+    repository: restic-repo-snappymail
+    cacheCapacity: 1Gi
+    # Match Alpine www-data (82:82) so restic can read 0700/0750 dirs created
+    # by SnappyMail's setup.php and entrypoint.sh.
+    moverSecurityContext:
+      runAsUser: 82
+      runAsGroup: 82
+      fsGroup: 82
+    retain:
+      hourly: 6
+      daily: 5
+      weekly: 4
+      monthly: 3
+      yearly: 0
+    copyMethod: Clone
+    # clone and cache PVCs: ephemeral class keeps them out of sanoid/syncoid
+    storageClassName: zfs-generic-iscsi-csi-ephemeral
+    cacheStorageClassName: zfs-generic-iscsi-csi-ephemeral
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: snappymail
+  namespace: default
+  labels:
+    app.kubernetes.io/name: snappymail
+    app.kubernetes.io/component: snappymail
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: snappymail
+    app.kubernetes.io/component: snappymail
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snappymail
+  namespace: default
+  labels:
+    app.kubernetes.io/name: snappymail
+    app.kubernetes.io/component: snappymail
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snappymail
+      app.kubernetes.io/component: snappymail
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snappymail
+        app.kubernetes.io/component: snappymail
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        fsGroup: 82
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: seed-domains
+          image: registry.apps.nickv.me/library/busybox:1.38.0
+          command: ["/bin/sh", "-eu", "-c"]
+          args:
+            - |
+              mkdir -p /var/lib/snappymail/_data_/_default_/domains
+              cp /seed/default.json /var/lib/snappymail/_data_/_default_/domains/default.json
+              cp /seed/disabled /var/lib/snappymail/_data_/_default_/domains/disabled
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/snappymail
+            - name: domains
+              mountPath: /seed
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: snappymail
+          image: ghcr.io/the-djmaze/snappymail:v3.2.1
+          env:
+            - name: UPLOAD_MAX_SIZE
+              value: "25M"
+            - name: MEMORY_LIMIT
+              value: "256M"
+            - name: SECURE_COOKIES
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 8888
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/snappymail
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: snappymail-data
+        - name: domains
+          configMap:
+            name: snappymail-domains
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mail-apps-somemissing-info-cert
+  namespace: default
+spec:
+  secretName: mail-apps-somemissing-info-tls
+  issuerRef:
+    name: cert-manager-webhook-dnsimple-production
+    kind: ClusterIssuer
+  commonName: &cn mail.apps.somemissing.info
+  dnsNames:
+    - *cn
+---
+apiVersion: projectcontour.io/v1
+kind: HTTPProxy
+metadata:
+  name: mail-apps-somemissing-info
+  namespace: default
+spec:
+  virtualhost:
+    fqdn: mail.apps.somemissing.info
+    tls:
+      secretName: mail-apps-somemissing-info-tls
+      clientValidation:
+        caSecret: ca-ha-homelab-somemissing-info-tls
+        optionalClientCertificate: false
+    authorization:
+      extensionRef:
+        name: python-envoy-authz
+        namespace: projectcontour
+  routes:
+    - conditions:
+        - prefix: /
+      services:
+        - name: snappymail
+          port: 80
+      timeoutPolicy:
+        response: 5m
+        idle: 300s
