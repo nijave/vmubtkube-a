@@ -229,7 +229,7 @@ steps:
 
   mirror-images:
     # renovate: datasource=docker depName=ghcr.io/regclient/regctl
-    image: ghcr.io/regclient/regctl:v0.11.7-alpine
+    image: ghcr.io/regclient/regctl:v0.12.0-alpine
     depends_on: [vendir-sync]
     backend_options:
       kubernetes:
@@ -246,7 +246,7 @@ steps:
 
   verify-images:
     # renovate: datasource=docker depName=ghcr.io/regclient/regctl
-    image: ghcr.io/regclient/regctl:v0.11.7-alpine
+    image: ghcr.io/regclient/regctl:v0.12.0-alpine
     # No depends_on: independent of the DAG (see header comment). It must NOT
     # wait for mirror-images: it checks upstream refs precisely because the
     # mirror can only be populated from refs that exist upstream.
