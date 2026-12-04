@@ -24,7 +24,7 @@
   "kubernetes": {
     "managerFilePatterns": [
       "/^(fluentbit|immich|operators|papra|thanos|woodpecker)/.+\\.yaml$/",
-      "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snmp-exporter|sonarr|unpackerr|vpa)\\.yaml$/",
+      "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snappymail|snmp-exporter|sonarr|unpackerr|vpa)\\.yaml$/",
       "/^application\\.hyperdx\\.yaml$/",
       "/^vendored/contour/patch-.+\\.yaml$/"
     ]
