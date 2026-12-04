@@ -159,12 +159,14 @@ instead of deleting off-site backups.
 ### Retiring `imports.tf`
 
 `tofu-vmubthh01/imports.tf` declares `import` blocks for the 18 pre-existing
-buckets using a separate `local.imported_buckets` set (so adding a new bucket
-to `local.buckets` never tries to import a non-existent remote bucket). Once
-the first reconcile imports them into
-`tfstate-default-rustfs-vmubthh01-config`, `imports.tf` becomes a no-op and can
-be deleted—remove its `tofu-vmubthh01/imports.tf` entry from
-`kustomization.yaml` in the same edit.
+buckets using `setintersection(local.buckets, local.imported_buckets)`. That
+way adding a brand-new bucket to `local.buckets` never tries to import a
+non-existent remote bucket, and migrating a bucket to `consumers.tf` (or
+removing an unused bucket from `local.buckets`) never fails with a dangling
+import target. Once the first reconcile imports all 18 into
+`tfstate-default-rustfs-vmubthh01-config`, retire `imports.tf` (delete the file
+and remove `tofu-vmubthh01/imports.tf` from `kustomization.yaml` in the same
+edit).
 
 ## Drift
 
