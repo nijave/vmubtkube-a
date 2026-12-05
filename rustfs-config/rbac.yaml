@@ -1,11 +1,18 @@
-# rustfs-config-reconciler: the OpenTofu kubernetes-backend state Secret and
-# lock Lease in namespace rustfs, and read access to rustfs-root (the provider
-# gets it through secretKeyRef; the Role covers state only).
+# OpenTofu reconcilers in namespace rustfs: each instance (in-cluster HA rustfs
+# and off-site vmubthh01) gets its own ServiceAccount so consumer-namespace
+# Secret bindings stay isolated per instance. Both share the namespace Role for
+# their Kubernetes-backend state Secrets and lock Leases; root keys arrive via
+# secretKeyRef on the pod spec.
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: rustfs-config-reconciler
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rustfs-vmubthh01-config-reconciler
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -26,6 +33,8 @@ metadata:
 subjects:
   - kind: ServiceAccount
     name: rustfs-config-reconciler
+  - kind: ServiceAccount
+    name: rustfs-vmubthh01-config-reconciler
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -33,8 +42,9 @@ roleRef:
 ---
 # Consumer credentials go into each consumer's own namespace as Secret
 # s3-<name>. Nothing here grants that: each consumer namespace binds this
-# ClusterRole to the reconciler with its own RoleBinding (README.md), so write
-# access exists only where a consumer was declared.
+# ClusterRole to the reconciler ServiceAccount for its rustfs instance with its
+# own RoleBinding (README.md), so write access exists only where a consumer was
+# declared.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

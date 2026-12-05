@@ -151,8 +151,9 @@ secret).
 The root keys in Secret `rustfs/rustfs-root` are for administration only.
 Each consumer gets its own bucket, user and policy, declared in OpenTofu under
 `rustfs-config/` (`application.rustfs-config.yaml`). The credentials arrive as
-Secret `s3-<name>` in the consumer's namespace. Steps:
-`rustfs-config/README.md`.
+Secret `s3-<name>` in the consumer's namespace. `rustfs-config/` also manages
+the off-site `vmubthh01.s.nickv.me` rustfs instance
+(`rustfs-config/tofu-vmubthh01/`). Steps: `rustfs-config/README.md`.
 
 ### Failure behaviour
 

@@ -1,24 +1,31 @@
 # rustfs-config
 
-Declarative buckets, policies, users and consumer credentials for the HA
-rustfs (`application.rustfs.yaml`). `tofu/` holds the desired state and uses
-the [`aminueza/minio`](https://registry.terraform.io/providers/aminueza/minio)
+Declarative buckets, policies, users and consumer credentials for two rustfs
+instances, managed in namespace `rustfs` by one ArgoCD Application
+(`application.rustfs-config.yaml`) and a shared YAML-anchored `reconcile.yaml`.
+Both OpenTofu configs use the
+[`aminueza/minio`](https://registry.terraform.io/providers/aminueza/minio)
 provider: rustfs serves MinIO's admin API.
 
-Same layout as `homelab-pki/`. The Sync-hook Job (`rustfs-config-reconcile`)
-and the CronJob of the same name (every 6h) run the official
-`ghcr.io/opentofu/opentofu` image in namespace `rustfs`. The config ships as
-a kustomize-generated ConfigMap at `/config`. The provider reads the root keys
-from Secret `rustfs-root` as `MINIO_USER` and `MINIO_PASSWORD`. State lives in
-Secret `tfstate-default-rustfs-config` in namespace `rustfs`, and that state
-holds every consumer's secret key.
+Same layout as `homelab-pki/`. Each instance has its own OpenTofu config
+directory (shipped as a kustomize-generated ConfigMap at `/config`), cache PVC,
+ServiceAccount, Kubernetes-backend state Secret (which holds consumer secret
+keys), Sync-hook Job, and staggered 6h CronJob running
+`ghcr.io/opentofu/opentofu`:
+
+| Instance | Config | Endpoint | Root Secret | ServiceAccount | State Secret | CronJob |
+|---|---|---|---|---|---|---|
+| In-cluster HA (`application.rustfs.yaml`) | `tofu/` | `https://s3.k8s.somemissing.info` | `rustfs-root` | `rustfs-config-reconciler` | `tfstate-default-rustfs-config` | `17 */6 * * *` |
+| Off-site HostHatch (`vmubthh01`) | `tofu-vmubthh01/` | `https://vmubthh01.s.nickv.me` | `rustfs-vmubthh01-root` (`ExternalSecret`, Bitwarden) | `rustfs-vmubthh01-config-reconciler` | `tfstate-default-rustfs-vmubthh01-config` | `37 */6 * * *` |
+
+Each reconciler reads its root Secret as `MINIO_USER` and `MINIO_PASSWORD`.
 
 ## Local validation
 
-From `rustfs-config/tofu/`:
+From `rustfs-config/tofu/` or `rustfs-config/tofu-vmubthh01/`:
 
 ```sh
-tofu init -backend=false
+tofu init -backend=false -lockfile=readonly
 tofu validate
 tofu fmt -check -recursive
 ```
@@ -114,7 +121,54 @@ the address is `random_password.sleep["<user>"]`; its Deployments carry
 `reloader.stakater.com/auto`, so Reloader restarts them (a LAN client such as
 the capture box still needs a restart of its own).
 
+## Off-site `vmubthh01` (`tofu-vmubthh01/`)
+
+`tofu-vmubthh01/` manages the off-site backup rustfs at
+`https://vmubthh01.s.nickv.me`. Its root keys come from Bitwarden
+(`volsync-restic-repo-id-1` / `volsync-restic-repo-secret-1`) via
+`ExternalSecret/rustfs-vmubthh01-root`.
+
+### Adding a bucket (shared root credentials)
+
+Add the bucket name to `local.buckets` in `tofu-vmubthh01/buckets.tf`.
+`force_destroy` stays `false`, so removing a non-empty bucket fails the apply
+instead of deleting off-site backups.
+
+### Migrating a bucket to per-app credentials
+
+1. In the consumer's namespace, bind `ClusterRole/rustfs-config-secret-writer`
+   (or a scoped Role) to `ServiceAccount`
+   `rustfs/rustfs-vmubthh01-config-reconciler`.
+2. Move the bucket name from `local.buckets` (`tofu-vmubthh01/buckets.tf`) to
+   `local.consumers` (`tofu-vmubthh01/consumers.tf`), and add a `moved` block
+   so OpenTofu re-addresses the bucket in state without recreating it:
+
+   ```hcl
+   moved {
+     from = minio_s3_bucket.bucket["volsync-papra"]
+     to   = minio_s3_bucket.consumer["volsync-papra"]
+   }
+   ```
+
+3. Commit and push. After the sync, Secret `s3-<key>` in the consumer's
+   namespace holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+   `AWS_ENDPOINT_URL` (`https://vmubthh01.s.nickv.me`), `AWS_REGION`, and
+   `BUCKET`. Switch the workload to that Secret, then remove the `moved` block
+   in a later cleanup if desired.
+
+### Retiring `imports.tf`
+
+`tofu-vmubthh01/imports.tf` declares `import` blocks for the 18 pre-existing
+buckets using `setintersection(local.buckets, local.imported_buckets)`. That
+way adding a brand-new bucket to `local.buckets` never tries to import a
+non-existent remote bucket, and migrating a bucket to `consumers.tf` (or
+removing an unused bucket from `local.buckets`) never fails with a dangling
+import target. Once the first reconcile imports all 18 into
+`tfstate-default-rustfs-vmubthh01-config`, retire `imports.tf` (delete the file
+and remove `tofu-vmubthh01/imports.tf` from `kustomization.yaml` in the same
+edit).
+
 ## Drift
 
-The CronJob restores a user, policy or Secret that someone changed or deleted
-outside git (a console edit, a recreated namespace).
+Each CronJob restores a bucket, user, policy or Secret that someone changed or
+deleted outside git (a console edit, a recreated namespace).
