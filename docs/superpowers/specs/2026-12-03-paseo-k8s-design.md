@@ -38,7 +38,8 @@ Exa + SearXNG + Scrapling MCP web-research stack, OpenTelemetry export to
 | Skills | Canonical `/home/paseo/.agents/skills` (wired from KB repo if present, with seeded web-research defaults), symlinked into `/home/paseo/.claude/skills` and `/home/paseo/.pi/agent/skills` |
 | Telemetry | Claude Code OTLP gRPC → `https://agents-otel.k8s.somemissing.info:4317`; Pi `@amaster.ai/pi-telemetry` OTLP HTTP → `https://agents-otel.k8s.somemissing.info:4318` |
 | Persistence | Single `25Gi` `ReadWriteOncePod` PVC (`paseo-data`, `zfs-generic-iscsi-csi`, `Prune=confirm`), mounted via `subPath` at `/home/paseo` (`home`) and `/workspace` (`workspace`); backed up every 30m by VolSync (`volsync-paseo`) |
-| KB sync | InitContainer clones private KB git repo into `/workspace/kb` on first boot using an SSH deploy key; subsequent restarts never overwrite or reset `/workspace/kb` |
+| KB storage | Persistent `/workspace/kb` directory on `paseo-data` PVC (backed up every 30m by VolSync); optional git repo clone (`KB_GIT_REPO_URL` / `KB_GIT_SSH_KEY`) deferred until needed |
+| VolSync bucket | Declarative `"volsync-paseo"` entry in `rustfs-config/tofu-vmubthh01/buckets.tf` (managed by `application.rustfs-config.yaml`) |
 | Secret & config reload | `ExternalSecret` `paseo-secrets` (Bitwarden via `ClusterSecretStore/default`), existing `searxng-bearer-token` Secret in `default`, plus `reloader.stakater.com/auto: "true"` |
 | Dependency updates | Renovate in `nijave/paseo-runner` bumps base images, npm CLIs, and Python deps; Renovate in `vmubtkube-a` tracks `paseo-runner` and `searxng-mcp` digests via `datasource=custom.private-registry` and upstream `scrapling` via `kubernetes` |
 
@@ -353,11 +354,11 @@ Executes an idempotent Node/bash bootstrap script from `paseo-agent-config`:
     - `paseo-claude-oauth-token` → `CLAUDE_CODE_OAUTH_TOKEN`
     - `paseo-openrouter-api-key` → `OPENROUTER_API_KEY`
     - `paseo-opencode-go-api-key` → `OPENCODE_GO_API_KEY`
-    - `paseo-kb-git-ssh-key` → `KB_GIT_SSH_KEY`
-    - `paseo-kb-git-repo-url` → `KB_GIT_REPO_URL`
-  - Prerequisite operator step: create the private KB git repo (with an SSH
-    deploy key with write access) and populate those six Bitwarden items plus
-    the `volsync-paseo` S3 bucket on `vmubthh01.s.nickv.me`.
+  - Prerequisite operator step: populate those four Bitwarden items. The
+    `volsync-paseo` S3 bucket on `vmubthh01.s.nickv.me` is provisioned
+    declaratively via `rustfs-config/tofu-vmubthh01/buckets.tf`. Git-based KB
+    sync (`KB_GIT_SSH_KEY`, `KB_GIT_REPO_URL`) is supported by
+    `paseo-bootstrap` and deferred for now.
 
 ## Failure Modes and Mitigations
 
