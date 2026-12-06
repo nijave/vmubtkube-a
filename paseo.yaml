@@ -1,0 +1,543 @@
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: paseo-secrets
+  namespace: default
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  data:
+    - secretKey: PASEO_PASSWORD
+      remoteRef:
+        key: paseo-password
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: CLAUDE_CODE_OAUTH_TOKEN
+      remoteRef:
+        key: paseo-claude-oauth-token
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: OPENROUTER_API_KEY
+      remoteRef:
+        key: paseo-openrouter-api-key
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: OPENCODE_GO_API_KEY
+      remoteRef:
+        key: paseo-opencode-go-api-key
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paseo-data
+  namespace: default
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=confirm
+spec:
+  accessModes:
+    - ReadWriteOncePod
+  resources:
+    requests:
+      storage: 25Gi
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: restic-repo-paseo
+  namespace: default
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  target:
+    template:
+      type: Opaque
+      data:
+        RESTIC_REPOSITORY: s3:https://vmubthh01.s.nickv.me:/volsync-paseo
+        RESTIC_PASSWORD: "{{ .password }}"
+        AWS_ACCESS_KEY_ID: "{{ .accessKey }}"
+        AWS_SECRET_ACCESS_KEY: "{{ .secretKey }}"
+  data:
+    - secretKey: password
+      remoteRef:
+        key: volsync-restic-password-1
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: accessKey
+      remoteRef:
+        key: volsync-restic-repo-id-1
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: secretKey
+      remoteRef:
+        key: volsync-restic-repo-secret-1
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+---
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: paseo-data
+  namespace: default
+spec:
+  sourcePVC: paseo-data
+  trigger:
+    schedule: "*/30 * * * *"
+  restic:
+    pruneIntervalDays: 14
+    repository: restic-repo-paseo
+    moverSecurityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+    retain:
+      hourly: 6
+      daily: 5
+      weekly: 4
+      monthly: 3
+      yearly: 0
+    copyMethod: Clone
+    storageClassName: zfs-generic-iscsi-csi-ephemeral
+    cacheStorageClassName: zfs-generic-iscsi-csi-ephemeral
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paseo-agent-config
+  namespace: default
+data:
+  claude-settings.json: |
+    {
+      "env": {
+        "DISABLE_TELEMETRY": "1",
+        "DISABLE_FEEDBACK_COMMAND": "1",
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_PROPAGATE_TRACEPARENT": "1",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "https://agents-otel.k8s.somemissing.info:4317"
+      },
+      "permissions": {
+        "allow": [
+          "mcp__exa__web_search_exa",
+          "mcp__exa__web_fetch_exa",
+          "mcp__searxng__search",
+          "mcp__searxng__fetch",
+          "mcp__scrapling__get",
+          "mcp__scrapling__fetch",
+          "mcp__scrapling__stealthy_fetch",
+          "mcp__scrapling__bulk_get",
+          "mcp__scrapling__bulk_fetch",
+          "mcp__scrapling__bulk_stealthy_fetch",
+          "mcp__scrapling__open_session",
+          "mcp__scrapling__list_sessions",
+          "mcp__scrapling__close_session",
+          "mcp__scrapling__screenshot"
+        ],
+        "deny": [
+          "WebSearch",
+          "WebFetch"
+        ]
+      }
+    }
+  claude-json-overlay.json: |
+    {
+      "hasCompletedOnboarding": true,
+      "mcpServers": {
+        "exa": {
+          "type": "http",
+          "url": "https://mcp.exa.ai/mcp"
+        },
+        "searxng": {
+          "type": "http",
+          "url": "http://127.0.0.1:8001/mcp"
+        },
+        "scrapling": {
+          "type": "http",
+          "url": "http://127.0.0.1:8000/mcp"
+        }
+      }
+    }
+  claude-md: |
+    # Web Research Environment
+
+    Before any web search or URL fetch, invoke the `web-research` skill.
+    Use `reddit-research` for Reddit threads and `hacker-news-api` for Hacker News.
+    Write persistent research notes under `/workspace/kb` and commit/push with explicit paths when asked.
+    Never print or commit secrets.
+  pi-settings.json: |
+    {
+      "defaultProvider": "opencode-go",
+      "defaultModel": "deepseek-v4.1-flash",
+      "retry": {
+        "enabled": true,
+        "maxRetries": 5,
+        "baseDelayMs": 2000,
+        "provider": {
+          "timeoutMs": 180000,
+          "maxRetries": 2,
+          "maxRetryDelayMs": 60000
+        }
+      },
+      "packages": [
+        "/usr/local/lib/node_modules/@amaster.ai/pi-telemetry"
+      ],
+      "pi-telemetry": {
+        "serviceName": "pi",
+        "otel": {
+          "enabled": true,
+          "endpoint": "https://agents-otel.k8s.somemissing.info:4318"
+        }
+      },
+      "compaction": {
+        "reserveTokens": 32768
+      }
+    }
+  pi-models.json: |
+    {
+      "providers": {
+        "opencode-go": {
+          "apiKey": "${OPENCODE_GO_API_KEY}",
+          "modelOverrides": {
+            "deepseek-v4.1-flash": {
+              "contextWindow": 397312,
+              "maxTokens": 65536
+            },
+            "glm-5.3-flash": {
+              "contextWindow": 294912,
+              "maxTokens": 65536
+            }
+          }
+        },
+        "openrouter": {
+          "apiKey": "${OPENROUTER_API_KEY}",
+          "modelOverrides": {
+            "z-ai/glm-5.3-flash": {
+              "contextWindow": 294912,
+              "maxTokens": 65536
+            },
+            "deepseek/deepseek-v4.1-flash": {
+              "contextWindow": 397312,
+              "maxTokens": 65536
+            }
+          }
+        }
+      }
+    }
+  pi-mcp.json: |
+    {
+      "mcpServers": {
+        "exa": {
+          "url": "https://mcp.exa.ai/mcp",
+          "description": "Web search (primary) and fallback fetch"
+        },
+        "searxng": {
+          "url": "http://127.0.0.1:8001/mcp",
+          "description": "Self-hosted SearXNG metasearch and fallback fetch"
+        },
+        "scrapling": {
+          "url": "http://127.0.0.1:8000/mcp",
+          "description": "Live HTTP and headless browser page fetching"
+        }
+      }
+    }
+  pi-append-system.md: |
+    # Web Research Environment
+
+    Before any web search or URL fetch, read the `web-research` skill.
+    Use `reddit-research` for Reddit threads and `hacker-news-api` for Hacker News.
+    Write persistent research notes under `/workspace/kb` and commit/push with explicit paths when asked.
+    Never print or commit secrets.
+  ssh-known-hosts: |
+    github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+  skill-web-research.md: |
+    ---
+    name: web-research
+    description: Use whenever a task needs the web — searching for sources, checking releases, or fetching pages. Routes search to Exa (SearXNG fallback), fetch to Scrapling, and GitHub lookups to the gh CLI.
+    ---
+
+    # Web research
+
+    - **Search:** Use Exa (`web_search_exa`) first; fall back to SearXNG (`search`) when Exa is unavailable or freshness matters.
+    - **Fetch:** Use Scrapling (`get` with `stealthy_headers=true` first, then `stealthy_fetch` / `fetch` for JS pages). Fall back to Exa/SearXNG fetch only when Scrapling fails.
+    - **GitHub:** Prefer the `gh` CLI for files, releases, issues, and code search on `github.com`.
+    - Do not shell out to `curl`, `wget`, or the `scrapling` CLI for web pages; use the MCP tools.
+  skill-reddit-research.md: |
+    ---
+    name: reddit-research
+    description: Use when fetching Reddit posts, comments, or sentiment via the Arctic Shift API.
+    ---
+
+    # Reddit Research
+
+    Use the Arctic Shift API at `https://arctic-shift.photon-reddit.com` (never `arctic-shift.photon.wtf`):
+    - `/api/posts/ids?ids=ID1,ID2`
+    - `/api/comments/tree?link_id=t3_ID&limit=100`
+    - `/api/posts/search?subreddit=X&title=Y&limit=25`
+    - `/api/comments/search?subreddit=X&body=Y`
+  skill-hacker-news-api.md: |
+    ---
+    name: hacker-news-api
+    description: Use when fetching Hacker News stories, threads, or search results via the Firebase v0 and Algolia APIs.
+    ---
+
+    # Hacker News API
+
+    - **Firebase v0 (`https://hacker-news.firebaseio.com/v0/`):** authoritative front-page lists and complete `kids` comment trees.
+    - **Algolia (`https://hn.algolia.com/api/v1/`):** full-text search (`/search`, `/search_by_date`) and single-request nested thread fetches (`/items/<id>`).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paseo
+  namespace: default
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app.kubernetes.io/name: paseo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paseo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: paseo
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: paseo-bootstrap
+          # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:e077242aea99fd9d79929ea62957d5257d94360a449de0ca9030abdc482ea64b
+          command: ["/usr/local/bin/paseo-bootstrap"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+          env:
+            - name: HOME
+              value: /home/paseo
+            - name: PASEO_WORKSPACE
+              value: /workspace
+            - name: KB_DIR
+              value: /workspace/kb
+            - name: PASEO_BOOTSTRAP_CONFIG_DIR
+              value: /etc/paseo-bootstrap
+            - name: GIT_USER_NAME
+              value: Paseo Research
+            - name: GIT_USER_EMAIL
+              value: paseo@apps.somemissing.info
+          volumeMounts:
+            - name: paseo-data
+              mountPath: /home/paseo
+              subPath: home
+            - name: paseo-data
+              mountPath: /workspace
+              subPath: workspace
+            - name: agent-config
+              mountPath: /etc/paseo-bootstrap
+              readOnly: true
+      containers:
+        - name: paseo
+          # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:e077242aea99fd9d79929ea62957d5257d94360a449de0ca9030abdc482ea64b
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: 6767
+              protocol: TCP
+          env:
+            - name: HOME
+              value: /home/paseo
+            - name: PASEO_HOME
+              value: /home/paseo/.paseo
+            - name: PASEO_LISTEN
+              value: 0.0.0.0:6767
+            - name: PASEO_WEB_UI_ENABLED
+              value: "true"
+            - name: PASEO_RELAY_ENABLED
+              value: "false"
+            - name: PASEO_HOSTNAMES
+              value: paseo.apps.somemissing.info
+            - name: PASEO_LOG_FORMAT
+              value: json
+            - name: PASEO_LOG_LEVEL
+              value: info
+            - name: ENABLE_CLAUDEAI_MCP_SERVERS
+              value: "false"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: host.name=paseo,deployment.environment=k8s
+            - name: PASEO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: paseo-secrets
+                  key: PASEO_PASSWORD
+            - name: CLAUDE_CODE_OAUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: paseo-secrets
+                  key: CLAUDE_CODE_OAUTH_TOKEN
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: paseo-secrets
+                  key: OPENROUTER_API_KEY
+            - name: OPENCODE_GO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: paseo-secrets
+                  key: OPENCODE_GO_API_KEY
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          volumeMounts:
+            - name: paseo-data
+              mountPath: /home/paseo
+              subPath: home
+            - name: paseo-data
+              mountPath: /workspace
+              subPath: workspace
+            - name: tmp
+              mountPath: /tmp
+        - name: scrapling-mcp
+          image: ghcr.io/d4vinci/scrapling:v0.5.2
+          args:
+            - mcp
+            - --http
+            - --host
+            - 127.0.0.1
+            - --port
+            - "8000"
+            - --no-auth
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            tcpSocket:
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+        - name: searxng-mcp
+          # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/searxng-mcp
+          image: registry.apps.nickv.me/nijave/searxng-mcp:latest@sha256:b780d37002794164628a9ba91dae9c9104cf9bac184a22b922026bbb66c181bf
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+          env:
+            - name: SEARXNG_URL
+              value: https://searxng.k8s.somemissing.info
+            - name: SEARXNG_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: searxng-bearer-token
+                  key: token
+            - name: MCP_TRANSPORT
+              value: streamable-http
+            - name: MCP_HOST
+              value: 127.0.0.1
+            - name: MCP_PORT
+              value: "8001"
+          readinessProbe:
+            tcpSocket:
+              port: 8001
+            initialDelaySeconds: 3
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: paseo-data
+          persistentVolumeClaim:
+            claimName: paseo-data
+        - name: agent-config
+          configMap:
+            name: paseo-agent-config
+        - name: tmp
+          emptyDir: {}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paseo
+  namespace: default
+  labels:
+    app.kubernetes.io/name: paseo
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: paseo
+  ports:
+    - name: http
+      port: 6767
+      targetPort: http
+      protocol: TCP
