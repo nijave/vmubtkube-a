@@ -194,7 +194,7 @@ spec:
           # DirectoryOrCreate dir appears root-owned; 0755 keeps it
           # traversable for the *.prom files it may already hold.
           # renovate: datasource=docker depName=alpine/openssl
-          image: registry.apps.nickv.me/alpine/openssl:3.5.9
+          image: registry.apps.nickv.me/alpine/openssl:3.5.10
           command: ["/bin/sh", "-c"]
           args:
             - chown 65534:65534 /out && chmod 0755 /out
@@ -225,7 +225,7 @@ spec:
           # would need `apk add openssl` at start, which readOnlyRootFilesystem
           # rules out.
           # renovate: datasource=docker depName=alpine/openssl
-          image: registry.apps.nickv.me/alpine/openssl:3.5.9
+          image: registry.apps.nickv.me/alpine/openssl:3.5.10
           command: ["/bin/sh", "/etc/kubeadm-cert-exporter/export.sh"]
           env:
             # One export run per hour; certificates renew on a year scale, so
