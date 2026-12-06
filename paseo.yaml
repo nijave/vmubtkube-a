@@ -446,7 +446,7 @@ spec:
             - name: tmp
               mountPath: /tmp
         - name: scrapling-mcp
-          image: ghcr.io/d4vinci/scrapling:v0.5.2
+          image: ghcr.io/d4vinci/scrapling:0.5.2
           args:
             - mcp
             - --http
