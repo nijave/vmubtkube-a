@@ -27,7 +27,7 @@ spec:
   source:
     repoURL: ghcr.io/metacontroller
     chart: metacontroller-helm
-    targetRevision: 4.21.0
+    targetRevision: 4.21.1
     helm:
       releaseName: metacontroller
       valuesObject: {}
