@@ -75,6 +75,10 @@ Actual tag state (2026-08-14), which drives the version semantics:
 | `nijave/homelab-pki` | semver + `tftest` | `0.2.5` current; `tftest` is junk to filter |
 | `qdm12/gluetun` | `latest` only | forked upstream (see `docs/agent-memory/project_gluetun_fork.md`) |
 
+Since 2026-12-09 the Jellyfin fork is pushed to `nijave/jellyfin` as
+`vMAJOR.MINOR.PATCH-fork` (first tag `v12.4.0-fork`); the un-namespaced
+`jellyfin` repository holds only the older `v10.11.5-nv-hdr-patch` build.
+
 ## Where Renovate runs: the reachability constraint
 
 The PRs come from `app/renovate`, the Mend-hosted GitHub App, which runs
