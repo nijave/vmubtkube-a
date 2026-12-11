@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: docling
-          image: quay.io/docling-project/docling-serve-cpu:v1.41.0
+          image: quay.io/docling-project/docling-serve-cpu:v1.42.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
