@@ -317,8 +317,8 @@
       "versioning": "regex:^(?<major>latest)$"
     },
     {
-      "description": "jellyfin: self-built fork tags vMAJOR.MINOR.PATCH-suffix. The ^v anchor filters the unprefixed junk tags; the suffix must NOT be a (?<compatibility>) capture — that splits tag lines and suppresses updates (the selfoss trap; docs/renovate-private-registry-datasource-design.md)",
-      "matchPackageNames": ["registry.apps.nickv.me/jellyfin"],
+      "description": "jellyfin: self-built fork in the nijave/ namespace, tagged vMAJOR.MINOR.PATCH-fork where the version is the upstream release the fork branch is based on. All three version numbers are required (the release API drops two-part tags). The ^v anchor filters the unprefixed junk tags; the suffix must NOT be a (?<compatibility>) capture — that splits tag lines and suppresses updates (the selfoss trap; docs/renovate-private-registry-datasource-design.md)",
+      "matchPackageNames": ["registry.apps.nickv.me/nijave/jellyfin"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-\\S+$"
     },
     {

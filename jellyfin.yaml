@@ -170,8 +170,8 @@ spec:
         supplementalGroups: [992]  # render group on the Intel iGPU nodes (a20-a23)
       containers:
       - name: jellyfin
-        # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/jellyfin
-        image: registry.apps.nickv.me/jellyfin:v10.11.5-nv-hdr-patch
+        # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/jellyfin
+        image: registry.apps.nickv.me/nijave/jellyfin:v12.4.0-fork
         # command: [sleep, infinity]
         env:
         - name: TZ
