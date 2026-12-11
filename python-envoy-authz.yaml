@@ -214,6 +214,17 @@ spec:
               secretKeyRef:
                 name: vikunja-federation
                 key: oauth-client-secret
+          # Lifetime of the OP auth code the browser-bootstrap flow mints. The
+          # app defaults to 10s, which only fits a first-hop redirect: the code
+          # is signed into the bootstrap page and redeemed by Vikunja's SPA
+          # after a full front-channel round trip, which can stall 15-30s (page
+          # caching, service-worker re-issued navigations). Past the TTL the OP
+          # answers invalid_grant "Invalid 'code' in request" and Vikunja shows
+          # "Could not authenticate against third party". Codes stay single-use
+          # (per-process jti) and are useless without the client secret, so a
+          # longer window costs little.
+          - name: CODE_TTL_SECONDS
+            value: "120"
           # Vikunja's service.secret, so bearers can be verified locally.
           - name: VIKUNJA_SESSION_SECRET
             valueFrom:
