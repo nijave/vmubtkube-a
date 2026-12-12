@@ -10,7 +10,7 @@ directories:
       - path: .
         githubRelease:
           slug: cloudnative-pg/cloudnative-pg
-          tag: v1.30.2
+          tag: v1.31.0
           assetNames: ["cnpg-*.yaml"]
           disableAutoChecksumValidation: true   # checksums ship in a release asset, not parseable from notes
 
