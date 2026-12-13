@@ -27,7 +27,7 @@ spec:
   source:
     chart: memcached
     repoURL: registry-1.docker.io/cloudpirates
-    targetRevision: 0.14.14
+    targetRevision: 0.14.15
     helm:
       releaseName: index-cache
       valuesObject:
