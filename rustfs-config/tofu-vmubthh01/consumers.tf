@@ -12,7 +12,12 @@ locals {
   # Secrets (see README.md) before the entry is added. Migrating an existing
   # bucket from buckets.tf also needs a `moved {}` block from
   # minio_s3_bucket.bucket["<key>"] to minio_s3_bucket.consumer["<key>"].
-  consumers = {}
+  consumers = {
+    volsync-paseo = {
+      namespace = "default"
+      access    = "readwrite"
+    }
+  }
 
   policy_actions = {
     readwrite = [

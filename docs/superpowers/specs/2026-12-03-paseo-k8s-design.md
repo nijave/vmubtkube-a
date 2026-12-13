@@ -39,7 +39,7 @@ Exa + SearXNG + Scrapling MCP web-research stack, OpenTelemetry export to
 | Telemetry | Claude Code OTLP gRPC → `https://agents-otel.k8s.somemissing.info:4317`; Pi `@amaster.ai/pi-telemetry` OTLP HTTP → `https://agents-otel.k8s.somemissing.info:4318` |
 | Persistence | Single `25Gi` `ReadWriteOncePod` PVC (`paseo-data`, `zfs-generic-iscsi-csi`, `Prune=confirm`), mounted via `subPath` at `/home/paseo` (`home`) and `/workspace` (`workspace`); backed up every 30m by VolSync (`volsync-paseo`) |
 | KB storage | Persistent `/workspace/kb` directory on `paseo-data` PVC (backed up every 30m by VolSync); optional git repo clone (`KB_GIT_REPO_URL` / `KB_GIT_SSH_KEY`) deferred until needed |
-| VolSync bucket | Declarative `"volsync-paseo"` entry in `rustfs-config/tofu-vmubthh01/buckets.tf` (managed by `application.rustfs-config.yaml`) |
+| VolSync bucket | Declarative `"volsync-paseo"` consumer in `rustfs-config/tofu-vmubthh01/consumers.tf` (managed by `application.rustfs-config.yaml`), writing per-bucket credentials to `Secret/s3-volsync-paseo` in `default` via `paseo-rustfs-secret-writer` RBAC |
 | Secret & config reload | `ExternalSecret` `paseo-secrets` (Bitwarden via `ClusterSecretStore/default`), existing `searxng-bearer-token` Secret in `default`, plus `reloader.stakater.com/auto: "true"` |
 | Dependency updates | Renovate in `nijave/paseo-runner` bumps base images, npm CLIs, and Python deps; Renovate in `vmubtkube-a` tracks `paseo-runner` and `searxng-mcp` digests via `datasource=custom.private-registry` and upstream `scrapling` via `kubernetes` |
 
@@ -186,9 +186,11 @@ containerized Streamable HTTP operation:
 Two root-level files (applied by `application.vmubtkube-a.yaml`), plus updates
 to `renovate.json`:
 
-1. `paseo.yaml` — `ExternalSecret`, `PersistentVolumeClaim`, VolSync
-   `ExternalSecret` + `ReplicationSource`, `ConfigMap` (`paseo-agent-config`),
-   `Deployment` (`paseo`), and `Service` (`paseo`).
+1. `paseo.yaml` — `ExternalSecret` (`paseo-secrets`, `restic-repo-paseo`),
+   least-privilege RBAC (`paseo-rustfs-secret-writer` for `s3-volsync-paseo`
+   and `paseo-s3-reader` + `SecretStore/paseo-s3-creds`),
+   `PersistentVolumeClaim`, VolSync `ReplicationSource`, `ConfigMap`
+   (`paseo-agent-config`), `Deployment` (`paseo`), and `Service` (`paseo`).
 2. `proxy_paseo_apps_somemissing_info.yaml` — `Certificate` and Contour
    `HTTPProxy` (matching `proxy_vikunja_apps_somemissing_info.yaml` and
    `proxy_homeassistant.yaml`).
@@ -339,9 +341,11 @@ Executes an idempotent Node/bash bootstrap script from `paseo-agent-config`:
   (`zfs-generic-iscsi-csi`), annotation `argocd.argoproj.io/sync-options: Prune=confirm`.
 - **VolSync (`ReplicationSource` `paseo-data`):**
   - `ExternalSecret` `restic-repo-paseo` targeting
-    `s3:https://vmubthh01.s.nickv.me:/volsync-paseo` using existing Bitwarden
-    keys `volsync-restic-password-1`, `volsync-restic-repo-id-1`,
-    `volsync-restic-repo-secret-1`.
+    `s3:https://vmubthh01.s.nickv.me:/volsync-paseo`, pulling
+    `RESTIC_PASSWORD` from Bitwarden (`volsync-restic-password-1` via
+    `ClusterSecretStore/default`) and per-bucket `AWS_ACCESS_KEY_ID` /
+    `AWS_SECRET_ACCESS_KEY` from `Secret/s3-volsync-paseo` via
+    `SecretStore/paseo-s3-creds`.
   - Schedule `*/30 * * * *`, `copyMethod: Clone`,
     `storageClassName: zfs-generic-iscsi-csi-ephemeral`,
     `cacheStorageClassName: zfs-generic-iscsi-csi-ephemeral`,
@@ -354,9 +358,11 @@ Executes an idempotent Node/bash bootstrap script from `paseo-agent-config`:
     - `paseo-claude-oauth-token` → `CLAUDE_CODE_OAUTH_TOKEN`
     - `paseo-openrouter-api-key` → `OPENROUTER_API_KEY`
     - `paseo-opencode-go-api-key` → `OPENCODE_GO_API_KEY`
-  - Prerequisite operator step: populate those four Bitwarden items. The
-    `volsync-paseo` S3 bucket on `vmubthh01.s.nickv.me` is provisioned
-    declaratively via `rustfs-config/tofu-vmubthh01/buckets.tf`. Git-based KB
+  - Prerequisite operator step: populate those four Bitwarden items.
+    `rustfs-config/tofu-vmubthh01/consumers.tf` declaratively provisions the
+    `volsync-paseo` S3 bucket, dedicated `readwrite` IAM user/policy, and
+    `Secret/s3-volsync-paseo` in `default` (using the scoped
+    `paseo-rustfs-secret-writer` Role/RoleBinding in `paseo.yaml`). Git-based KB
     sync (`KB_GIT_SSH_KEY`, `KB_GIT_REPO_URL`) is supported by
     `paseo-bootstrap` and deferred for now.
 

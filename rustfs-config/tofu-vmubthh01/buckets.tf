@@ -15,7 +15,6 @@ locals {
     "volsync-jellyfin",
     "volsync-mumble",
     "volsync-papra",
-    "volsync-paseo",
     "volsync-postgres-immich",
     "volsync-prowlarr",
     "volsync-radarr",
