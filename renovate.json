@@ -24,7 +24,7 @@
   "kubernetes": {
     "managerFilePatterns": [
       "/^(fluentbit|immich|operators|papra|thanos|woodpecker)/.+\\.yaml$/",
-      "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snappymail|snmp-exporter|sonarr|unpackerr|vpa)\\.yaml$/",
+      "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|paseo|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snappymail|snmp-exporter|sonarr|unpackerr|vpa)\\.yaml$/",
       "/^application\\.hyperdx\\.yaml$/",
       "/^vendored/contour/patch-.+\\.yaml$/"
     ]
@@ -293,6 +293,16 @@
       "versioning": "regex:^(?<major>latest)$"
     },
     {
+      "description": "paseo-runner and searxng-mcp: self-built; latest = newest CI build of the default branch, tracked by digest (docs/renovate-private-registry-datasource-design.md)",
+      "matchPackageNames": [
+        "registry.apps.nickv.me/nijave/paseo-runner",
+        "registry.apps.nickv.me/nijave/searxng-mcp"
+      ],
+      "groupName": "paseo images",
+      "pinDigests": true,
+      "versioning": "regex:^(?<major>latest)$"
+    },
+    {
       "description": "yt-dlp: built by nijave/yt-dlp-Docker CI, which pushes monotonic date-based tags (YYYYMMDD-githash, the selfoss scheme) plus latest. A dated pin parses the date as one integer (same compatibility-suffix trap as selfoss) and keeps its digest.",
       "matchPackageNames": ["registry.apps.nickv.me/nijave/yt-dlp"],
       "pinDigests": true,
@@ -324,7 +334,7 @@
     {
       "description": "jellyfin.yaml and python-envoy-authz.yaml are also scanned by the kubernetes manager, where registryAliases maps the mirror host to Docker Hub — these self-built repos don't exist there. The regex-manager annotation (custom datasource) owns them; disable the broken duplicate dep (thanos pattern).",
       "matchManagers": ["kubernetes"],
-      "matchPackageNames": ["**/jellyfin", "**/nijave/python-envoy-authz", "**/nijave/sleep-analyzer-*"],
+      "matchPackageNames": ["**/jellyfin", "**/nijave/python-envoy-authz", "**/nijave/sleep-analyzer-*", "**/nijave/paseo-runner", "**/nijave/searxng-mcp"],
       "enabled": false
     }
   ]
