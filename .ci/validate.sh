@@ -39,7 +39,17 @@ export KUBE_VERSION
 MASTER_STRICT_FALLBACK="-schema-location https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/master-standalone-strict/{{.ResourceKind}}{{.KindSuffix}}.json"
 
 # CRDs-catalog commit pinned for datreeio/CRDs-catalog#991 (see sync-schemas.sh)
+#
+# Repo-local overrides are tried first. The catalog is generated per CRD release
+# and lags: volsync 0.17.0's restic.exclude is absent there, and -strict turns
+# that into "additional properties 'exclude' not allowed" for manifests the
+# cluster accepts. Each file is the catalog schema for one CRD with the new
+# field merged in; delete it once the pinned catalog grows the same field.
+SCHEMA_OVERRIDES="$(cd "$(dirname "$0")" && pwd)/schemas"
+OVERRIDE_LOCATION="-schema-location $SCHEMA_OVERRIDES/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+
 SCHEMA_LOCATIONS="
+  $OVERRIDE_LOCATION
   -schema-location default
   -schema-location https://raw.githubusercontent.com/datreeio/CRDs-catalog/f1e7f6bc0537bf0622ffe6e47dbaa85914fabbec/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
   $MASTER_STRICT_FALLBACK"
@@ -52,6 +62,7 @@ if [ -n "${SCHEMA_MIRROR:-}" ]; then
     # Mirror first (offline, deterministic); master-standalone-strict (local if
     # synced, else remote) as the escape hatch for a missing patch schema dir.
     SCHEMA_LOCATIONS="
+  $OVERRIDE_LOCATION
   -schema-location $SCHEMA_MIRROR/kubernetes-json-schema/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
   -schema-location $SCHEMA_MIRROR/kubernetes-json-schema/master-standalone-strict/{{.ResourceKind}}{{.KindSuffix}}.json
   -schema-location $SCHEMA_MIRROR/CRDs-catalog/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
