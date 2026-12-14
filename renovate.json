@@ -22,15 +22,16 @@
     ]
   },
   "kubernetes": {
+    "description": "registryAliases maps the mirror host to Docker Hub so Renovate can resolve mirrored upstream images it cannot reach on the LAN. Deliberately manager-scoped: set globally it also rewrites the custom.regex packageName registry.apps.nickv.me/nijave/... to index.docker.io/nijave/..., which 404s the release API and silently stops every exact matchPackageNames rule (pinDigests, versioning) in customManagers from matching. Add it to any other manager that extracts mirror images (e.g. helm-values, argocd) as needed, never back to the top level.",
+    "registryAliases": {
+      "registry.apps.nickv.me": "index.docker.io"
+    },
     "managerFilePatterns": [
       "/^(fluentbit|immich|operators|papra|thanos|woodpecker)/.+\\.yaml$/",
       "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|paseo|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snappymail|snmp-exporter|sonarr|unpackerr|vpa)\\.yaml$/",
       "/^application\\.hyperdx\\.yaml$/",
       "/^vendored/contour/patch-.+\\.yaml$/"
     ]
-  },
-  "registryAliases": {
-    "registry.apps.nickv.me": "index.docker.io"
   },
   "customDatasources": {
     "private-registry": {
