@@ -266,7 +266,7 @@ spec:
             # runs the backup schedule; the other serves the API for
             # restores.
             - name: clickhouse-backup
-              image: altinity/clickhouse-backup:2.8.3
+              image: altinity/clickhouse-backup:2.8.4
               imagePullPolicy: IfNotPresent
               command:
                 - bash
