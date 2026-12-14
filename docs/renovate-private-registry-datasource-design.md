@@ -287,6 +287,34 @@ that can break. Mitigations, both cheap:
   see. Wire one probe per tracked image; alert if any fails twice in a
   row.
 
+### Trap: `registryAliases` must stay manager-scoped (2026-11-14 → 2026-12-14)
+
+`registryAliases` applies per manager, and `regex` is one of them. Set at
+the top level it rewrites every `custom.private-registry` packageName
+from `registry.apps.nickv.me/…` to `index.docker.io/…`. The service only
+strips its own `REGISTRY_URL` host, so those requests reach the registry
+as a bogus repo path (`index.docker.io/nijave/cukk`) and 404. Two silent
+dashboard symptoms, split by whether the dep carries a digest:
+
+- `Failed to look up custom.private-registry package index.docker.io/…:
+  no-result` for `jellyfin` and `yt-dlp` (no digest to update).
+- `Could not determine new digest for update (custom.private-registry
+  package index.docker.io/…)` for the pinned `latest` images (`cukk`,
+  `cpu-benchmark`, `python-envoy-authz`, the sleep-analyzer images, …):
+  the digest lookup had no releases to resolve against.
+
+The same rewrite also broke rule matching, which was easier to miss:
+`matchPackageNames` matches `packageName`, so the exact
+`registry.apps.nickv.me/…` rules did not apply and `pinDigests` +
+per-image `versioning` silently fell back to defaults (a `latest` dep
+logged as `versioning=semver-coerced`). The alias now sits inside the
+`kubernetes` block, the only manager extracting mirror images
+(`cloudflared`, `searxng`, `snappymail`, `unpackerr`); another manager
+that starts handling mirrors needs its own copy. Check: a
+`renovate --platform=local --dry-run=lookup` over the tracked manifests
+should log no `custom.private-registry` lookup failures and no
+`index.docker.io/` packageName from the regex manager.
+
 ## Rollout and verification
 
 Each stage is verifiable with the dry-run method proven in
