@@ -176,6 +176,14 @@ render_helm_app() {
   caps=$(yq '.spec.source.helm.apiVersions // [] | .[]' "$app_doc" \
     | sed 's/^/--api-versions /' | tr '\n' ' ')
   caps=${caps:-$API_VERSIONS}
+  # Mirror ArgoCD: it renders with --skip-schema-validation when the
+  # Application sets spec.source.helm.skipSchemaValidation. Needed for charts
+  # whose values.schema.json $refs an external document — Helm >= 4.3.3 /
+  # 3.22.2 deny that (GHSA-93vf-7wpc-3qjq) and fail manifest generation.
+  schema_flag=""
+  if [ "$(yq '.spec.source.helm.skipSchemaValidation // false' "$app_doc")" = "true" ]; then
+    schema_flag=--skip-schema-validation
+  fi
 
   chart=$(yq '.spec.source.chart // ""' "$app_doc")
   if [ -z "$chart" ]; then
@@ -190,7 +198,7 @@ render_helm_app() {
     # shellcheck disable=SC2086
     helm template "$release" "$path" --namespace "$namespace" \
       --values "$RENDER_TMPDIR/values.yaml" \
-      --kube-version "$KUBE_VERSION" $caps || return 2
+      --kube-version "$KUBE_VERSION" $schema_flag $caps || return 2
     return 0
   fi
 
@@ -219,5 +227,5 @@ render_helm_app() {
   helm_retry 3 helm template "$release" "$chart_ref" $repo_flag \
     --version "$version" --namespace "$namespace" \
     --values "$RENDER_TMPDIR/values.yaml" \
-    --kube-version "$KUBE_VERSION" $caps || return 2
+    --kube-version "$KUBE_VERSION" $schema_flag $caps || return 2
 }
