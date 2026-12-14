@@ -4,6 +4,9 @@
 #
 # Source of truth for upstream coordinates is renovate.json:
 #   - registryAliases["registry.apps.nickv.me"] -> default upstream registry
+#     (top level, or manager-scoped such as "kubernetes"; see
+#     docs/renovate-private-registry-datasource-design.md for why it is not
+#     global any more)
 #   - packageRules[].matchPackageNames + registryUrls -> per-image overrides
 #   - ignoreDeps -> mirror paths to skip (locally-built images)
 # plus `# renovate: ... registryUrl=<url> depName=<name>` annotations in the
@@ -49,7 +52,14 @@ regctl registry set "$MIRROR_REG" --cacert "$(cat "$CA_DIR/$MIRROR_REG.crt")"
 
 strip_url() { printf '%s' "$1" | sed -E 's|^https?://||; s|/.*$||'; }
 
-DEFAULT_UPSTREAM=$(jq -r --arg r "$MIRROR_REG" '.registryAliases[$r] // empty' "$RENOVATE_FILE")
+# The alias is manager-scoped in renovate.json: a top-level entry also
+# rewrites the regex manager's packageName and breaks the custom-datasource
+# lookups. Accept it at either level so the script does not care which manager
+# currently carries it.
+DEFAULT_UPSTREAM=$(jq -r --arg r "$MIRROR_REG" '
+  [.. | objects | .registryAliases? // empty | .[$r]]
+  | map(select(. != null and . != "")) | first // empty
+' "$RENOVATE_FILE")
 if [ -z "$DEFAULT_UPSTREAM" ]; then
   echo "renovate.json has no registryAliases[$MIRROR_REG]" >&2
   exit 1
