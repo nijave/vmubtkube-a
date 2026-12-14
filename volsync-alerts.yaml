@@ -9,6 +9,16 @@
 # selected it and no volsync_* series existed. The ServiceMonitor below
 # replaces it for this Prometheus; the chart one stays unselected.
 #
+# 2026-12 incident context: jellyfin-data stopped syncing for 35h.
+# cacheCapacity (8Gi) filled while a mover flushed a backup, a 14-day prune
+# fell due the same day, every mover exited Error, and one killed mid-run left
+# a stale restic lock that then blocked forget/prune. Fixed by raising
+# cacheCapacity to 12Gi, setting restic.exclude.caches (Jellyfin tags its
+# cache dir with CACHEDIR.TAG), and clearing the lock with the one-shot
+# spec.restic.unlock token. VolSyncVolumeOutOfSync was firing the whole time;
+# the null Alertmanager receiver is deliberate for this home setup, which is
+# checked in the UI rather than by notification.
+#
 # Metric semantics (backube/volsync internal/controller/statemachine):
 #   - volsync_volume_out_of_sync{obj_namespace, obj_name, role, method} is set
 #     to 1 when a scheduled sync has not completed before the deadline
@@ -61,16 +71,30 @@ spec:
     - alert: VolSyncVolumeOutOfSync
       annotations:
         summary: "VolSync {{ $labels.role }} {{ $labels.obj_namespace }}/{{ $labels.obj_name }} out of sync."
-        description: >-
-          VolSync {{ $labels.role }} {{ $labels.obj_namespace }}/{{
-          $labels.obj_name }} ({{ $labels.method }}) has missed its sync
-          deadline for over 1h: no sync completed within a full schedule
-          interval after the previous one. Check the object status and its
-          mover Job and PVCs:
-          kubectl -n {{ $labels.obj_namespace }} describe replicationsource
-          {{ $labels.obj_name }}, then kubectl -n {{ $labels.obj_namespace }}
-          get jobs,pods,pvc | grep volsync. A clone or snapshot PVC stuck
-          Pending blocks the mover.
+        description: |-
+          VolSync {{ $labels.role }} {{ $labels.obj_namespace }}/{{ $labels.obj_name }}
+          ({{ $labels.method }}) has missed its sync deadline for over 1h: no sync
+          completed within a full schedule interval after the previous one. Start
+          with the last mover attempt and the mover resources:
+            kubectl -n {{ $labels.obj_namespace }} get replicationsource {{ $labels.obj_name }} -o jsonpath='{.status.latestMoverStatus.result}{"\n"}{.status.latestMoverStatus.logs}{"\n"}'
+            kubectl -n {{ $labels.obj_namespace }} get jobs,pods,pvc | grep volsync
+
+          Causes seen so far:
+          - Mover pod Pending: the clone or snapshot PVC cannot be bound and the
+            Job hangs.
+          - Mover pod Error, log says "no space left on device": the restic cache
+            volume (spec.restic.cacheCapacity) is too small for a backup or a
+            prune; raise it in git and let ArgoCD apply it.
+          - Mover pod Error, log says "repository is already locked by PID ... on
+            volsync-src-...": a mover killed mid-run left a restic lock. Backups
+            still succeed, but forget/prune cannot take the exclusive lock, so
+            snapshots pile up and the sync never reports success. Clear it once,
+            live, with
+              kubectl -n <ns> patch replicationsource <name> --type merge \
+                -p '{"spec":{"restic":{"unlock":"<new token>"}}}'
+            then remove the field: unlock is a one-shot token compared against
+            status.restic.lastUnlocked, so a value committed to git fires on the
+            first sync and is inert from then on.
       expr: max by (obj_namespace, obj_name, role, method) (volsync_volume_out_of_sync) == 1
       for: 1h
       labels:
