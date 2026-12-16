@@ -392,7 +392,7 @@ spec:
         securityContext:
           seccompProfile:
             type: RuntimeDefault
-        image: docker.io/tobbez/deluge_exporter:latest@sha256:ee77660f1b95f776ec54cf8a520a451bea605f258df6365d33ab02b6c1b23e50
+        image: docker.io/tobbez/deluge_exporter:latest@sha256:aed21affde4699bace4ecd8c2211bc44ee8e8a694eff8bdc87abbdbd3fe316cc
         ports:
         - containerPort: 9354
           name: metrics
