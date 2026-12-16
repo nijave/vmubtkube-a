@@ -208,6 +208,9 @@ spec:
   dnsNames:
     - *cn
 ---
+# Protected behind homelab mTLS (ca-ha-homelab-somemissing-info-tls is synced
+# into default by proxy_homeassistant.yaml) + python-envoy-authz, matching
+# papra/proxy.yaml and snappymail.yaml.
 apiVersion: projectcontour.io/v1
 kind: HTTPProxy
 metadata:
@@ -218,6 +221,13 @@ spec:
     fqdn: rss.nickv.me
     tls:
       secretName: rss-nickv-me-tls
+      clientValidation:
+        caSecret: ca-ha-homelab-somemissing-info-tls
+        optionalClientCertificate: false
+    authorization:
+      extensionRef:
+        name: python-envoy-authz
+        namespace: projectcontour
   routes:
     - conditions:
         - prefix: /
