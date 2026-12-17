@@ -1,0 +1,31 @@
+---
+# The worker's Home Assistant token (sleep-analyzer plan 5c). It is a
+# long-lived access token of a Home Assistant user made for the worker, kept
+# in Bitwarden Secrets Manager under the key sleep-analyzer-ha-token. The
+# worker mounts the Secret as the file SLEEP_HA_TOKEN_FILE names and sends
+# it after the client-certificate handshake at Envoy (ha-client-tls). It
+# reads the file at each night, so a new value in Bitwarden reaches it
+# within the refresh interval and needs no restart.
+#
+# Until the key exists in Bitwarden this ExternalSecret reports an error
+# and the Secret is absent. The worker's mount is optional: the night then
+# publishes with Home Assistant reported as not ready.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sleep-ha-token
+  namespace: sleep-analyzer
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  target:
+    name: sleep-ha-token
+  data:
+  - secretKey: token
+    remoteRef:
+      conversionStrategy: Default
+      key: sleep-analyzer-ha-token
+      decodingStrategy: None
+      metadataPolicy: None

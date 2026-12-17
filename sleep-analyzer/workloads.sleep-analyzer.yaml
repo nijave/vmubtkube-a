@@ -145,7 +145,8 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
-        # The owner's long-lived token (Task 7, Step 2), mounted as the file
+        # The Home Assistant token from Bitwarden, through External Secrets
+        # (ha-token.sleep-analyzer.yaml), mounted as the file
         # SLEEP_HA_TOKEN_FILE names.
         - name: ha-token
           secret:
