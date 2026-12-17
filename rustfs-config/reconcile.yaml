@@ -30,7 +30,7 @@ items:
             - &reconcile-container
               name: reconcile
               # renovate: datasource=docker depName=ghcr.io/opentofu/opentofu
-              image: ghcr.io/opentofu/opentofu:1.13.11
+              image: ghcr.io/opentofu/opentofu:1.13.12
               imagePullPolicy: IfNotPresent
               command: ["/bin/sh", "-c"]
               args:
