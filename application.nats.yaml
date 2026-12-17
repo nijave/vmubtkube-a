@@ -94,15 +94,23 @@ spec:
                   # setup`). sleep-capture is the LAN box (Certificate
                   # nats-device-sleep-capture in nats-pki.yaml); the other
                   # four are Certificates in namespace sleep-analyzer.
+                  # The box also reads the status messages of the worker's
+                  # 14-day scope (nights/recovery.py, SCOPE): the last message
+                  # per subject when it starts, then the new ones (plan 5c, owner
+                  # decision O7).
                   - user: CN=sleep-capture
                     permissions:
-                      publish: ["sleep.night.*.finished"]
-                      subscribe: ["_INBOX.sleep-capture.>"]
+                      publish: ["sleep.night.*.finished", "$JS.API.STREAM.MSG.GET.SLEEP_STATUS"]
+                      subscribe: ["_INBOX.sleep-capture.>", "sleep.night.*.status", "sleep.worker.status"]
                   - user: CN=sleep-worker
                     permissions:
                       publish:
                         - "sleep.night.*.finished"
                         - "sleep.night.*.stage.*.request"
+                        # The status the box shows: one message per night and
+                        # one for the worker (plan 5a, Task 9).
+                        - "sleep.night.*.status"
+                        - "sleep.worker.status"
                         - "$JS.API.CONSUMER.INFO.SLEEP_FINISHED.sleep-worker"
                         - "$JS.API.CONSUMER.MSG.NEXT.SLEEP_FINISHED.sleep-worker"
                         - "$JS.ACK.SLEEP_FINISHED.sleep-worker.>"
