@@ -1,0 +1,37 @@
+# The worker keeps its own Fitbit authorisation in Secret sleep-fitbit-token
+# and writes the refreshed token back itself (spec section 10). This account
+# may read and patch that one Secret and nothing else. The owner makes the
+# Secret with `sleep-analyzer fitbit-login` (plan 5a); External Secrets does
+# not manage it, because it syncs one way and would overwrite the refreshed
+# token. The Google Cloud app stays in "testing", so the token expires every
+# 7 days and the owner repeats that command (plan 5c, owner checklist).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sleep-worker
+  namespace: sleep-analyzer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sleep-worker-fitbit-token
+  namespace: sleep-analyzer
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["sleep-fitbit-token"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sleep-worker-fitbit-token
+  namespace: sleep-analyzer
+subjects:
+  - kind: ServiceAccount
+    name: sleep-worker
+    namespace: sleep-analyzer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sleep-worker-fitbit-token

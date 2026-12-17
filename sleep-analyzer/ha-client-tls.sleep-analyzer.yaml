@@ -1,0 +1,94 @@
+# The worker's Home Assistant client certificate (plan 5c, owner decision O4).
+# The homelab PKI issues it: homelab-pki/tofu/locals.tf lists the device
+# sleep-worker, and its reconcile Job writes Secret pki-sleep-worker in
+# namespace homelab-pki (tls.crt, tls.key). This file copies that Secret into
+# namespace sleep-analyzer as sleep-ha-client-tls, which the worker mounts.
+#
+# These objects live here, not in homelab-pki/, because that application is a
+# kustomization with `namespace: homelab-pki`, and its namespace transformer
+# would rewrite the sleep-analyzer ServiceAccount. It is the same reason
+# projectcontour's pki-crl-reader lives in python-envoy-authz.yaml at the
+# repository root instead of in homelab-pki/. This directory is a plain
+# directory source, so every object keeps the namespace it names.
+#
+# The homelab-pki sync must run once before this Secret appears: the
+# ExternalSecret reports "secret does not exist" until the reconcile Job has
+# written pki-sleep-worker, and retries every 15 s until it does. To revoke the
+# certificate, add its serial to local.revoked_serials in
+# homelab-pki/tofu/locals.tf (homelab-pki/README.md, "Revoking a device").
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pki-sleep-worker-reader
+  namespace: sleep-analyzer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pki-sleep-worker-reader
+  namespace: homelab-pki
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["pki-sleep-worker"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pki-sleep-worker-reader
+  namespace: homelab-pki
+subjects:
+  - kind: ServiceAccount
+    name: pki-sleep-worker-reader
+    namespace: sleep-analyzer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pki-sleep-worker-reader
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: homelab-pki
+  namespace: sleep-analyzer
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: homelab-pki
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: pki-sleep-worker-reader
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sleep-ha-client-tls
+  namespace: sleep-analyzer
+spec:
+  refreshInterval: 15s
+  secretStoreRef:
+    kind: SecretStore
+    name: homelab-pki
+  target:
+    name: sleep-ha-client-tls
+  data:
+    - secretKey: tls.crt
+      remoteRef:
+        key: pki-sleep-worker
+        property: tls.crt
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: tls.key
+      remoteRef:
+        key: pki-sleep-worker
+        property: tls.key
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None

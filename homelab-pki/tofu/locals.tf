@@ -18,6 +18,22 @@ locals {
       }
       devices = ["nick-desktop", "nick-ipad", "nick-xps", "nick-pixel7", "nick-p11pro", "office-pc", "nick-mbp"]
     }
+    # The sleep-analyzer worker's Home Assistant client certificate (plan 5c,
+    # owner decision O4). One service, one device: the reconcile Job writes
+    # Secret pki-sleep-worker in namespace homelab-pki, and External Secrets
+    # copies it into namespace sleep-analyzer
+    # (sleep-analyzer/ha-client-tls.sleep-analyzer.yaml). No surname, given
+    # name or email: the certificate is a service's, not a person's.
+    sleep-worker = {
+      key  = { algorithm = "RSA", size = 2048 }
+      ekus = ["clientAuth"]
+      identity = {
+        display_name = "sleep-analyzer worker"
+        organization = "homelab"
+        uid          = "sleep-worker"
+      }
+      devices = ["sleep-worker"]
+    }
     kara = {
       key  = { algorithm = "RSA", size = 2048 }
       ekus = ["clientAuth"]

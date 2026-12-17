@@ -27,7 +27,10 @@ spec:
       labels:
         app: sleep-worker
     spec:
-      automountServiceAccountToken: false
+      # The token lets the worker read and patch Secret sleep-fitbit-token
+      # (rbac.sleep-analyzer.yaml) and nothing else.
+      serviceAccountName: sleep-worker
+      automountServiceAccountToken: true
       # The worker finishes its export before it stops; 30 s cost an attempt.
       terminationGracePeriodSeconds: 120
       securityContext:
@@ -74,6 +77,26 @@ spec:
                   key: AWS_SECRET_ACCESS_KEY
             - name: SLEEP_NIGHT_TZ
               value: America/New_York
+            # Enrichments (plan 5a). Fitbit: the worker's own authorisation in a
+            # Secret it patches; the wait counts from each trigger.
+            - name: SLEEP_FITBIT_TOKEN_SECRET
+              value: sleep-analyzer/sleep-fitbit-token
+            - name: SLEEP_FITBIT_WAIT_S
+              value: "3600"
+            # Home Assistant: a read token from the owner (Task 7), the client
+            # certificate from the homelab PKI (Task 2) and the entity map.
+            # Both Secrets are optional: without them the enrichment is not
+            # ready and the night goes on.
+            - name: SLEEP_HA_URL
+              value: https://ha.apps.somemissing.info
+            - name: SLEEP_HA_TOKEN_FILE
+              value: /ha/token/token
+            - name: SLEEP_HA_CLIENT_CERT
+              value: /ha/tls/tls.crt
+            - name: SLEEP_HA_CLIENT_KEY
+              value: /ha/tls/tls.key
+            - name: SLEEP_HA_ENTITIES
+              value: /ha/entities/entities.json
             - name: SLEEP_STORE_RECORDINGS_URL
               value: s3://sleep-recordings
             - name: SLEEP_STORE_RECORDINGS_ENDPOINT_URL
@@ -105,6 +128,15 @@ spec:
               memory: 6Gi
               ephemeral-storage: 10Gi
           volumeMounts:
+            - name: ha-token
+              mountPath: /ha/token
+              readOnly: true
+            - name: ha-tls
+              mountPath: /ha/tls
+              readOnly: true
+            - name: ha-entities
+              mountPath: /ha/entities
+              readOnly: true
             - name: nats-tls
               mountPath: /nats-tls
               readOnly: true
@@ -113,6 +145,29 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
+        # The Home Assistant token from Bitwarden, through External Secrets
+        # (ha-token.sleep-analyzer.yaml), mounted as the file
+        # SLEEP_HA_TOKEN_FILE names.
+        - name: ha-token
+          secret:
+            secretName: sleep-ha-token
+            optional: true
+            defaultMode: 0440
+        # The client certificate from the homelab PKI, through External Secrets
+        # (Task 2). Renewal reaches the pod through the mounted Secret.
+        - name: ha-tls
+          secret:
+            secretName: sleep-ha-client-tls
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        - name: ha-entities
+          configMap:
+            name: sleep-ha-entities
         - name: nats-tls
           secret:
             secretName: sleep-worker-nats-tls
@@ -315,6 +370,29 @@ spec:
                 secretKeyRef:
                   name: s3-sleep-stager
                   key: AWS_SECRET_ACCESS_KEY
+            # The Muse app model (spec section 10): only this stager holds
+            # the key of sleep-private, and it only reads with it; the
+            # model-upload play of the Ansible repository writes the object.
+            # The stager downloads the model at start into the memory-backed
+            # /models; its adapter gets no store key.
+            - name: SLEEP_STORE_PRIVATE_URL
+              value: s3://sleep-private
+            - name: SLEEP_STORE_PRIVATE_ENDPOINT_URL
+              value: https://s3.k8s.somemissing.info
+            - name: SLEEP_STORE_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-sleep-model
+                  key: AWS_ACCESS_KEY_ID
+                  optional: true
+            - name: SLEEP_STORE_PRIVATE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: s3-sleep-model
+                  key: AWS_SECRET_ACCESS_KEY
+                  optional: true
+            - name: SLEEP_APP_MODEL_DIR
+              value: /models
             - name: SLEEP_IMAGE
               # Marker in each result: the same pin as the image line above.
               # Renovate updates this value line with that image (same depName).
@@ -337,6 +415,8 @@ spec:
               memory: 12Gi
               ephemeral-storage: 6Gi
           volumeMounts:
+            - name: models
+              mountPath: /models
             - name: nats-tls
               mountPath: /nats-tls
               readOnly: true
@@ -345,6 +425,11 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
+        # The app model in memory, never on a disk of the node (about 9 MB).
+        - name: models
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
         - name: nats-tls
           secret:
             secretName: sleep-stager-ensemble-nats-tls
