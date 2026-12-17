@@ -1,0 +1,245 @@
+# The Home Assistant entity map of the worker's environment step (plan 5a,
+# owner decision O2): today's list of sleep_analyzer.environment, written by
+# entities_json(). The analysis needs the columns of
+# environment.REQUIRED_COLUMNS; the worker refuses a map without them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sleep-ha-entities
+  namespace: sleep-analyzer
+data:
+  entities.json: |
+    [
+     {
+      "entity_id": "climate.chilipad_cube",
+      "column": "chili",
+      "kind": "climate",
+      "room": "bed (owner's side)",
+      "confidence": "name",
+      "note": "chilipad-rf bridge: commanded setpoint and mode only; the Cube never transmits, current_temperature is always null"
+     },
+     {
+      "entity_id": "sensor.bedroom_h_t_temperature",
+      "column": "bedroom_temp_f",
+      "kind": "num_sparse",
+      "room": "bedroom",
+      "confidence": "name",
+      "note": "Zigbee, reports on change, 5-70 min apart"
+     },
+     {
+      "entity_id": "sensor.bedroom_h_t_humidity",
+      "column": "bedroom_rh_pct",
+      "kind": "num_sparse",
+      "room": "bedroom",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "sensor.bedroom_h_t_pressure",
+      "column": "bedroom_pressure_psi",
+      "kind": "num_sparse",
+      "room": "bedroom",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "sensor.shower_temperature_temperature",
+      "column": "bath_temp_f",
+      "kind": "num_sparse",
+      "room": "master bathroom",
+      "confidence": "name",
+      "note": "next to the bedroom (inferred)"
+     },
+     {
+      "entity_id": "sensor.shower_temperature_humidity",
+      "column": "bath_rh_pct",
+      "kind": "num_sparse",
+      "room": "master bathroom",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "climate.thermostat",
+      "column": "thermostat",
+      "kind": "climate",
+      "room": "dining room (1st floor)",
+      "confidence": "name",
+      "note": "Honeywell Lyric, polled every 5 min: hvac_action, its own temperature, heat/cool setpoints"
+     },
+     {
+      "entity_id": "binary_sensor.rheem_furnace_flame_present",
+      "column": "furnace_flame",
+      "kind": "onoff",
+      "room": "furnace (whole house)",
+      "confidence": "name",
+      "note": "Rheem BLE scrape, second resolution, can miss cycles"
+     },
+     {
+      "entity_id": "sensor.furnace_power_minute_average",
+      "column": "furnace_power_w",
+      "kind": "num_step",
+      "room": "furnace (whole house)",
+      "confidence": "name",
+      "note": "Emporia, 1-3 min cadence; about 220 W blower only, about 460 W while heating"
+     },
+     {
+      "entity_id": "sensor.rheem_furnace_cfm_commanded",
+      "column": "furnace_cfm_cmd",
+      "kind": "num_step",
+      "room": "furnace (whole house)",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "sensor.rheem_furnace_return_air_temp",
+      "column": "return_air_f",
+      "kind": "num_sparse",
+      "room": "furnace return duct",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "sensor.thermostat_outdoor_temperature",
+      "column": "outdoor_temp_f",
+      "kind": "num_sparse",
+      "room": "outdoors (thermostat's weather feed)",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "sensor.nws_39_988884078678396_83_00844669342042_kcmh_temperature",
+      "column": "outdoor_nws_f",
+      "kind": "num_sparse",
+      "room": "outdoors (airport KCMH)",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "fan.tasmota",
+      "column": "ceiling_fan",
+      "kind": "onoff",
+      "room": "bedroom",
+      "confidence": "inferred",
+      "note": "'Ceiling Fan'; switches together with the 'Bedroom Light Switch' automations"
+     },
+     {
+      "entity_id": "light.tasmota",
+      "column": "ceiling_fan_light",
+      "kind": "onoff",
+      "room": "bedroom",
+      "confidence": "inferred",
+      "note": ""
+     },
+     {
+      "entity_id": "light.bedroom_nick_s_alarm_light",
+      "column": "alarm_light",
+      "kind": "onoff",
+      "room": "bedroom",
+      "confidence": "name",
+      "note": "sunrise alarm clock"
+     },
+     {
+      "entity_id": "media_player.bedroom_nick_s_alarm_media_player",
+      "column": "alarm_sound",
+      "kind": "cat",
+      "room": "bedroom",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "cover.curtain_3_4cbd",
+      "column": "curtain_a",
+      "kind": "cat",
+      "room": "bedroom",
+      "confidence": "inferred",
+      "note": "opened 3 min after the final rise"
+     },
+     {
+      "entity_id": "cover.curtain_3_cecc",
+      "column": "curtain_b",
+      "kind": "cat",
+      "room": "bedroom",
+      "confidence": "inferred",
+      "note": ""
+     },
+     {
+      "entity_id": "sensor.hue_motion_sensor_illuminance",
+      "column": "hue_lux",
+      "kind": "num_sparse",
+      "room": "unknown room",
+      "confidence": "unknown",
+      "note": ""
+     },
+     {
+      "entity_id": "binary_sensor.hue_motion_sensor_occupancy",
+      "column": "hue_motion",
+      "kind": "onoff",
+      "room": "unknown room",
+      "confidence": "unknown",
+      "note": ""
+     },
+     {
+      "entity_id": "binary_sensor.konnected_8d42d4_zone_6",
+      "column": "foyer_motion",
+      "kind": "onoff",
+      "room": "foyer",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "binary_sensor.konnected_8d42d4_zone_7",
+      "column": "kitchen_motion",
+      "kind": "onoff",
+      "room": "kitchen",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "binary_sensor.konnected_8d42d4_zone_1",
+      "column": "front_door",
+      "kind": "onoff",
+      "room": "front door",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "binary_sensor.konnected_8d42d4_zone_2",
+      "column": "back_door",
+      "kind": "onoff",
+      "room": "back door",
+      "confidence": "name",
+      "note": ""
+     },
+     {
+      "entity_id": "light.sengled_e1f_n5e",
+      "column": "sengled_light",
+      "kind": "onoff",
+      "room": "unknown room",
+      "confidence": "unknown",
+      "note": "10 s motion-style pulses"
+     },
+     {
+      "entity_id": "binary_sensor.front_porch_motion",
+      "column": "porch_motion",
+      "kind": "event",
+      "room": "front porch (camera)",
+      "confidence": "name",
+      "note": "camera motion detection; each off-to-on change is one event"
+     },
+     {
+      "entity_id": "binary_sensor.front_porch_car_occupancy",
+      "column": "porch_car",
+      "kind": "event",
+      "room": "front porch (camera)",
+      "confidence": "name",
+      "note": "camera object detection: a car in view"
+     },
+     {
+      "entity_id": "binary_sensor.outdoor_south_person_occupancy",
+      "column": "south_person",
+      "kind": "event",
+      "room": "outdoors, south side (camera)",
+      "confidence": "name",
+      "note": "camera object detection: a person in view"
+     }
+    ]
