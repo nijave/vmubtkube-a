@@ -8,6 +8,16 @@
 #   sleep-worker   read sleep-recordings, write there under manifests/ only
 #                  (reruns); every object right on sleep-results
 #   sleep-stager   the three stagers: read and write sleep-results, no delete
+#   sleep-model    read and write sleep-private/models/ (the Muse app model,
+#                  spec section 10). The model-upload play of the Ansible
+#                  repository puts the model there, and the ensemble stager
+#                  reads it at start: one key for both, no upload user. The
+#                  write actions include abort-multipart-upload, so a file the
+#                  play copies in parts can be replaced; no delete right is
+#                  needed, because a put overwrites an object.
+#
+# sleep-capture also lists and reads sleep-results: the box's dashboard serves
+# the night pages from there (spec sections 7.2 and 8). It writes nothing there.
 #
 # Only the root key deletes under raw/ of sleep-recordings: once the box has
 # deleted a recording, raw/ holds the only copy. No lifecycle rule expires
@@ -20,16 +30,18 @@
 # the Secrets carry no BUCKET field.
 locals {
   sleep_namespace = "sleep-analyzer"
-  sleep_buckets   = toset(["sleep-recordings", "sleep-results"])
+  sleep_buckets   = toset(["sleep-recordings", "sleep-results", "sleep-private"])
 
   sleep_recordings = "arn:aws:s3:::${minio_s3_bucket.sleep["sleep-recordings"].bucket}"
   sleep_results    = "arn:aws:s3:::${minio_s3_bucket.sleep["sleep-results"].bucket}"
+  sleep_private    = "arn:aws:s3:::${minio_s3_bucket.sleep["sleep-private"].bucket}"
   sleep_list       = ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"]
   sleep_write      = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
 
   sleep_users = {
     sleep-capture = [
-      { Effect = "Allow", Action = local.sleep_list, Resource = [local.sleep_recordings] },
+      { Effect = "Allow", Action = local.sleep_list, Resource = [local.sleep_recordings, local.sleep_results] },
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${local.sleep_results}/*"] },
       { Effect = "Allow", Action = concat(["s3:GetObject"], local.sleep_write), Resource = ["${local.sleep_recordings}/*"] },
       { Effect = "Allow", Action = ["s3:DeleteObject"], Resource = ["${local.sleep_recordings}/snapshots/*"] },
     ]
@@ -42,6 +54,10 @@ locals {
     sleep-stager = [
       { Effect = "Allow", Action = local.sleep_list, Resource = [local.sleep_results] },
       { Effect = "Allow", Action = concat(["s3:GetObject"], local.sleep_write), Resource = ["${local.sleep_results}/*"] },
+    ]
+    sleep-model = [
+      { Effect = "Allow", Action = local.sleep_list, Resource = [local.sleep_private] },
+      { Effect = "Allow", Action = concat(["s3:GetObject"], local.sleep_write), Resource = ["${local.sleep_private}/models/*"] },
     ]
   }
 }
