@@ -35,6 +35,10 @@ spec:
       extensionRef:
         name: python-envoy-authz
         namespace: projectcontour
+      failOpen: false
+      authPolicy:
+        context:
+          application: vikunja
       # Required: the OAuth token/refresh legs are matched on the POST body,
       # which only reaches Check when with_request_body is set (federation.md).
       withRequestBody:

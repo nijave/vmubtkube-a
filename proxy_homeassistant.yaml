@@ -64,6 +64,10 @@ spec:
       extensionRef:
         name: python-envoy-authz
         namespace: projectcontour
+      failOpen: false
+      authPolicy:
+        context:
+          application: homeassistant
   routes:
     - conditions:
         - prefix: /

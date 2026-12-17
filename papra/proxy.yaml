@@ -52,6 +52,10 @@ spec:
       extensionRef:
         name: python-envoy-authz
         namespace: projectcontour
+      failOpen: false
+      authPolicy:
+        context:
+          application: papra
   routes:
     - conditions:
         - prefix: /

@@ -30,6 +30,10 @@ spec:
       extensionRef:
         name: python-envoy-authz
         namespace: projectcontour
+      failOpen: false
+      authPolicy:
+        context:
+          application: paseo
   routes:
     - conditions:
         - prefix: /
