@@ -8,11 +8,11 @@ data:
   standard.yaml: |
     version: 1
     hosts:
-      ha.apps.somemissing.info: {response: passthrough, rules: []}
-      paseo.apps.somemissing.info: {response: passthrough, rules: []}
-      papra.apps.somemissing.info: {response: passthrough, rules: []}
-      mail.apps.somemissing.info: {response: passthrough, rules: []}
-      rss.nickv.me: {response: passthrough, rules: []}
+      ha.apps.somemissing.info: {rules: []}
+      paseo.apps.somemissing.info: {rules: []}
+      papra.apps.somemissing.info: {rules: []}
+      mail.apps.somemissing.info: {rules: []}
+      rss.nickv.me: {rules: []}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -23,7 +23,7 @@ data:
     version: 1
     hosts:
       frigate.apps.somemissing.info:
-        response: frigate_proxy
+        plugin: frigate_proxy
         rules:
           - {id: scrape, effect: permit, public: true, path: /api/metrics}
-      vikunja.apps.somemissing.info: {response: vikunja, rules: []}
+      vikunja.apps.somemissing.info: {plugin: vikunja, rules: []}
