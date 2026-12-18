@@ -34,6 +34,22 @@ locals {
       }
       devices = ["sleep-worker"]
     }
+    # The blackbox-exporter's client certificate for Contour mandatory mTLS
+    # (rss.nickv.me). One service, one device: the reconcile Job writes Secret
+    # pki-blackbox-exporter in namespace homelab-pki, and External Secrets
+    # copies it into namespace monitoring
+    # (blackbox-exporter-mtls.yaml). No surname, given name or email: the
+    # certificate is a service's, not a person's.
+    blackbox-exporter = {
+      key  = { algorithm = "RSA", size = 2048 }
+      ekus = ["clientAuth"]
+      identity = {
+        display_name = "blackbox exporter"
+        organization = "homelab"
+        uid          = "blackbox-exporter"
+      }
+      devices = ["blackbox-exporter"]
+    }
     kara = {
       key  = { algorithm = "RSA", size = 2048 }
       ekus = ["clientAuth"]

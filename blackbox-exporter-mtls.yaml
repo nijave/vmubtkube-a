@@ -1,0 +1,95 @@
+# The blackbox-exporter's client certificate for Contour mandatory mTLS
+# (rss.nickv.me). The homelab PKI issues it: homelab-pki/tofu/locals.tf lists
+# the device blackbox-exporter, and its reconcile Job writes Secret
+# pki-blackbox-exporter in namespace homelab-pki (tls.crt, tls.key). This file
+# copies that Secret into namespace monitoring as
+# blackbox-exporter-mtls-client, which the exporter mounts for the
+# http_2xx_mtls probe.
+#
+# These objects live at the repository root, not in homelab-pki/, because that
+# application is a kustomization with `namespace: homelab-pki`, and its
+# namespace transformer would rewrite the monitoring ServiceAccount. It is the
+# same reason projectcontour's pki-crl-reader lives in python-envoy-authz.yaml
+# at the repository root instead of in homelab-pki/.
+#
+# The homelab-pki sync must run once before this Secret appears: the
+# ExternalSecret reports "secret does not exist" until the reconcile Job has
+# written pki-blackbox-exporter, and retries every 15 s until it does. To revoke
+# the certificate, add its serial to local.revoked_serials in
+# homelab-pki/tofu/locals.tf (homelab-pki/README.md, "Revoking a device").
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pki-blackbox-exporter-reader
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pki-blackbox-exporter-reader
+  namespace: homelab-pki
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["pki-blackbox-exporter"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pki-blackbox-exporter-reader
+  namespace: homelab-pki
+subjects:
+  - kind: ServiceAccount
+    name: pki-blackbox-exporter-reader
+    namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pki-blackbox-exporter-reader
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: homelab-pki
+  namespace: monitoring
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: homelab-pki
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: pki-blackbox-exporter-reader
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: blackbox-exporter-mtls-client
+  namespace: monitoring
+spec:
+  refreshInterval: 15s
+  secretStoreRef:
+    kind: SecretStore
+    name: homelab-pki
+  target:
+    name: blackbox-exporter-mtls-client
+  data:
+    - secretKey: tls.crt
+      remoteRef:
+        key: pki-blackbox-exporter
+        property: tls.crt
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: tls.key
+      remoteRef:
+        key: pki-blackbox-exporter
+        property: tls.key
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None

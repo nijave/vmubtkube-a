@@ -31,6 +31,15 @@ spec:
     helm:
       releaseName: blackbox-exporter
       valuesObject:
+        # Client certificate from the homelab PKI for probes of endpoints
+        # behind Contour mandatory mTLS (rss.nickv.me). The Secret is copied
+        # into monitoring by blackbox-exporter-mtls.yaml.
+        extraSecretMounts:
+          - name: mtls-client
+            mountPath: /etc/blackbox-exporter/mtls
+            secretName: blackbox-exporter-mtls-client
+            readOnly: true
+            defaultMode: 420
         securityContext:
           readOnlyRootFilesystem: true
           allowPrivilegeEscalation: false
@@ -93,9 +102,12 @@ spec:
             - name: nickv.me
               url: https://nickv.me
               module: http_3xx
+            # selfoss sits behind Contour mandatory mTLS (clientValidation
+            # optionalClientCertificate: false), so the probe presents the
+            # blackbox-exporter client certificate from the homelab PKI.
             - name: rss.nickv.me
               url: https://rss.nickv.me
-              module: http_2xx
+              module: http_2xx_mtls
             - name: jellyfin
               url: http://jellyfin.apps.somemissing.info/web/
               module: http_2xx
@@ -249,6 +261,17 @@ spec:
               prober: http
               http:
                 preferred_ip_protocol: "ip4"
+            # Same as http_2xx plus the homelab-pki client certificate.
+            # No ca_file or insecure_skip_verify: rss.nickv.me's server
+            # certificate is Let's Encrypt and verifies against Go's system
+            # roots; only the client cert comes from homelab-pki.
+            http_2xx_mtls:
+              prober: http
+              http:
+                preferred_ip_protocol: "ip4"
+                tls_config:
+                  cert_file: /etc/blackbox-exporter/mtls/tls.crt
+                  key_file: /etc/blackbox-exporter/mtls/tls.key
             # renovate-releases custom datasource: 200 alone is not enough —
             # the probe asserts a non-empty releases array, so it also fires
             # when the service answers 200 with no data (registry path wedged).
