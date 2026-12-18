@@ -29,10 +29,6 @@ spec:
       extensionRef:
         name: python-envoy-authz
         namespace: projectcontour
-      failOpen: false
-      authPolicy:
-        context:
-          application: frigate
   routes:
     - conditions:
         - prefix: /
