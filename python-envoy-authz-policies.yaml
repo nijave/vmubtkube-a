@@ -7,12 +7,12 @@ immutable: true
 data:
   standard.yaml: |
     version: 1
-    applications:
-      homeassistant: {host: ha.apps.somemissing.info, response: passthrough, rules: []}
-      paseo: {host: paseo.apps.somemissing.info, response: passthrough, rules: []}
-      papra: {host: papra.apps.somemissing.info, response: passthrough, rules: []}
-      snappymail: {host: mail.apps.somemissing.info, response: passthrough, rules: []}
-      selfoss: {host: rss.nickv.me, response: passthrough, rules: []}
+    hosts:
+      ha.apps.somemissing.info: {response: passthrough, rules: []}
+      paseo.apps.somemissing.info: {response: passthrough, rules: []}
+      papra.apps.somemissing.info: {response: passthrough, rules: []}
+      mail.apps.somemissing.info: {response: passthrough, rules: []}
+      rss.nickv.me: {response: passthrough, rules: []}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -21,10 +21,9 @@ immutable: true
 data:
   integrations.yaml: |
     version: 1
-    applications:
-      frigate:
-        host: frigate.apps.somemissing.info
+    hosts:
+      frigate.apps.somemissing.info:
         response: frigate_proxy
         rules:
           - {id: scrape, effect: permit, public: true, path: /api/metrics}
-      vikunja: {host: vikunja.apps.somemissing.info, response: vikunja, rules: []}
+      vikunja.apps.somemissing.info: {response: vikunja, rules: []}
