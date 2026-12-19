@@ -168,6 +168,18 @@ stringData:
       static_configs:
       - targets:
         - piups.homelab.somemissing.info:9743
+    # Parents' ERX (Ubiquiti EdgeRouter X, OpenWrt 25.12 at 192.168.252.1),
+    # running ucode-prometheus-exporter served by uhttpd only on its
+    # WireGuard s2s tunnel address 192.168.253.2:9100. The tunnel carries no
+    # route to the pod CIDR (192.168.224.0/20), so node egress SNAT presents
+    # the scrape as the node's HUB_LAN address; the ERX firewall allows
+    # tcp/9100 from HUB_LAN only. 60s interval: the MT7621 spends ~0.7s on
+    # all 23 collectors per scrape, and the router forwards the parents' WAN.
+    - job_name: openwrt
+      scrape_interval: 60s
+      static_configs:
+      - targets:
+        - 192.168.253.2:9100
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: Prometheus
