@@ -14,8 +14,8 @@ directories:
   path: vendored/barman-cloud-plugin/base
 - contents:
   - githubRelease:
-      tag: v1.21.3
-      url: https://api.github.com/repos/cert-manager/cert-manager/releases/422266966
+      tag: v1.22.0
+      url: https://api.github.com/repos/cert-manager/cert-manager/releases/486647331
     path: .
   path: vendored/cert-manager/base
 - contents:
