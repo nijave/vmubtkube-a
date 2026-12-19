@@ -41,7 +41,7 @@ spec:
   source:
     repoURL: ghcr.io/immich-app/immich-charts
     chart: immich
-    targetRevision: 0.13.4
+    targetRevision: 0.14.0
     helm:
       releaseName: immich
       # Helm v4.3.3 / v3.22.2 (GHSA-93vf-7wpc-3qjq) refuse to resolve any
