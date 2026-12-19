@@ -58,10 +58,10 @@ directories:
   path: vendored/metrics-server/base
 - contents:
   - git:
-      commitTitle: 'chore: update appVersion to 2.8.0'
-      sha: d4c2a92ee9faf26c24a835cc7103d251096c913d
+      commitTitle: 'chore: update appVersion to 2.9.1'
+      sha: bf561e0e57b78bf4f41e0f5020b755d133576110
       tags:
-      - v2.6.0
+      - v2.7.0
     path: .
   path: vendored/vikunja/upstream
 - contents:
