@@ -1,0 +1,29 @@
+# Bind a fresh ConfigMap name for each revision. Keep previous revisions for rollback.
+# Only metrics is public. Review authenticated grants before enabling enforcement.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: authz-standard-v1, namespace: projectcontour}
+immutable: true
+data:
+  standard.yaml: |
+    version: 1
+    hosts:
+      ha.apps.somemissing.info: {rules: []}
+      paseo.apps.somemissing.info: {rules: []}
+      papra.apps.somemissing.info: {rules: []}
+      mail.apps.somemissing.info: {rules: []}
+      rss.nickv.me: {rules: []}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: authz-integrations-v1, namespace: projectcontour}
+immutable: true
+data:
+  integrations.yaml: |
+    version: 1
+    hosts:
+      frigate.apps.somemissing.info:
+        plugin: frigate_proxy
+        rules:
+          - {id: scrape, effect: permit, public: true, path: /api/metrics}
+      vikunja.apps.somemissing.info: {plugin: vikunja, rules: []}
