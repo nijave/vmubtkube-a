@@ -1,12 +1,12 @@
 locals {
-  # Buckets on vmubthh01 currently accessed with the shared root keys.
-  # When a bucket migrates to per-app credentials in consumers.tf, move its
-  # name out of this set with a `moved {}` block from
-  # minio_s3_bucket.bucket["<name>"] to minio_s3_bucket.consumer["<name>"].
+  # Legacy buckets on vmubthh01 still accessed with the shared root keys.
+  # New buckets go in consumers.tf with per-app credentials. When a bucket
+  # migrates to per-app credentials, move its name out of this set with a
+  # `moved {}` block from minio_s3_bucket.bucket["<name>"] to
+  # minio_s3_bucket.consumer["<name>"].
   buckets = toset([
     "cnpg-default",
     "cnpg-immich",
-    "cnpg-weknora",
     "cnpg-woodpecker",
     "logs",
     "volsync",
@@ -23,8 +23,6 @@ locals {
     "volsync-sabnzbd",
     "volsync-sonarr",
     "volsync-vikunja",
-    "volsync-weknora",
-    "volsync-weknora-valkey",
   ])
 }
 

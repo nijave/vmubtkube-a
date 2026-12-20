@@ -1,8 +1,8 @@
 # VolSync restic backups for the two WeKnora PVCs to vmubthh01.s.nickv.me.
 # PostgreSQL is backed up separately by the CNPG barman plugin
 # (weknora/cluster.weknora.yaml).
-# Prerequisite: buckets `volsync-weknora` and `volsync-weknora-valkey` exist on
-# https://vmubthh01.s.nickv.me (rustfs-config/tofu-vmubthh01/buckets.tf).
+# Buckets and per-app credentials come from
+# rustfs-config/tofu-vmubthh01/consumers.tf, which writes the `s3-*` Secrets.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -29,14 +29,24 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: accessKey
+    sourceRef:
+      storeRef:
+        name: k8s
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-id-1
+      key: s3-volsync-weknora
+      property: AWS_ACCESS_KEY_ID
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: secretKey
+    sourceRef:
+      storeRef:
+        name: k8s
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-secret-1
+      key: s3-volsync-weknora
+      property: AWS_SECRET_ACCESS_KEY
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
@@ -67,14 +77,24 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: accessKey
+    sourceRef:
+      storeRef:
+        name: k8s
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-id-1
+      key: s3-volsync-weknora-valkey
+      property: AWS_ACCESS_KEY_ID
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: secretKey
+    sourceRef:
+      storeRef:
+        name: k8s
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-secret-1
+      key: s3-volsync-weknora-valkey
+      property: AWS_SECRET_ACCESS_KEY
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None

@@ -13,8 +13,20 @@ locals {
   # bucket from buckets.tf also needs a `moved {}` block from
   # minio_s3_bucket.bucket["<key>"] to minio_s3_bucket.consumer["<key>"].
   consumers = {
+    cnpg-weknora = {
+      namespace = "weknora"
+      access    = "readwrite"
+    }
     volsync-paseo = {
       namespace = "default"
+      access    = "readwrite"
+    }
+    volsync-weknora = {
+      namespace = "weknora"
+      access    = "readwrite"
+    }
+    volsync-weknora-valkey = {
+      namespace = "weknora"
       access    = "readwrite"
     }
   }
