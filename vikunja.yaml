@@ -171,3 +171,38 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
+---
+# Vikunja's ClusterIP is LAN-routable (Calico advertises the Service CIDR) and
+# serves plain HTTP, which bypasses Contour's mTLS and the python-envoy-authz
+# gate. Only Contour's Envoy (the HTTPProxy upstream) and python-envoy-authz
+# (federation and refresh calls to vikunja.default.svc) need to reach it.
+# Kubelet probes still work: Calico always allows a node to reach its own pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vikunja
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vikunja
+      app.kubernetes.io/instance: vikunja
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: projectcontour
+          podSelector:
+            matchLabels:
+              app: envoy
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: projectcontour
+          podSelector:
+            matchLabels:
+              app: python-envoy-authz
+      ports:
+        - protocol: TCP
+          port: 3456
