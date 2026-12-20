@@ -18,7 +18,6 @@ locals {
     "volsync-prowlarr",
     "volsync-rtorrent",
     "volsync-sabnzbd",
-    "volsync-sonarr",
   ])
 }
 
