@@ -268,7 +268,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 3Gi
+              memory: 2560Mi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
@@ -407,7 +407,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 6Gi
+              memory: 4Gi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
@@ -530,7 +530,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 256Mi
+              memory: 768Mi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
