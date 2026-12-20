@@ -147,8 +147,8 @@ spec:
             GOMEMLIMIT: 900MiB
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
+              cpu: 25m
+              memory: 64Mi
             limits:
               memory: 1Gi
           patch:
