@@ -2,16 +2,18 @@
 
 Declarative buckets, policies, users and consumer credentials for two rustfs
 instances, managed in namespace `rustfs` by one ArgoCD Application
-(`application.rustfs-config.yaml`) and a shared YAML-anchored `reconcile.yaml`.
-Both OpenTofu configs use the
+(`application.rustfs-config.yaml`). The directory is a local Helm chart
+(`Chart.yaml`): Argo renders it with the release name and destination
+namespace from the Application, and `.ci/validate-helm.sh` renders and
+validates it the same way. Both OpenTofu configs use the
 [`aminueza/minio`](https://registry.terraform.io/providers/aminueza/minio)
 provider: rustfs serves MinIO's admin API.
 
-Same layout as `homelab-pki/`. Each instance has its own OpenTofu config
-directory (shipped as a kustomize-generated ConfigMap at `/config`), cache PVC,
-ServiceAccount, Kubernetes-backend state Secret (which holds consumer secret
-keys), Sync-hook Job, and staggered 6h CronJob running
-`ghcr.io/opentofu/opentofu`:
+The same two-instance shape as `homelab-pki/`. Each instance has its own OpenTofu config
+directory (shipped as a ConfigMap at `/config` by
+`templates/tofu-configmaps.yaml`), cache PVC, ServiceAccount,
+Kubernetes-backend state Secret (which holds consumer secret keys),
+Sync-hook Job, and staggered 6h CronJob running `ghcr.io/opentofu/opentofu`:
 
 | Instance | Config | Endpoint | Root Secret | ServiceAccount | State Secret | CronJob |
 |---|---|---|---|---|---|---|
@@ -20,17 +22,65 @@ keys), Sync-hook Job, and staggered 6h CronJob running
 
 Each reconciler reads its root Secret as `MINIO_USER` and `MINIO_PASSWORD`.
 
+The two `Job`/`CronJob` pairs in `templates/reconcile.yaml` share one pod
+spec through a Helm helper (`rustfs-config.reconcile.podSpec`), pinned with a
+checksum annotation of `templates/tofu-configmaps.yaml` so any config change
+rolls the pods. A `tofu/.terraform.lock.hcl` or `.tf` change, a
+`values.yaml` consumer change, or an image tag bump re-renders the Job and
+Argo re-runs the hook.
+
+## The consumer list (`values.yaml`)
+
+For the vmubthh01 instance, `values.yaml`'s `consumers` map is the single
+list of consumers. Each entry renders both:
+
+- the OpenTofu consumer map: `templates/tofu-configmaps.yaml` embeds
+  `.Values.consumers` as `volsync-consumers.json` in the
+  `rustfs-vmubthh01-config-tofu-config` ConfigMap, and
+  `tofu-vmubthh01/consumers.tf` reads it with
+  `jsondecode(file("${path.module}/volsync-consumers.json"))`; and
+- the shared VolSync credential plumbing for the consumer's namespace
+  (`templates/volsync-creds.yaml`): the writer ClusterRole
+  `volsync-vmubthh01-secret-writer` and reader ClusterRole `volsync-s3-reader`
+  grow a `resourceNames` entry `s3-<key>`, and each unique consumer namespace
+  gets a writer RoleBinding (`volsync-rustfs-secret-writer`, binding
+  `ClusterRole/volsync-vmubthh01-secret-writer` to
+  `ServiceAccount rustfs/rustfs-vmubthh01-config-reconciler`), a
+  `ServiceAccount/volsync-s3-reader` with its RoleBinding, and a
+  `SecretStore/volsync-s3-creds` scoped to that namespace. All namespaces
+  render identically — there is no special case per namespace.
+
+The in-cluster instance (`tofu/consumers.tf`) does not read the chart's
+consumer list; its `local.consumers` stays a hand-maintained map.
+
 ## Local validation
 
-From `rustfs-config/tofu/` or `rustfs-config/tofu-vmubthh01/`:
+From the repository root:
 
 ```sh
+sh .ci/validate.sh      # kubeconform over every manifest
+sh .ci/validate-helm.sh # renders this chart the way Argo does, kubeconform + pluto
+```
+
+To validate the OpenTofu configs, render the chart and extract the ConfigMap
+files into a scratch directory (the rendered ConfigMaps are the source of
+truth; generated files are not checked in):
+
+```sh
+helm template rustfs-config rustfs-config --namespace rustfs > /tmp/rustfs-config.yaml
+# extract both ConfigMaps' data keys into /tmp/tofu/ and /tmp/tofu-vmubthh01/
+# (yq, or by hand), then from each extracted directory:
 tofu init -backend=false -lockfile=readonly
 tofu validate
 tofu fmt -check -recursive
 ```
 
-## Adding a consumer
+For quick checks of files that do not consume the generated JSON
+(`tofu-vmubthh01/consumers.tf` needs `volsync-consumers.json` next to it),
+running against the chart directory directly also works once
+`volsync-consumers.json` is written there by hand — delete it afterwards.
+
+## Adding a consumer (in-cluster instance)
 
 1. In the consumer's manifests, bind the reconciler to its namespace, so it
    can write the credentials Secret there:
@@ -76,10 +126,11 @@ config.
 ### A consumer with a shape of its own
 
 `local.consumers` gives one user one bucket. A consumer whose users share
-buckets or need rights per prefix gets a file of its own in `tofu/`, listed
-in `kustomization.yaml`, with the same resources and the same Secret shape:
-`tofu/sleep-analyzer.tf` (two buckets, three users, a lifecycle rule that
-aborts unfinished multipart uploads). Its Secrets carry no `BUCKET`.
+buckets or need rights per prefix gets a file of its own in `tofu/`, added to
+the `rustfs-config-tofu-config` ConfigMap in `templates/tofu-configmaps.yaml`,
+with the same resources and the same Secret shape: `tofu/sleep-analyzer.tf`
+(two buckets, three users, a lifecycle rule that aborts unfinished multipart
+uploads). Its Secrets carry no `BUCKET`.
 
 The recipes below take the file's own addresses for it too:
 `random_password.sleep["<user>"]`, `minio_iam_user.sleep["<user>"]` and
@@ -94,10 +145,11 @@ Secrets, its NATS client keys included, stay unreadable to the reconciler.
 
 ## Removing a consumer
 
-Delete its entry. The next run deletes the user, policy and Secret, then the
-bucket if empty. A bucket that still holds objects stops the run with
-`bucket "<key>" is not empty` (`force_destroy` stays off) and the Job fails
-until one of these happens:
+Delete its entry (`values.yaml` for vmubthh01, `local.consumers` in
+`tofu/consumers.tf` in-cluster). The next run deletes the user, policy and
+Secret, then the bucket if empty. A bucket that still holds objects stops the
+run with `bucket "<key>" is not empty` (`force_destroy` stays off) and the
+Job fails until one of these happens:
 
 - Empty the bucket, and the next run deletes it.
 - Keep the data without management:
@@ -105,6 +157,10 @@ until one of these happens:
   `homelab-pki/README.md`, "Ad-hoc runs"). For a consumer with a file of its
   own, the address is the file's: `minio_s3_bucket.sleep["<bucket>"]`, or
   `minio_iam_user.sleep["<user>"]` for a user that holds an object.
+
+Removing a vmubthh01 consumer entry also removes that namespace's RoleBindings,
+reader ServiceAccount and SecretStore, and the `s3-<key>` entries from both
+ClusterRoles, on the next Argo sync.
 
 ## Rotating a consumer key
 
@@ -128,6 +184,17 @@ the capture box still needs a restart of its own).
 (`volsync-restic-repo-id-1` / `volsync-restic-repo-secret-1`) via
 `ExternalSecret/rustfs-vmubthh01-root`.
 
+### Adding a VolSync consumer (brand new)
+
+Add the entry directly to `values.yaml` (`consumers`) — the single consumer
+list from the section above. Do **not** add it to `tofu-vmubthh01/buckets.tf`
+or `tofu-vmubthh01/imports.tf`, and no `moved` block is needed: OpenTofu
+creates the bucket, user, policy and `s3-<key>` Secret from scratch, and the
+chart renders the namespace's VolSync RBAC and `SecretStore/volsync-s3-creds`
+in the same sync. Steps 3–4 of the migration recipe below describe pointing
+the app's restic ExternalSecret at the shared store; a brand-new consumer
+targets it from the start.
+
 ### Adding a bucket (shared root credentials)
 
 Add the bucket name to `local.buckets` in `tofu-vmubthh01/buckets.tf`.
@@ -136,12 +203,32 @@ instead of deleting off-site backups.
 
 ### Migrating a bucket to per-app credentials
 
-1. In the consumer's namespace, bind `ClusterRole/rustfs-config-secret-writer`
-   (or a scoped Role) to `ServiceAccount`
-   `rustfs/rustfs-vmubthh01-config-reconciler`.
-2. Move the bucket name from `local.buckets` (`tofu-vmubthh01/buckets.tf`) to
-   `local.consumers` (`tofu-vmubthh01/consumers.tf`), and add a `moved` block
-   so OpenTofu re-addresses the bucket in state without recreating it:
+One entry in `values.yaml` (`consumers`) is the whole consumer configuration:
+the chart generates the OpenTofu consumer map and the namespace's VolSync
+credential plumbing (writer RoleBinding, reader ServiceAccount/RoleBinding,
+`SecretStore/volsync-s3-creds`) together.
+
+This applies only to a bucket that already lives in `local.buckets`
+(`tofu-vmubthh01/buckets.tf`) with shared root credentials; a brand-new
+consumer skips straight to step 1 (see "Adding a VolSync consumer (brand
+new)" above).
+
+1. Add the entry to `values.yaml`:
+
+   ```yaml
+   volsync-papra:
+     namespace: papra
+     access: readwrite # or readonly
+   ```
+
+   The key becomes the bucket name and the rustfs user name (its access
+   key); the chart renders `s3-<key>` into both ClusterRole `resourceNames`
+   lists and the namespace's RoleBindings, reader ServiceAccount and
+   SecretStore. `access` feeds the OpenTofu policy generation only.
+2. Remove the bucket name from `local.buckets`
+   (`tofu-vmubthh01/buckets.tf`) and add a transitional `moved` block in
+   `tofu-vmubthh01/consumers.tf` so OpenTofu re-addresses the bucket in
+   state without recreating it:
 
    ```hcl
    moved {
@@ -150,11 +237,18 @@ instead of deleting off-site backups.
    }
    ```
 
-3. Commit and push. After the sync, Secret `s3-<key>` in the consumer's
+   (Transitional; remove the block in a later cleanup if desired.)
+3. Point the app's VolSync restic ExternalSecret at the generated
+   `SecretStore/volsync-s3-creds` (key `s3-volsync-<key>`, properties
+   `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) instead of its per-bucket
+   store.
+4. Commit and push. After the sync, Secret `s3-<key>` in the consumer's
    namespace holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
    `AWS_ENDPOINT_URL` (`https://vmubthh01.s.nickv.me`), `AWS_REGION`, and
-   `BUCKET`. Switch the workload to that Secret, then remove the `moved` block
-   in a later cleanup if desired.
+   `BUCKET`. Switch the workload to that Secret.
+
+The chart does not render the restic ExternalSecrets themselves; each app's
+manifests keep theirs, now reading the shared store.
 
 ### Retiring `imports.tf`
 
@@ -164,9 +258,8 @@ way adding a brand-new bucket to `local.buckets` never tries to import a
 non-existent remote bucket, and migrating a bucket to `consumers.tf` (or
 removing an unused bucket from `local.buckets`) never fails with a dangling
 import target. Once the first reconcile imports all 18 into
-`tfstate-default-rustfs-vmubthh01-config`, retire `imports.tf` (delete the file
-and remove `tofu-vmubthh01/imports.tf` from `kustomization.yaml` in the same
-edit).
+`tfstate-default-rustfs-vmubthh01-config`, retire `imports.tf` (delete the
+file and its entry in `templates/tofu-configmaps.yaml` in the same edit).
 
 ## Drift
 

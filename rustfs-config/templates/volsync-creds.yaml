@@ -1,0 +1,97 @@
+{{/*
+Shared VolSync vmubthh01 credential plumbing, generated from the consumer
+list in values.yaml (formerly the root volsync-s3-creds.yaml, applied by the
+root vmubtkube-a Application). The two ClusterRoles list every consumer key's
+Secret (s3-<key>); the per-namespace resources render once per unique
+consumer namespace, uniformly: a writer RoleBinding for the vmubthh01
+reconciler ServiceAccount, a reader ServiceAccount + RoleBinding, and a
+SecretStore volsync-s3-creds scoped to that namespace for VolSync restic
+ExternalSecrets. Adding an entry to values.yaml is the whole migration step
+for the namespace plumbing.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: volsync-vmubthh01-secret-writer
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      {{- range $key, $_ := .Values.consumers }}
+      - s3-{{ $key }}
+      {{- end }}
+    verbs: ["get", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: volsync-s3-reader
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      {{- range $key, $_ := .Values.consumers }}
+      - s3-{{ $key }}
+      {{- end }}
+    verbs: ["get", "list", "watch"]
+{{- $namespaces := dict }}
+{{- range $key, $consumer := .Values.consumers }}
+{{- $_ := set $namespaces $consumer.namespace true }}
+{{- end }}
+{{- range $namespace := keys $namespaces | sortAlpha }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-rustfs-secret-writer
+  namespace: {{ $namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: rustfs-vmubthh01-config-reconciler
+    namespace: {{ $.Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: volsync-vmubthh01-secret-writer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: volsync-s3-reader
+  namespace: {{ $namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-s3-reader
+  namespace: {{ $namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: volsync-s3-reader
+    namespace: {{ $namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: volsync-s3-reader
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: volsync-s3-creds
+  namespace: {{ $namespace }}
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: {{ $namespace }}
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: volsync-s3-reader
+{{- end }}

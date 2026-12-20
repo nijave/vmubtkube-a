@@ -41,7 +41,7 @@ fi
 
 echo "=== hand-written manifests ==="
 git ls-files '*.yaml' \
-  | grep -vE '^(vendored/|fluentbit/|docs/|\.|renovate\.json|vendir)' \
+  | grep -vE '^(vendored/|fluentbit/|rustfs-config/|docs/|\.|renovate\.json|vendir)' \
   | grep -v 'kustomization\.yaml' \
   | xargs awk 'FNR==1 && NR>1 {print "---"} {print}' | $PLUTO
 

@@ -1,6 +1,8 @@
 # Buckets, policies, users and consumer credentials for the HA rustfs
-# (application.rustfs.yaml), declared with OpenTofu in rustfs-config/ and
-# applied by a Job in namespace rustfs. Same pattern as homelab-pki.
+# (application.rustfs.yaml), rendered by the local Helm chart under
+# rustfs-config/: its values.yaml consumers list produces both the OpenTofu
+# reconciler config (ConfigMaps consumed by the apply Job) and the shared
+# VolSync RBAC/SecretStores.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

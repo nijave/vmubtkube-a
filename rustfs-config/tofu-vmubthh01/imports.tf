@@ -7,7 +7,7 @@ locals {
   #   import target does not exist" if this file has not been retired yet.
   # Once the first reconcile imports these into state, the import blocks below
   # become no-ops and this file can be deleted (along with its entry in
-  # rustfs-config/kustomization.yaml).
+  # templates/tofu-configmaps.yaml of the rustfs-config Helm chart).
   imported_buckets = toset([
     "cnpg-default",
     "cnpg-immich",

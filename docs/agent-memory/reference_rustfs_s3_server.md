@@ -13,4 +13,6 @@ The S3 endpoint `https://vmubthh01.s.nickv.me` (volsync restic repos, CNPG barma
   workflow. Keep values out of commands that print to the transcript, shell
   history, agent memory, and documentation.
 - Quirk (observed 2026-07-04): aws-cli requests intermittently hang until timeout (`head-bucket`, `list-buckets`, sometimes `create-bucket`) even though the operation succeeded server-side. An approved SigV4-capable client can provide an independent verification; do not expose credentials while invoking it.
-- Buckets must be created here when adding a new volsync ReplicationSource or CNPG backup destination.
+- New vmubthh01 VolSync consumers are declared in `rustfs-config/values.yaml`
+  (`consumers`) and created by OpenTofu with per-app credentials; only
+  legacy/shared-root buckets live in `buckets.tf`.
