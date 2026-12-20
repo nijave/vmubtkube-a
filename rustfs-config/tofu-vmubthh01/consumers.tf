@@ -21,6 +21,10 @@ locals {
       namespace = "papra"
       access    = "readwrite"
     }
+    volsync-cross-seed = {
+      namespace = "media"
+      access    = "readwrite"
+    }
   }
 
   policy_actions = {
@@ -101,4 +105,9 @@ resource "kubernetes_secret_v1" "consumer" {
 moved {
   from = minio_s3_bucket.bucket["volsync-papra"]
   to   = minio_s3_bucket.consumer["volsync-papra"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-cross-seed"]
+  to   = minio_s3_bucket.consumer["volsync-cross-seed"]
 }
