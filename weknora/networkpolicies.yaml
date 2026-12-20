@@ -1,0 +1,152 @@
+# Ingress policies for namespace weknora. Egress stays open, as in every
+# namespace of this repository.
+#
+#   frontend   8443   anywhere (LAN clients reach the ClusterIP directly)
+#   app        8080   frontend only
+#   docreader  50051  app only
+#   postgres   5432   app and the CNPG operator
+#              8000   CNPG operator (instance status API)
+#              9187   Prometheus in monitoring
+#   valkey     6379   app only
+#
+# Kubelet probes still work: Calico always allows traffic from a node to its
+# own pods (same reliance as nats-networkpolicy.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: weknora
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: weknora-frontend
+  namespace: weknora
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: weknora
+      app.kubernetes.io/instance: weknora
+      app.kubernetes.io/component: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: weknora-app
+  namespace: weknora
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: weknora
+      app.kubernetes.io/instance: weknora
+      app.kubernetes.io/component: app
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: weknora
+              app.kubernetes.io/instance: weknora
+              app.kubernetes.io/component: frontend
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: weknora-docreader
+  namespace: weknora
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: weknora
+      app.kubernetes.io/instance: weknora
+      app.kubernetes.io/component: docreader
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: weknora
+              app.kubernetes.io/instance: weknora
+              app.kubernetes.io/component: app
+      ports:
+        - protocol: TCP
+          port: 50051
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: weknora-postgres
+  namespace: weknora
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: weknora
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: weknora
+              app.kubernetes.io/instance: weknora
+              app.kubernetes.io/component: app
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9187
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: weknora-valkey
+  namespace: weknora
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+      app.kubernetes.io/instance: valkey
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: weknora
+              app.kubernetes.io/instance: weknora
+              app.kubernetes.io/component: app
+      ports:
+        - protocol: TCP
+          port: 6379
