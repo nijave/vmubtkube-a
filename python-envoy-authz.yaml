@@ -147,7 +147,7 @@ spec:
       containers:
       - name: python-envoy-authz
         # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/python-envoy-authz
-        image: registry.apps.nickv.me/nijave/python-envoy-authz:latest@sha256:941bce8274ba83704afece4b3f2dfb1498d433d71f48d1a824f96fdddd3efe1c
+        image: registry.apps.nickv.me/nijave/python-envoy-authz:latest@sha256:d8e3e3c6f3aeb27c1907c739fb8573fd1260998ad29b0a4cb353830a1030ca81
         imagePullPolicy: Always
         resources:
           requests:
