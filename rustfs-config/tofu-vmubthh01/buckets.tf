@@ -16,7 +16,6 @@ locals {
     "volsync-mumble",
     "volsync-postgres-immich",
     "volsync-prowlarr",
-    "volsync-radarr",
     "volsync-rtorrent",
     "volsync-sabnzbd",
     "volsync-sonarr",
