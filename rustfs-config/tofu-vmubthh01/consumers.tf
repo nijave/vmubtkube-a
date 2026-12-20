@@ -33,6 +33,10 @@ locals {
       namespace = "default"
       access    = "readwrite"
     }
+    volsync-sonarr = {
+      namespace = "media"
+      access    = "readwrite"
+    }
   }
 
   policy_actions = {
@@ -129,4 +133,9 @@ moved {
 moved {
   from = minio_s3_bucket.bucket["volsync-vikunja"]
   to   = minio_s3_bucket.consumer["volsync-vikunja"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-sonarr"]
+  to   = minio_s3_bucket.consumer["volsync-sonarr"]
 }
