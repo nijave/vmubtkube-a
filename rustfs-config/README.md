@@ -128,11 +128,33 @@ the capture box still needs a restart of its own).
 (`volsync-restic-repo-id-1` / `volsync-restic-repo-secret-1`) via
 `ExternalSecret/rustfs-vmubthh01-root`.
 
-### Adding a bucket (shared root credentials)
+### Adding a consumer (per-app credentials)
 
-Add the bucket name to `local.buckets` in `tofu-vmubthh01/buckets.tf`.
+New buckets use per-app credentials by default.
+
+1. In the consumer's namespace, add a Role with `create` on Secrets and
+   `get`, `update`, `patch`, `delete` limited with `resourceNames` to the
+   `s3-<key>` Secrets the reconciler writes, plus a RoleBinding to
+   `ServiceAccount/rustfs-vmubthh01-config-reconciler` in namespace `rustfs`.
+   See `weknora/secrets.yaml`.
+2. Add `<key> = { namespace, access }` to `local.consumers` in
+   `tofu-vmubthh01/consumers.tf`. The key is the bucket name and the rustfs
+   user name.
+3. Consume `s3-<key>` in that namespace:
+   - Restic repositories merge it with the Bitwarden restic password through
+     an ExternalSecret reading a namespace-local `SecretStore` (see
+     `weknora/backup.yaml` and `paseo.yaml`).
+   - CNPG barman `ObjectStore` references the Secret directly (see
+     `weknora/cluster.weknora.yaml`).
+
+The bucket must not already exist on the server. For an existing bucket, use
+"Migrating a bucket to per-app credentials" below.
+
 `force_destroy` stays `false`, so removing a non-empty bucket fails the apply
 instead of deleting off-site backups.
+
+`local.buckets` in `tofu-vmubthh01/buckets.tf` is for legacy buckets on the
+shared root keys and takes no new entries.
 
 ### Migrating a bucket to per-app credentials
 
