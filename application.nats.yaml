@@ -93,7 +93,7 @@ spec:
                   # creates the streams and consumers (`sleep-analyzer events
                   # setup`). sleep-capture is the LAN box (Certificate
                   # nats-device-sleep-capture in nats-pki.yaml); the other
-                  # four are Certificates in namespace sleep-analyzer.
+                  # five are Certificates in namespace sleep-analyzer.
                   # The box also reads the status messages of the worker's
                   # 14-day scope (nights/recovery.py, SCOPE): the last message
                   # per subject when it starts, then the new ones (plan 5c, owner
@@ -102,6 +102,18 @@ spec:
                     permissions:
                       publish: ["sleep.night.*.finished", "$JS.API.STREAM.MSG.GET.SLEEP_STATUS"]
                       subscribe: ["_INBOX.sleep-capture.>", "sleep.night.*.status", "sleep.worker.status"]
+                  # The cluster web service (health/sleep, night-web-service):
+                  # reads SLEEP_STATUS subjects via stream info and last message
+                  # per subject; publishes no finished event.
+                  - user: CN=sleep-web
+                    permissions:
+                      publish:
+                        - "$JS.API.STREAM.MSG.GET.SLEEP_STATUS"
+                        - "$JS.API.STREAM.INFO.SLEEP_STATUS"
+                      subscribe:
+                        - "_INBOX.sleep-web.>"
+                        - "sleep.night.*.status"
+                        - "sleep.worker.status"
                   - user: CN=sleep-worker
                     permissions:
                       publish:

@@ -77,3 +77,21 @@ spec:
     kind: ClusterIssuer
     name: nats-ca
     group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sleep-web
+  namespace: sleep-analyzer
+spec:
+  secretName: sleep-web-nats-tls
+  commonName: sleep-web
+  usages:
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: nats-ca
+    group: cert-manager.io
