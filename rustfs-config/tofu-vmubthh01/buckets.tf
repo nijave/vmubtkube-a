@@ -19,7 +19,6 @@ locals {
     "volsync-rtorrent",
     "volsync-sabnzbd",
     "volsync-sonarr",
-    "volsync-vikunja",
   ])
 }
 
