@@ -122,6 +122,85 @@ spec:
     requests:
       storage: 5Gi
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-snappymail-rustfs-secret-writer
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - s3-volsync-snappymail
+    verbs: ["get", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-snappymail-rustfs-secret-writer
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: rustfs-vmubthh01-config-reconciler
+    namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-snappymail-rustfs-secret-writer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: volsync-snappymail-s3-reader
+  namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-snappymail-s3-reader
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - s3-volsync-snappymail
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-snappymail-s3-reader
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: volsync-snappymail-s3-reader
+    namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-snappymail-s3-reader
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: volsync-snappymail-s3-creds
+  namespace: default
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: default
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: volsync-snappymail-s3-reader
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -148,14 +227,24 @@ spec:
         decodingStrategy: None
         metadataPolicy: None
     - secretKey: accessKey
+      sourceRef:
+        storeRef:
+          name: volsync-snappymail-s3-creds
+          kind: SecretStore
       remoteRef:
-        key: volsync-restic-repo-id-1
+        key: s3-volsync-snappymail
+        property: AWS_ACCESS_KEY_ID
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
     - secretKey: secretKey
+      sourceRef:
+        storeRef:
+          name: volsync-snappymail-s3-creds
+          kind: SecretStore
       remoteRef:
-        key: volsync-restic-repo-secret-1
+        key: s3-volsync-snappymail
+        property: AWS_SECRET_ACCESS_KEY
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None

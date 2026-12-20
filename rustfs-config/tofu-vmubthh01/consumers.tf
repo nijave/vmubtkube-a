@@ -25,6 +25,10 @@ locals {
       namespace = "media"
       access    = "readwrite"
     }
+    volsync-snappymail = {
+      namespace = "default"
+      access    = "readwrite"
+    }
   }
 
   policy_actions = {
@@ -37,6 +41,12 @@ locals {
     ]
     readonly = ["s3:GetObject"]
   }
+}
+
+# Adopt the pre-existing manually created bucket into the consumer resource.
+import {
+  to = minio_s3_bucket.consumer["volsync-snappymail"]
+  id = "volsync-snappymail"
 }
 
 # force_destroy stays false: removing a consumer whose bucket still holds
