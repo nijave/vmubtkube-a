@@ -34,10 +34,11 @@ in the HyperDX/ClickStack instance in the `hyperdx` namespace.
 
 - **Agent column:** `if(SpanAttributes['coding_agent.client.name'] != '',
   SpanAttributes['coding_agent.client.name'],
-  if(ServiceName LIKE 'codex%', 'codex', ServiceName))`. Codex canonical spans
-  carry no `coding_agent.client.name`, so they fall back to a normalized
-  ServiceName (`codex_cli_rs`/`codex_exec` → `codex`); every other harness
-  sets it.
+  if(ServiceName LIKE 'codex%', 'codex', ServiceName))`. Codex canonical
+  chat spans carry `coding_agent.client.name = codex` since connector
+  v0.10.0; the `ServiceName LIKE 'codex%'` fallback
+  (`codex_cli_rs`/`codex_exec` → `codex`) remains for older spans; every
+  other harness sets it.
 - **Model column:** `gen_ai.request.model` (present on every canonical chat
   span, unlike the harness-specific `model` attribute).
 - **Latency columns use `Duration`** (nanoseconds, present on every span)
@@ -61,7 +62,15 @@ in the HyperDX/ClickStack instance in the `hyperdx` namespace.
 - **TTFT comes from `gen_ai.response.time_to_first_chunk`** (seconds, as a
   float string) — set by claude_code, pi, and most codex spans. Quantiles use
   `quantileIf` keyed on the attribute being non-empty so spans without it
-  don't drag percentiles toward 0.
+  don't drag percentiles toward 0. Antigravity/agy canonical chat spans do
+  not carry it (its Stop-hook transcript has no first-token timing), so its
+  `ttft_p95_ms` cells render `nan` and its `gen_toks` is 0; Antigravity
+  also emits no cost.
+- **Codex latency caveat:** in connector v0.10.0-beta.1, Codex chat spans in
+  multi-request websocket turns fall back to turn start for their start
+  timestamp, so `Duration`-based `lat_*` columns are inflated and `gen_toks`
+  is understated; TTFT is unaffected. See
+  [nijave/otel-agent-trace-connector#147](https://github.com/nijave/otel-agent-trace-connector/issues/147).
 - **No retry dimension:** no harness emitted an `attempt` attribute when
   this dashboard was first exported, so the retry KPI became an error-rate
   KPI (`kpi-err`) and the tiles dropped their `retry_pct` columns. Since

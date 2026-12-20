@@ -38,6 +38,14 @@ report total tokens over the selected time window:
 Each remains wrapped in `round(..., 0)`. No other tiles or columns were changed;
 `gen_toks` (generation tokens/sec) already used `sum(...)` and is unrelated.
 
+## Known limitations
+
+- **Retry rate can read 0 despite errors.** The `kpi-retry` metric reads
+  `attempt > 1`, but observed raw `claude_code.llm_request` spans only carry
+  `attempt = 1` (plus one span with `0`), including on failed spans — so
+  `kpi-retry`/`retry_pct` can read 0 even when an error occurs. Use the error
+  rate (`success`) instead.
+
 ## Applying / re-exporting
 
 Dashboards are stored in the Mongo replica set backing HyperDX. The connection
