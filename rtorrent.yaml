@@ -106,6 +106,85 @@ metadata:
     secret-generator.v1.mittwald.de/length: "48"
 type: Opaque
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-rtorrent-rustfs-secret-writer
+  namespace: media
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - s3-volsync-rtorrent
+    verbs: ["get", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-rtorrent-rustfs-secret-writer
+  namespace: media
+subjects:
+  - kind: ServiceAccount
+    name: rustfs-vmubthh01-config-reconciler
+    namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-rtorrent-rustfs-secret-writer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: volsync-rtorrent-s3-reader
+  namespace: media
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-rtorrent-s3-reader
+  namespace: media
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - s3-volsync-rtorrent
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-rtorrent-s3-reader
+  namespace: media
+subjects:
+  - kind: ServiceAccount
+    name: volsync-rtorrent-s3-reader
+    namespace: media
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-rtorrent-s3-reader
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: volsync-rtorrent-s3-creds
+  namespace: media
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: media
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: volsync-rtorrent-s3-reader
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -132,14 +211,24 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: accessKey
+    sourceRef:
+      storeRef:
+        name: volsync-rtorrent-s3-creds
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-id-1
+      key: s3-volsync-rtorrent
+      property: AWS_ACCESS_KEY_ID
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: secretKey
+    sourceRef:
+      storeRef:
+        name: volsync-rtorrent-s3-creds
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-secret-1
+      key: s3-volsync-rtorrent
+      property: AWS_SECRET_ACCESS_KEY
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
