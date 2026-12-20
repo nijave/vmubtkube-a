@@ -129,7 +129,12 @@ spec:
       labels:
         app: python-envoy-authz
     spec:
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       affinity:
@@ -151,6 +156,12 @@ spec:
           limits:
             cpu: 250m
             memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          readOnlyRootFilesystem: true
         env:
           - name: FRIGATE_X_PROXY_SECRET
             valueFrom:
@@ -231,6 +242,10 @@ spec:
               secretKeyRef:
                 name: vikunja-federation
                 key: service-secret
+          # The root filesystem is read-only; keep Python from trying to write
+          # .pyc files next to the imported modules.
+          - name: PYTHONDONTWRITEBYTECODE
+            value: "1"
         ports:
           - name: grpc
             protocol: TCP
@@ -259,22 +274,34 @@ spec:
         volumeMounts:
           - name: certificate
             mountPath: /var/lib/tls
+            readOnly: true
           - name: op-signing-key
             mountPath: /var/lib/op
             readOnly: true
+          # Writable temp dir for the read-only root filesystem.
+          - name: tmp
+            mountPath: /tmp
       volumes:
         - name: certificate
           secret:
             secretName: python-envoy-authz-tls-cert
+            # Group-readable so the fsGroup 1000 pod can read it as non-root.
+            defaultMode: 0440
         - name: op-signing-key
           secret:
             secretName: python-envoy-authz-op-signing-key
-            # 0600 so the key loader skips its chmod, which would fail on a
-            # read-only mount.
-            defaultMode: 0600
+            # Group-readable (0440): fsGroup 1000 makes the secret readable by
+            # the non-root UID 1000 process on this read-only mount. The
+            # companion app PR makes the key loader accept group-read 0440
+            # (and skip its chmod, which would fail on a read-only mount);
+            # UID 1000 matches the Dockerfile.
+            defaultMode: 0440
             items:
               - key: tls.key
                 path: op_key.pem
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service
