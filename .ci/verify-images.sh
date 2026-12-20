@@ -64,6 +64,13 @@ MERGE_BASE=$(git merge-base "$BASE_REF" HEAD)
 # Ref forms extracted per YAML version (eval-all: manifests are multi-doc):
 #   - any string scalar of a key named `image` (single-line ref, e.g.
 #     `image: alpine/k8s:1.37.2`, `image: foo@sha256:...`)
+#   - any string scalar of a key named `imageName` (CNPG Cluster, e.g.
+#     `imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie`)
+#   - any map whose `image` value is a map with a string `reference` (CNPG
+#     extension image-volume, e.g.
+#     `image: {reference: ghcr.io/cloudnative-pg/pgvector:1.0.0-18-trixie}`).
+#     Only `image.reference` is extracted: an unrelated top-level `reference`
+#     key is not an image ref.
 #   - any map with `repository` + `tag` (optionally `registry`), the Helm
 #     valuesObject style — e.g. immich's
 #     image: {repository: ghcr.io/immich-app/immich-server, tag: v3.4.2}.
@@ -72,6 +79,8 @@ MERGE_BASE=$(git merge-base "$BASE_REF" HEAD)
 #     `repository` are NOT extracted: `registry:tag` is not a valid ref and
 #     mirror-images.sh already owns the sibling-key layout for the mirror.
 YQ_SCALAR_IMAGE='[.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")] | .[]'
+YQ_IMAGE_NAME='[.. | select(tag == "!!map" and has("imageName")) | .imageName | select(tag == "!!str")] | .[]'
+YQ_IMAGE_REFERENCE='[.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!map" and has("reference")) | .reference | select(tag == "!!str")] | .[]'
 YQ_REPO_TAG='[.. | select(tag == "!!map" and has("repository") and has("tag") and (.tag != null) and (.repository | tag == "!!str") and ((.tag | tostring | length) > 0)) | ((select(.registry | tag == "!!str" and . != "") | .registry + "/") // "") + .repository + ":" + (.tag | tostring)] | .[]'
 
 # A git diff failure above is fatal, but a file that cannot be parsed as YAML
@@ -84,6 +93,8 @@ extract() {
   if [ -s "$_file" ]; then
     {
       yq eval-all "$YQ_SCALAR_IMAGE" "$_file" 2>/dev/null || true
+      yq eval-all "$YQ_IMAGE_NAME" "$_file" 2>/dev/null || true
+      yq eval-all "$YQ_IMAGE_REFERENCE" "$_file" 2>/dev/null || true
       yq eval-all "$YQ_REPO_TAG" "$_file" 2>/dev/null || true
     } | sort -u > "$_out"
   else
