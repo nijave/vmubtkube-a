@@ -583,6 +583,9 @@ spec:
         app: sleep-web
     spec:
       automountServiceAccountToken: false
+      # Service sleep-web otherwise injects SLEEP_WEB_PORT=tcp://..., which
+      # collides with sleep-analyzer web's SLEEP_WEB_PORT setting.
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
