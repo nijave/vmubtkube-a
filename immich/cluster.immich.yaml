@@ -39,6 +39,35 @@ roleRef:
   kind: Role
   name: secret-reader
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-postgres-immich-rustfs-secret-writer
+  namespace: immich
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - s3-volsync-postgres-immich
+    verbs: ["get", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-postgres-immich-rustfs-secret-writer
+  namespace: immich
+subjects:
+  - kind: ServiceAccount
+    name: rustfs-vmubthh01-config-reconciler
+    namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-postgres-immich-rustfs-secret-writer
+---
 apiVersion: external-secrets.io/v1
 kind: SecretStore
 metadata:
@@ -123,14 +152,24 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: accessKey
+    sourceRef:
+      storeRef:
+        name: k8s
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-id-1
+      key: s3-volsync-postgres-immich
+      property: AWS_ACCESS_KEY_ID
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: secretKey
+    sourceRef:
+      storeRef:
+        name: k8s
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-secret-1
+      key: s3-volsync-postgres-immich
+      property: AWS_SECRET_ACCESS_KEY
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
