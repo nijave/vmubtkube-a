@@ -7,6 +7,14 @@ data:
   contour.yaml: |
     disablePermitInsecure: false
     tls:
+      # Presented to every TLS upstream; python-envoy-authz requires it
+      # (see python-envoy-authz.yaml, authz-mtls CA). If this Secret is
+      # missing or invalid, Contour drops every HTTPProxy route
+      # (SecretNotValid): never delete it to force a reissue; use
+      # `cmctl renew -n projectcontour envoy-authz-client`.
+      envoy-client-certificate:
+        name: envoy-authz-client
+        namespace: projectcontour
     enableExternalNameService: true
     ingress-status-address: contour.k8s.somemissing.info
     cluster:
