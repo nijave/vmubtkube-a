@@ -63,8 +63,8 @@ spec:
           mountPath: /features.d
         resources:
           requests:
-            cpu: 100m
-            memory: 32Mi
+            cpu: 10m
+            memory: 16Mi
           limits:
             cpu: "1"
             memory: 64Mi
