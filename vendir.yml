@@ -141,3 +141,28 @@ directories:
           version: 1.5.1
           repository:
             url: https://bjw-s-labs.github.io/helm-charts
+
+  # WeKnora chart source. The chart is not published to a Helm repository;
+  # vendor helm/ from the release tag and pin the app version separately.
+  - path: vendored/weknora/base
+    contents:
+      - path: .
+        git:
+          url: https://github.com/Tencent/WeKnora
+          ref: v0.9.1
+        newRootPath: helm
+        includePaths:
+          - helm/**
+
+  # Upstream frontend nginx template and entrypoint, used by the frontend
+  # template drift check.
+  - path: vendored/weknora/frontend
+    contents:
+      - path: .
+        git:
+          url: https://github.com/Tencent/WeKnora
+          ref: v0.9.1
+        newRootPath: frontend
+        includePaths:
+          - frontend/nginx.conf
+          - frontend/docker-entrypoint.sh

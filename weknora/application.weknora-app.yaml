@@ -1,0 +1,87 @@
+# WeKnora app and docreader, via the vendored upstream chart.
+# Design: docs/superpowers/specs/2026-12-19-weknora-design.md
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: weknora-app
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: weknora
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - PruneLast=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    retry:
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m0s
+      limit: 2
+  source:
+    repoURL: ssh://git@github.com/nijave/vmubtkube-a.git
+    path: vendored/weknora/base
+    targetRevision: HEAD
+    helm:
+      releaseName: weknora
+      valuesObject:
+        fullnameOverride: weknora
+        app:
+          replicaCount: 1
+          strategy:
+            type: Recreate
+          extraEnv:
+            - name: FRONTEND_BASE_URL
+              value: https://weknora.k8s.somemissing.info
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              # Drop chart default CPU limit to match cluster memory-limit-only
+              # convention.
+              cpu: null
+              memory: 2Gi
+        docreader:
+          enabled: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              # Drop chart default CPU limit to match cluster memory-limit-only
+              # convention.
+              cpu: null
+              memory: 2Gi
+        frontend:
+          enabled: false
+        postgresql:
+          enabled: false
+          service:
+            name: weknora-rw
+        redis:
+          enabled: false
+          service:
+            name: valkey
+        minio:
+          enabled: false
+        neo4j:
+          enabled: false
+        qdrant:
+          enabled: false
+        ingress:
+          enabled: false
+        dataFiles:
+          persistence:
+            enabled: true
+            existingClaim: weknora-data-files
+        secrets:
+          existingSecret: weknora-secrets
