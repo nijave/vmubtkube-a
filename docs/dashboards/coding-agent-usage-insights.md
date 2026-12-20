@@ -14,7 +14,7 @@ and token trends live on the sibling dashboards
   [`coding-agent-usage-insights.json`](./coding-agent-usage-insights.json)
 - **Data source:** canonical spans from the
   [otel-agent-trace-connector](../../otel-agent-trace-connector.yaml)
-  (`ResourceAttributes['telemetry.source'] = 'coding-agent'`), plus two raw
+  (`ResourceAttributes['telemetry.source'] = 'coding-agent'`), plus raw
   sources where the canonical spans lack the data. See the source notes below.
 - **Filters:** none. The cost and subagent tiles use `UNION ALL` across
   tables, so one `$__filter` expression does not fit every tile.
@@ -41,7 +41,7 @@ and token trends live on the sibling dashboards
 | `tbl-cache` | table | prompt, cache-read, cache-write tokens and ratios per model | canonical |
 | `tbl-reasoning` | table | requests, output and reasoning tokens per model × reasoning level | canonical |
 | `tbl-delegation` | table | main agent vs subagent requests and tokens (claude_code, pi) | canonical; raw pi spans before the cutover |
-| `tbl-repo` | table | Claude Code requests, sessions, tokens, cost per repository | Claude Code `api_request` logs |
+| `tbl-repo` | table | per-repository requests, sessions, tokens, and reported cost, with `agent` and `repo` columns covering `claude_code` and `antigravity` | Claude Code `api_request` logs + canonical chat spans (other repo-emitting agents) |
 
 ## Source notes
 
@@ -102,12 +102,23 @@ and token trends live on the sibling dashboards
   is reported cost divided by total Codex chat requests — a lower-bound
   average, not per-turn cost.
 - **Repository.** Claude Code's `api_request` logs carry
-  `vcs.repository.name`. Raw Antigravity spans also carry it (the Stop hook
-  emits VCS resource attributes), but the connector's canonical resource
-  filter strips `vcs.*` from canonical Antigravity spans. The canonical
-  chat spans and their resource do not carry it, so `tbl-repo` stays on
-  Claude Code logs for all times. `(none)` means a session started outside
-  a git repository.
+  `vcs.repository.name`, and `tbl-repo` keeps Claude Code on those logs:
+  that preserves the full repository and cost history and avoids double
+  counting now that canonical Claude Code chat spans can also carry the
+  same resource key. The connector preserves resource
+  `vcs.repository.name` on canonical spans
+  ([PR #148](https://github.com/nijave/otel-agent-trace-connector/pull/148);
+  it is not gated by `capture_identity`), so canonical chat spans
+  from non-Claude agents with a non-empty `vcs.repository.name` are
+  aggregated alongside Claude Code — Antigravity today, and any future
+  repo-emitting agent. Other `vcs.*` resource keys and
+  `process.working_directory` remain raw-only. Deployment dependency:
+  until the connector release containing #148 is deployed, canonical
+  Antigravity spans carry no repository resource attribute, so no
+  Antigravity rows appear in this tile; raw Antigravity spans still carry
+  the attribute. `(none)` means a Claude Code session started outside a
+  git repository; the canonical branch excludes spans without a
+  repository name. Antigravity reports no cost, so its `cost_usd` is 0.
 
 ## Applying / re-exporting
 
