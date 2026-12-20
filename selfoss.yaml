@@ -223,6 +223,7 @@ spec:
       secretName: rss-nickv-me-tls
       clientValidation:
         caSecret: ca-ha-homelab-somemissing-info-tls
+        crlSecret: projectcontour/pki-crl
         optionalClientCertificate: false
     authorization:
       extensionRef:

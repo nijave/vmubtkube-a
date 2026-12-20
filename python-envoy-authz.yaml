@@ -93,6 +93,20 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
 ---
+# Delegate pki-crl to every namespace so HTTPProxies elsewhere (default, papra,
+# ...) can use `crlSecret: projectcontour/pki-crl` in tls.clientValidation;
+# Contour requires delegation for cross-namespace secret references.
+apiVersion: projectcontour.io/v1
+kind: TLSCertificateDelegation
+metadata:
+  name: pki-crl
+  namespace: projectcontour
+spec:
+  delegations:
+  - secretName: pki-crl
+    targetNamespaces:
+    - "*"
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -173,11 +187,13 @@ spec:
               secretKeyRef:
                 name: ca-ha-homelab-somemissing-info-tls
                 key: ca.crt
-          #- name: HA_CRL
-          #  valueFrom:
-          #    secretKeyRef:
-          #      name: pki-crl
-          #      key: crl.pem
+          # CRL from homelab-pki (copied k8s→k8s by the pki-crl
+          # ExternalSecret above), so the app can enforce revocation.
+          - name: HA_CRL
+            valueFrom:
+              secretKeyRef:
+                name: pki-crl
+                key: crl.pem
           # Tracing is opt-in in the app: it stays off until
           # OTEL_EXPORTER_OTLP_ENDPOINT is set. Export to the in-namespace
           # collector (application.otel-collector-contour.yaml, plaintext OTLP

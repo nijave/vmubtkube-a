@@ -24,6 +24,7 @@ spec:
       secretName: frigate-apps-somemissing-info-tls
       clientValidation:
         caSecret: ca-ha-homelab-somemissing-info-tls
+        crlSecret: projectcontour/pki-crl
         optionalClientCertificate: true
     authorization:
       extensionRef:

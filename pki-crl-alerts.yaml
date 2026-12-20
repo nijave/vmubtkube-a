@@ -1,0 +1,39 @@
+# Alerts for the homelab PKI CRL (homelab-pki/), evaluated by the
+# kube-prometheus-stack Prometheus (ruleSelector matchLabels release: prom).
+#
+# The CRL is enforced by the Contour HTTPProxies (crlSecret) and by
+# python-envoy-authz (HA_CRL). An expired CRL makes both reject every client
+# certificate, and python-envoy-authz refuses to start with one. The CRL is
+# valid for 168h and pki-crl-refresh regenerates it 72h before nextUpdate
+# (early_regenerate in homelab-pki/tofu/crl.tf), so a refresh that has not
+# succeeded for 24h still leaves at least two days before expiry.
+#
+# The metric has no direct view of the CRL's nextUpdate: kube-state-metrics
+# does not read Secret data. A successful refresh is the proxy for a CRL that
+# is regenerated on time.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: pki-crl
+  namespace: homelab-pki
+  labels:
+    release: prom
+spec:
+  groups:
+  - name: pki-crl
+    rules:
+    - alert: PkiCrlRefreshStale
+      annotations:
+        summary: The homelab PKI CRL has not been refreshed for over 24h.
+        description: >-
+          CronJob homelab-pki/pki-crl-refresh has not completed successfully
+          for over 24 hours. The CRL is regenerated only by this job, and an
+          expired CRL makes every mTLS-fronted host reject all client
+          certificates. Check the job logs and the CRL nextUpdate.
+      expr: |-
+        (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="homelab-pki",cronjob="pki-crl-refresh"})) > 24 * 3600
+        or
+        absent(kube_cronjob_status_last_successful_time{namespace="homelab-pki",cronjob="pki-crl-refresh"})
+      for: 30m
+      labels:
+        severity: critical

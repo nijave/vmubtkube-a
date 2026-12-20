@@ -3,6 +3,11 @@ resource "pki_crl" "ca" {
   ca_private_key_pem = pki_certificate_authority.ca.private_key_pem
 
   next_update = "168h"
+  # Without this the provider regenerates only after nextUpdate has passed,
+  # and Envoy and python-envoy-authz reject every client certificate until
+  # the next 6-hourly pki-crl-refresh run. 72h leaves three days for a broken
+  # refresh to be noticed (pki-crl-alerts.yaml).
+  early_regenerate = "72h"
 
   dynamic "revoked" {
     for_each = local.revoked_serials
