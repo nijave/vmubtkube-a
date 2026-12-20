@@ -46,3 +46,15 @@ repos:
         language: system
         files: ^(\.ci/verify-images\.sh|\.ci/lib/diff-base\.sh|\.ci/test/verify-images-test\.sh)$
         pass_filenames: false
+      - id: weknora-frontend-template
+        name: WeKnora frontend nginx template drift (no network)
+        entry: sh .ci/test/weknora-frontend-template.sh
+        language: system
+        files: ^(weknora/frontend\.yaml|vendored/weknora/frontend/.*|\.ci/test/weknora-frontend-template\.sh)$
+        pass_filenames: false
+      - id: weknora-extension-versions
+        name: WeKnora extension image tags match Database versions (no network)
+        entry: sh .ci/test/weknora-extension-versions.sh
+        language: system
+        files: ^(weknora/cluster\.weknora\.yaml|\.ci/test/weknora-extension-versions\.sh)$
+        pass_filenames: false
