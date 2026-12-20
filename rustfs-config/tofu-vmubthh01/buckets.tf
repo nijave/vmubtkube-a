@@ -6,6 +6,7 @@ locals {
   buckets = toset([
     "cnpg-default",
     "cnpg-immich",
+    "cnpg-weknora",
     "cnpg-woodpecker",
     "logs",
     "volsync",
@@ -22,6 +23,8 @@ locals {
     "volsync-sabnzbd",
     "volsync-sonarr",
     "volsync-vikunja",
+    "volsync-weknora",
+    "volsync-weknora-valkey",
   ])
 }
 
