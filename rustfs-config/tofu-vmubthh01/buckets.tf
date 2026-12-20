@@ -10,7 +10,6 @@ locals {
     "logs",
     "volsync",
     "volsync-cross-seed",
-    "volsync-deluge",
     "volsync-immich",
     "volsync-jellyfin",
     "volsync-mumble",
