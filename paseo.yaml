@@ -420,7 +420,7 @@ spec:
       initContainers:
         - name: paseo-bootstrap
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
-          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:df36bf62c3af6480f7c0b9ca07f6469b25cc5aab6cb23860c72ef620e967bd55
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:788c7e61d3df38919c6dfb689a7c05f68e689a5bae93801f4e63cbb75d50b780
           command: ["/usr/local/bin/paseo-bootstrap"]
           securityContext:
             runAsNonRoot: true
@@ -453,7 +453,7 @@ spec:
       containers:
         - name: paseo
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
-          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:df36bf62c3af6480f7c0b9ca07f6469b25cc5aab6cb23860c72ef620e967bd55
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:788c7e61d3df38919c6dfb689a7c05f68e689a5bae93801f4e63cbb75d50b780
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -572,7 +572,7 @@ spec:
               mountPath: /dev/shm
         - name: searxng-mcp
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/searxng-mcp
-          image: registry.apps.nickv.me/nijave/searxng-mcp:latest@sha256:db805c2eba1ebb0a68f056151aa62474c583becd7551dfcb85f9ccf14990130e
+          image: registry.apps.nickv.me/nijave/searxng-mcp:latest@sha256:fc9b46b5d597871f6e96f1a786bbb396480137391be37dab1e4b2e38b50ba85d
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
