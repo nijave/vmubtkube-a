@@ -29,6 +29,10 @@ locals {
       namespace = "default"
       access    = "readwrite"
     }
+    volsync-vikunja = {
+      namespace = "default"
+      access    = "readwrite"
+    }
   }
 
   policy_actions = {
@@ -120,4 +124,9 @@ moved {
 moved {
   from = minio_s3_bucket.bucket["volsync-radarr"]
   to   = minio_s3_bucket.consumer["volsync-radarr"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-vikunja"]
+  to   = minio_s3_bucket.consumer["volsync-vikunja"]
 }
