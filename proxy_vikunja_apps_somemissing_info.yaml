@@ -1,7 +1,8 @@
 # Public, mTLS-fronted entrypoint for Vikunja: Envoy terminates the client
 # cert and the ext_authz federator exchanges it for a Vikunja bearer (see
-# python-envoy-authz docs/federation.md). Mirrors the frigate proxy. The
-# plain-HTTP LAN endpoint (vikunja.k8s.somemissing.info) is unaffected.
+# python-envoy-authz docs/federation.md). Mirrors the frigate proxy. This is
+# Vikunja's only entrypoint: the Service carries no external-dns hostname, so
+# no plain-HTTP LAN endpoint exists to bypass this gate.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
