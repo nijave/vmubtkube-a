@@ -504,3 +504,87 @@ spec:
       ports:
         - protocol: TCP
           port: 5001
+---
+# Dedicated CA for the Envoy -> python-envoy-authz gRPC hop. It signs only
+# Contour's Envoy client certificate (tls.envoy-client-certificate in
+# vendored/contour/patch-configmap.yaml) and the authz health-probe
+# certificate, so the authz listener can trust this CA alone. The namespaced
+# Issuer limits issuance to principals that can create Certificates in
+# projectcontour. rotationPolicy Never: a renewed CA keeps its key, so client
+# certificates it already signed keep verifying.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: authz-mtls-selfsigned
+  namespace: projectcontour
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: authz-mtls-ca
+  namespace: projectcontour
+spec:
+  isCA: true
+  commonName: authz-mtls-ca
+  secretName: authz-mtls-ca
+  duration: 87600h  # 10y
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Never
+  issuerRef:
+    name: authz-mtls-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: authz-mtls
+  namespace: projectcontour
+spec:
+  ca:
+    secretName: authz-mtls-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: envoy-authz-client
+  namespace: projectcontour
+spec:
+  commonName: envoy
+  secretName: envoy-authz-client
+  usages:
+    - digital signature
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: authz-mtls
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: python-envoy-authz-probe-client
+  namespace: projectcontour
+spec:
+  commonName: python-envoy-authz-probe
+  secretName: python-envoy-authz-probe-client
+  usages:
+    - digital signature
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: authz-mtls
+    kind: Issuer
+    group: cert-manager.io
