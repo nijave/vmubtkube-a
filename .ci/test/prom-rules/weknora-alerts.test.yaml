@@ -1,0 +1,162 @@
+# Unit tests for weknora-alerts.yaml (PrometheusRule monitoring/weknora).
+# Feeds series from two kube-state-metrics replicas (distinct instance labels)
+# and decoy namespaces to verify aggregation deduplication and scoping.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files:
+  - monitoring/weknora.yaml
+evaluation_interval: 1m
+tests:
+  - name: healthy stack, nothing fires
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="weknora-app",instance="10.0.0.1:8080"}'
+        values: '1+0x120'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="weknora-app",instance="10.0.0.2:8080"}'
+        values: '1+0x120'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="weknora-frontend",instance="10.0.0.1:8080"}'
+        values: '1+0x120'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="weknora-docreader",instance="10.0.0.1:8080"}'
+        values: '1+0x120'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="valkey",instance="10.0.0.1:8080"}'
+        values: '1+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="weknora",pod="weknora-app-abc",container="app",instance="10.0.0.1:8080"}'
+        values: '0+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="weknora",pod="weknora-1",container="postgres",instance="10.0.0.1:8080"}'
+        values: '0+0x120'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="weknora",persistentvolumeclaim="weknora-data-files"}'
+        values: '10e9+0x120'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="weknora",persistentvolumeclaim="weknora-data-files"}'
+        values: '20e9+0x120'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="weknora",persistentvolumeclaim="weknora-1"}'
+        values: '10e9+0x120'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="weknora",persistentvolumeclaim="weknora-1"}'
+        values: '20e9+0x120'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: WeKnoraUnavailable, exp_alerts: []}
+      - {eval_time: 2h, alertname: WeKnoraRestartLooping, exp_alerts: []}
+      - {eval_time: 2h, alertname: WeKnoraPVCAlmostFull, exp_alerts: []}
+
+  - name: app and valkey unavailable for 10m each fire once across dual KSM replicas; other deployments and namespaces ignored
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="weknora-app",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="weknora-app",instance="10.0.0.2:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="valkey",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="valkey",instance="10.0.0.2:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="weknora-frontend",instance="10.0.0.1:8080"}'
+        values: '1+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="valkey",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="weknora",deployment="some-other",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: WeKnoraUnavailable, exp_alerts: []}
+      - eval_time: 15m
+        alertname: WeKnoraUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: weknora
+              deployment: weknora-app
+            exp_annotations:
+              summary: "WeKnora deployment weknora-app has no available replicas"
+              description: >-
+                Deployment weknora/weknora-app has 0 available replicas for
+                over 10m. Check pod status and logs: kubectl -n weknora get
+                pods && kubectl -n weknora logs deploy/weknora-app
+                --all-containers.
+          - exp_labels:
+              severity: warning
+              namespace: weknora
+              deployment: valkey
+            exp_annotations:
+              summary: "WeKnora deployment valkey has no available replicas"
+              description: >-
+                Deployment weknora/valkey has 0 available replicas for over
+                10m. Check pod status and logs: kubectl -n weknora get pods &&
+                kubectl -n weknora logs deploy/valkey --all-containers.
+
+  - name: docreader and postgres restart looping fire; movers and other namespaces ignored
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="weknora",pod="weknora-docreader-xyz",container="docreader",instance="10.0.0.1:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="weknora",pod="weknora-docreader-xyz",container="docreader",instance="10.0.0.2:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="weknora",pod="weknora-1",container="postgres",instance="10.0.0.1:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="other-1",container="app",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="weknora",pod="volsync-src-valkey",container="restic",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WeKnoraRestartLooping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: weknora
+              pod: weknora-docreader-xyz
+              container: docreader
+            exp_annotations:
+              summary: "WeKnora stack container docreader in pod weknora-docreader-xyz is restarting repeatedly"
+              description: >-
+                Container docreader in weknora/weknora-docreader-xyz restarted
+                more than twice in 30m. Check OOM kills or config errors:
+                kubectl -n weknora describe pod weknora-docreader-xyz &&
+                kubectl -n weknora logs weknora-docreader-xyz -c docreader
+                --previous.
+          - exp_labels:
+              severity: warning
+              namespace: weknora
+              pod: weknora-1
+              container: postgres
+            exp_annotations:
+              summary: "WeKnora stack container postgres in pod weknora-1 is restarting repeatedly"
+              description: >-
+                Container postgres in weknora/weknora-1 restarted more than
+                twice in 30m. Check OOM kills or config errors: kubectl -n
+                weknora describe pod weknora-1 && kubectl -n weknora logs
+                weknora-1 -c postgres --previous.
+
+  - name: CNPG volume over 80 percent for 1h fires; exactly 80 percent, clone PVCs and other namespaces stay quiet
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_used_bytes{namespace="weknora",persistentvolumeclaim="weknora-1"}'
+        values: '16e9+0x30 17e9+0x90'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="weknora",persistentvolumeclaim="weknora-1"}'
+        values: '20e9+0x121'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="weknora",persistentvolumeclaim="valkey"}'
+        values: '16e8+0x121'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="weknora",persistentvolumeclaim="valkey"}'
+        values: '20e8+0x121'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="weknora",persistentvolumeclaim="volsync-weknora-data-files-src"}'
+        values: '19e9+0x121'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="weknora",persistentvolumeclaim="volsync-weknora-data-files-src"}'
+        values: '20e9+0x121'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="default",persistentvolumeclaim="weknora-data-files"}'
+        values: '19e9+0x121'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="default",persistentvolumeclaim="weknora-data-files"}'
+        values: '20e9+0x121'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: WeKnoraPVCAlmostFull, exp_alerts: []}
+      - {eval_time: 1h, alertname: WeKnoraPVCAlmostFull, exp_alerts: []}
+      - eval_time: 2h
+        alertname: WeKnoraPVCAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: weknora
+              persistentvolumeclaim: weknora-1
+            exp_annotations:
+              summary: "WeKnora PVC weknora-1 is over 80% full"
+              description: >-
+                PVC weknora/weknora-1 is 85% full. Expand the claim:
+                weknora/storage.yaml for weknora-data-files,
+                weknora/application.weknora-valkey.yaml for valkey, or
+                spec.storage.size in weknora/cluster.weknora.yaml for a
+                weknora-<n> PostgreSQL volume.
