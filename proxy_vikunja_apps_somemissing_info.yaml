@@ -28,6 +28,7 @@ spec:
       secretName: vikunja-apps-somemissing-info-tls
       clientValidation:
         caSecret: ca-ha-homelab-somemissing-info-tls
+        crlSecret: projectcontour/pki-crl
         # Certless requests get a clean 401 from ext_authz instead of a failed
         # TLS handshake.
         optionalClientCertificate: true

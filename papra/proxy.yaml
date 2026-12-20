@@ -47,6 +47,7 @@ spec:
       secretName: papra-apps-somemissing-info-tls
       clientValidation:
         caSecret: ca-ha-homelab-somemissing-info-tls
+        crlSecret: projectcontour/pki-crl
         optionalClientCertificate: false
     authorization:
       extensionRef:
