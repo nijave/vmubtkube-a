@@ -63,7 +63,7 @@
 extract_apps() {
   mkdir -p "$1"
   n=0
-  for f in $(git ls-files '*.yaml' | grep -vE '^(vendored/|docs/)'); do
+  for f in $(git ls-files '*.yaml' | grep -vE '^(vendored/|docs/|rustfs-config/)'); do
     count=$(yq ea '[select(.kind == "Application")] | length' "$f")
     i=0
     while [ "$i" -lt "$count" ]; do

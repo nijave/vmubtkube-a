@@ -31,7 +31,7 @@ spec:
   - secretKey: accessKey
     sourceRef:
       storeRef:
-        name: volsync-vikunja-s3-creds
+        name: volsync-s3-creds
         kind: SecretStore
     remoteRef:
       key: s3-volsync-vikunja
@@ -42,7 +42,7 @@ spec:
   - secretKey: secretKey
     sourceRef:
       storeRef:
-        name: volsync-vikunja-s3-creds
+        name: volsync-s3-creds
         kind: SecretStore
     remoteRef:
       key: s3-volsync-vikunja
@@ -50,85 +50,6 @@ spec:
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: volsync-vikunja-rustfs-secret-writer
-  namespace: default
-rules:
-  - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["create"]
-  - apiGroups: [""]
-    resources: ["secrets"]
-    resourceNames:
-      - s3-volsync-vikunja
-    verbs: ["get", "update", "patch", "delete"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: volsync-vikunja-rustfs-secret-writer
-  namespace: default
-subjects:
-  - kind: ServiceAccount
-    name: rustfs-vmubthh01-config-reconciler
-    namespace: rustfs
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: volsync-vikunja-rustfs-secret-writer
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: volsync-vikunja-s3-reader
-  namespace: default
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: volsync-vikunja-s3-reader
-  namespace: default
-rules:
-  - apiGroups: [""]
-    resources: ["secrets"]
-    resourceNames:
-      - s3-volsync-vikunja
-    verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: volsync-vikunja-s3-reader
-  namespace: default
-subjects:
-  - kind: ServiceAccount
-    name: volsync-vikunja-s3-reader
-    namespace: default
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: volsync-vikunja-s3-reader
----
-apiVersion: external-secrets.io/v1
-kind: SecretStore
-metadata:
-  name: volsync-vikunja-s3-creds
-  namespace: default
-spec:
-  provider:
-    kubernetes:
-      remoteNamespace: default
-      server:
-        caProvider:
-          type: ConfigMap
-          name: kube-root-ca.crt
-          key: ca.crt
-      auth:
-        serviceAccount:
-          name: volsync-vikunja-s3-reader
 ---
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource

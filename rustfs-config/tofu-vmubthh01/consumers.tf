@@ -1,47 +1,17 @@
 locals {
   # One entry per consumer with dedicated credentials. The key is the rustfs
-  # user name (its access key) and the bucket name. Example:
+  # user name (its access key) and the bucket name. The map itself is not
+  # maintained here: the rustfs-config Helm chart renders .Values.consumers
+  # (rustfs-config/values.yaml) into volsync-consumers.json next to this file
+  # in the ConfigMap at /config, so one list drives both this configuration
+  # and the shared VolSync RBAC/SecretStore plumbing (templates/
+  # volsync-creds.yaml; see README.md). Example entry:
   #
   #   volsync-papra = {
   #     namespace = "papra"     # where Secret s3-<key> is written
   #     access    = "readwrite" # or "readonly"
   #   }
-  #
-  # The consumer namespace needs a RoleBinding granting
-  # ServiceAccount rustfs/rustfs-vmubthh01-config-reconciler write access to
-  # Secrets (see README.md) before the entry is added. Migrating an existing
-  # bucket from buckets.tf also needs a `moved {}` block from
-  # minio_s3_bucket.bucket["<key>"] to minio_s3_bucket.consumer["<key>"].
-  consumers = {
-    volsync-paseo = {
-      namespace = "default"
-      access    = "readwrite"
-    }
-    volsync-papra = {
-      namespace = "papra"
-      access    = "readwrite"
-    }
-    volsync-radarr = {
-      namespace = "media"
-      access    = "readwrite"
-    }
-    volsync-snappymail = {
-      namespace = "default"
-      access    = "readwrite"
-    }
-    volsync-vikunja = {
-      namespace = "default"
-      access    = "readwrite"
-    }
-    volsync-sonarr = {
-      namespace = "media"
-      access    = "readwrite"
-    }
-    volsync-sabnzbd = {
-      namespace = "media"
-      access    = "readwrite"
-    }
-  }
+  consumers = jsondecode(file("${path.module}/volsync-consumers.json"))
 
   policy_actions = {
     readwrite = [
