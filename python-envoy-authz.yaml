@@ -262,6 +262,10 @@ spec:
           # .pyc files next to the imported modules.
           - name: PYTHONDONTWRITEBYTECODE
             value: "1"
+          # gRPC callers must present a certificate from the authz-mtls CA:
+          # only Envoy (tls.envoy-client-certificate) and the probes below.
+          - name: GRPC_CLIENT_CA_PATH
+            value: /var/lib/authz-mtls/ca.crt
         ports:
           - name: grpc
             protocol: TCP
@@ -271,12 +275,12 @@ spec:
             containerPort: 5001
         livenessProbe:
           exec:
-            command: ["grpc_health_probe", "-addr=:5000", "-tls", "-tls-ca-cert=/var/lib/tls/ca.crt", "-tls-server-name=python-envoy-authz"]
+            command: ["grpc_health_probe", "-addr=:5000", "-tls", "-tls-ca-cert=/var/lib/tls/ca.crt", "-tls-server-name=python-envoy-authz", "-tls-client-cert=/var/lib/authz-probe/tls.crt", "-tls-client-key=/var/lib/authz-probe/tls.key"]
           initialDelaySeconds: 5
           periodSeconds: 10
         readinessProbe:
           exec:
-            command: ["grpc_health_probe", "-addr=:5000", "-tls", "-tls-ca-cert=/var/lib/tls/ca.crt", "-tls-server-name=python-envoy-authz"]
+            command: ["grpc_health_probe", "-addr=:5000", "-tls", "-tls-ca-cert=/var/lib/tls/ca.crt", "-tls-server-name=python-envoy-authz", "-tls-client-cert=/var/lib/authz-probe/tls.crt", "-tls-client-key=/var/lib/authz-probe/tls.key"]
           initialDelaySeconds: 3
           periodSeconds: 5
         startupProbe:
@@ -293,6 +297,12 @@ spec:
             readOnly: true
           - name: op-signing-key
             mountPath: /var/lib/op
+            readOnly: true
+          - name: authz-mtls-ca
+            mountPath: /var/lib/authz-mtls
+            readOnly: true
+          - name: probe-client
+            mountPath: /var/lib/authz-probe
             readOnly: true
           # Writable temp dir for the read-only root filesystem.
           - name: tmp
@@ -315,6 +325,23 @@ spec:
             items:
               - key: tls.key
                 path: op_key.pem
+        - name: authz-mtls-ca
+          secret:
+            secretName: authz-mtls-ca
+            defaultMode: 0440
+            # The CA certificate only; never mount the CA private key.
+            items:
+              - key: tls.crt
+                path: ca.crt
+        - name: probe-client
+          secret:
+            secretName: python-envoy-authz-probe-client
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
