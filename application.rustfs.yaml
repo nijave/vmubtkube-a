@@ -130,7 +130,7 @@ spec:
         resources:
           requests:
             cpu: 250m
-            memory: 1Gi
+            memory: 512Mi
           limits:
             memory: 3Gi
         # With TLS on, liveness is a TCP check on 9000. Startup allowance is
