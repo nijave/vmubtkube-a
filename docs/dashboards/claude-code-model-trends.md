@@ -21,7 +21,7 @@ available at both day-scale and hour-scale zoom:
 
 | id | granularity | what it shows |
 | --- | --- | --- |
-| `ln-err-hour` | hourly | error rate % by model (`success != 'true'`) |
+| `ln-err-hour` | hourly | error rate % by model (`success = 'false'`) |
 | `ln-err-5m` | 5-minute | error rate % by model |
 | `ln-tok-hour` | hourly | generation tok/sec by model |
 | `ln-tok-5m` | 5-minute | generation tok/sec by model |
@@ -37,6 +37,10 @@ renders a single group column; it uses
 `ARRAY JOIN`. Generation tok/sec reuses the `gen_toks` formula from the model
 metrics dashboard:
 `sum(output_tokens) / greatest(sum(duration_ms - ttft_ms), 1) * 1000`.
+The numerator sums only the legacy `output_tokens` attribute: the raw
+`claude_code.llm_request` span also carries an identical
+`gen_ai.usage.output_tokens` value, and summing both attributes would
+double-count the rate.
 
 ## Dashboard filter dropdowns
 

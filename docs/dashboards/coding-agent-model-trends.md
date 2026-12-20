@@ -48,6 +48,11 @@ not the claude-code ones:
   divided by the summed `Duration - TTFC` (seconds); it returns 0 when no
   qualifying span contributes. Tokens read `gen_ai.usage.*` only (the legacy
   `output_tokens` family is no longer emitted by the connector).
+- **Codex latency caveat:** in connector v0.10.0-beta.1, Codex chat spans in
+  multi-request websocket turns fall back to turn start for their start
+  timestamp, so `Duration`-based `lat_*` series are inflated and `gen_toks`
+  is understated; TTFT is unaffected. See
+  [nijave/otel-agent-trace-connector#147](https://github.com/nijave/otel-agent-trace-connector/issues/147).
 - **Model column:** `gen_ai.request.model`; series dimension is model only
   (no agent split — that would multiply the line count by harness).
 - Line-chart result shape matches ClickStack's documented contract:
@@ -60,7 +65,9 @@ not the claude-code ones:
   series construction); series count grows with models used (×3 on latency
   tiles); sparse buckets render as gaps, not zero-filled lines; gen_toks lines
   are flat-zero for models whose spans never set
-  `gen_ai.response.time_to_first_chunk` or never exceed it (e.g. opencode).
+  `gen_ai.response.time_to_first_chunk` or never exceed it (e.g. opencode,
+  which has no TTFT attribute; Antigravity likewise, so its lines are flat
+  zero too).
 
 ## Dashboard filter dropdowns
 
@@ -77,7 +84,7 @@ when nothing is selected, so charts stay valid unfiltered.
 | --- | --- | --- | --- |
 | Model | `$model` | `SpanAttributes['gen_ai.request.model']` | all canonical spans |
 | Client / harness | `$agent` | `if(SpanAttributes['coding_agent.client.name'] != '', …, if(ServiceName LIKE 'codex%', 'codex', ServiceName))` | same normalization as the metrics dashboard |
-| Provider | `$provider` | `SpanAttributes['gen_ai.provider.name']` | claude_code + codex only — opencode emits no provider attribute, so opencode rows drop out when a provider is selected |
+| Provider | `$provider` | `SpanAttributes['gen_ai.provider.name']` | claude_code, codex, and antigravity emit `gen_ai.provider.name`; pi misses it on roughly 2% of chat spans; opencode emits none, so opencode rows drop out when a provider is selected |
 
 Notes:
 
