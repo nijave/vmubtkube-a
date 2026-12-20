@@ -5,6 +5,16 @@ federated via the OIDC provider `oidc-k8s.apps.somemissing.info` (registered by
 IaC in the dnsimple tofu repo, `oidc.tf` / `irsa.tf`). No long-lived IAM access
 keys are issued for workloads; no pod-identity webhook is installed.
 
+## Discovery documents
+
+AWS reads `/.well-known/openid-configuration` and `/openid/v1/jwks` from
+`oidc-k8s.apps.somemissing.info`. Envoy returns both as fixed bodies from
+`oidc-endpoint.yaml` rather than proxying to the kube-apiserver, because
+Contour presents its Envoy client certificate to every TLS upstream and the
+apiserver answers 401 to it. After the service-account signing key
+(`/etc/kubernetes/pki/sa.key`) changes, regenerate both bodies with
+`kubectl get --raw <path>`, or IRSA token validation fails.
+
 ## Why there is no pod-identity webhook
 
 `amazon-eks-pod-identity-webhook` is the standard IRSA injection mechanism

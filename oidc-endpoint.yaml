@@ -5,9 +5,6 @@
 # anonymous.conditions covers the two paths below (k8s 1.34+ allowlist), plus
 # --service-account-jwks-uri pointing here for AWS IRSA.
 ---
-# Upstream TLS validation uses the kube-apiserver-ca Secret, copied from
-# default/kube-root-ca.crt by the cm-to-secret-propagator (see
-# cm-secret-propagator.yaml; Contour only reads Secrets, not ConfigMaps).
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -35,6 +32,12 @@ subjects:
     name: system:unauthenticated
     apiGroup: rbac.authorization.k8s.io
 ---
+# Envoy answers both paths itself instead of proxying to the kube-apiserver.
+# Contour presents its Envoy client certificate (tls.envoy-client-certificate,
+# for python-envoy-authz) to every TLS upstream, and the apiserver answers 401
+# to a request with a client certificate it does not trust, which would break
+# IRSA. The bodies are `kubectl get --raw <path>` output: regenerate both after
+# the service-account signing key (sa.key) changes.
 apiVersion: projectcontour.io/v1
 kind: HTTPProxy
 metadata:
@@ -48,22 +51,14 @@ spec:
   routes:
     - conditions:
         - prefix: /.well-known/openid-configuration
-      services:
-        - name: kubernetes
-          port: 443
-          protocol: tls
-          validation:
-            caSecret: kube-apiserver-ca
-            subjectName: kubernetes.default
+      directResponsePolicy:
+        statusCode: 200
+        body: '{"issuer":"https://oidc-k8s.apps.somemissing.info","jwks_uri":"https://oidc-k8s.apps.somemissing.info/openid/v1/jwks","response_types_supported":["id_token"],"subject_types_supported":["public"],"id_token_signing_alg_values_supported":["RS256"]}'
     - conditions:
         - prefix: /openid/v1/jwks
-      services:
-        - name: kubernetes
-          port: 443
-          protocol: tls
-          validation:
-            caSecret: kube-apiserver-ca
-            subjectName: kubernetes.default
+      directResponsePolicy:
+        statusCode: 200
+        body: '{"keys":[{"use":"sig","kty":"RSA","kid":"qy_VG5Cu6a04Z8QSvGKxd29A1t6n935dRJO7mbkq1c8","alg":"RS256","n":"uz-StcqTEENKBiZAxaxMXB1dP_N0tSFXfbEm__bGYdci67oYdhNlAJXppiF8VQliShxg4k1pBkZfytGc2dNJ12y8Lf0avIcijIINQOXEp9nVuRnoccbfkvZZ88x0wHcEzdEcv_kkWCQSkVUrXHaSbedwkD-BQh0oDDxfu6wMd5QMF-TSr4Cl47Cq9zNKhlcPcRW-7TK8O_sGtYDjTzio7HD1FA0Z8_LPgivUvGPPYvVYn7ORKJIw2ug6p7RSVP1yuSU_z0H14tlj2kls0xUyb3Uzz8SylT3LYs_yfmoTiWZ22RgQYC4Im1-hZPod-gtY9wL9hwo0G1dezaSFfwgmPw","e":"AQAB"}]}'
 ---
 apiVersion: v1
 kind: Service
