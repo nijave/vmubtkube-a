@@ -1,0 +1,48 @@
+# Unit tests for pki-crl-alerts.yaml's PrometheusRule "pki-crl".
+# Run: sh .ci/validate-prom-rules.sh
+# The test clock starts at t=0; a series value is a Unix timestamp in seconds.
+rule_files: [homelab-pki/pki-crl.yaml]
+evaluation_interval: 1m
+tests:
+  # Last success at t=0. kube-state-metrics can export the series twice
+  # (two scrape targets); the rule must still yield one alert.
+  - name: refresh stale for over 24h fires once
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="homelab-pki",cronjob="pki-crl-refresh",instance="a"}'
+        values: '0+0x1600'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="homelab-pki",cronjob="pki-crl-refresh",instance="b"}'
+        values: '0+0x1600'
+    alert_rule_test:
+      - {eval_time: 23h, alertname: PkiCrlRefreshStale, exp_alerts: []}
+      - eval_time: 25h
+        alertname: PkiCrlRefreshStale
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: homelab-pki, cronjob: pki-crl-refresh}
+            exp_annotations:
+              summary: "The homelab PKI CRL has not been refreshed for over 24h."
+              description: "CronJob homelab-pki/pki-crl-refresh has not completed successfully for over 24 hours. The CRL is regenerated only by this job, and an expired CRL makes every mTLS-fronted host reject all client certificates. Check the job logs and the CRL nextUpdate."
+
+  # Last success 2h ago at every evaluation: quiet.
+  - name: recent refresh is quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="homelab-pki",cronjob="pki-crl-refresh"}'
+        values: '-7200+60x1600'
+    alert_rule_test:
+      - {eval_time: 25h, alertname: PkiCrlRefreshStale, exp_alerts: []}
+
+  - name: missing metric fires
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="kube-system",cronjob="descheduler"}'
+        values: '0+60x100'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: PkiCrlRefreshStale, exp_alerts: []}
+      - eval_time: 45m
+        alertname: PkiCrlRefreshStale
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: homelab-pki, cronjob: pki-crl-refresh}
+            exp_annotations:
+              summary: "The homelab PKI CRL has not been refreshed for over 24h."
+              description: "CronJob homelab-pki/pki-crl-refresh has not completed successfully for over 24 hours. The CRL is regenerated only by this job, and an expired CRL makes every mTLS-fronted host reject all client certificates. Check the job logs and the CRL nextUpdate."
