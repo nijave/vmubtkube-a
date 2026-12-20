@@ -37,6 +37,10 @@ locals {
       namespace = "media"
       access    = "readwrite"
     }
+    volsync-sabnzbd = {
+      namespace = "media"
+      access    = "readwrite"
+    }
   }
 
   policy_actions = {
@@ -138,4 +142,9 @@ moved {
 moved {
   from = minio_s3_bucket.bucket["volsync-sonarr"]
   to   = minio_s3_bucket.consumer["volsync-sonarr"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-sabnzbd"]
+  to   = minio_s3_bucket.consumer["volsync-sabnzbd"]
 }
