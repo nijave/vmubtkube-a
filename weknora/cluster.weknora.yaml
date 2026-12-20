@@ -1,0 +1,179 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=confirm
+  name: weknora
+  namespace: weknora
+spec:
+  instances: 1
+  primaryUpdateStrategy: unsupervised
+
+  # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  postgresql:
+    parameters:
+      shared_buffers: 128MB
+      random_page_cost: '1.1'
+      pg_stat_statements.max: '10000'
+      pg_stat_statements.track: all
+    shared_preload_libraries: [pg_search]
+    extensions:
+      - name: pg_search
+        image:
+          # renovate: datasource=docker depName=docker.io/paradedb/paradedb-extension
+          reference: docker.io/paradedb/paradedb-extension:0.28.2-18-trixie
+        extension_control_path: [share]
+        dynamic_library_path: [lib]
+        ld_library_path: [system]
+      - name: vector
+        image:
+          # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/pgvector
+          reference: ghcr.io/cloudnative-pg/pgvector:1.0.0-18-trixie
+
+  plugins:
+  - enabled: true
+    name: barman-cloud.cloudnative-pg.io
+    isWALArchiver: true
+    parameters:
+      barmanObjectName: weknora-s3
+      serverName: weknora-pg18
+
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: postgres-superuser
+
+  bootstrap:
+    initdb:
+      database: weknora
+      owner: weknora
+      secret:
+        name: postgres-weknora-user
+      postInitApplicationSQL:
+        - ALTER ROLE weknora SUPERUSER
+
+  storage:
+    size: 20Gi
+
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "100m"
+    limits:
+      memory: "1Gi"
+
+  managed:
+    roles:
+    - name: weknora
+      ensure: present
+      login: true
+      superuser: true
+      inherit: true
+      connectionLimit: -1
+      passwordSecret:
+        name: postgres-weknora-user
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: postgres
+  namespace: weknora
+  labels:
+    release: prom
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: weknora
+  podMetricsEndpoints:
+  - port: metrics
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: weknora
+  namespace: weknora
+spec:
+  cluster:
+    name: weknora
+  name: weknora
+  owner: weknora
+  extensions:
+    - name: uuid-ossp
+      ensure: present
+    - name: pg_trgm
+      ensure: present
+    - name: pg_search
+      ensure: present
+      version: "0.28.2"
+    - name: vector
+      ensure: present
+      version: "1.0.0"
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: barman-s3-creds
+  namespace: weknora
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  target:
+    name: barman-s3-creds
+    template:
+      type: Opaque
+      data:
+        ACCESS_KEY_ID: "{{ .accessKey }}"
+        ACCESS_SECRET_KEY: "{{ .secretKey }}"
+  data:
+  - secretKey: accessKey
+    remoteRef:
+      key: volsync-restic-repo-id-1
+      conversionStrategy: Default
+      decodingStrategy: None
+      metadataPolicy: None
+  - secretKey: secretKey
+    remoteRef:
+      key: volsync-restic-repo-secret-1
+      conversionStrategy: Default
+      decodingStrategy: None
+      metadataPolicy: None
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: weknora-s3
+  namespace: weknora
+spec:
+  configuration:
+    destinationPath: s3://cnpg-weknora/
+    endpointURL: https://vmubthh01.s.nickv.me
+    s3Credentials:
+      accessKeyId:
+        name: barman-s3-creds
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: barman-s3-creds
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+      maxParallel: 2
+    data:
+      compression: gzip
+      jobs: 2
+  retentionPolicy: "30d"
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: weknora-daily-backup
+  namespace: weknora
+spec:
+  schedule: "0 0 4 * * *"
+  backupOwnerReference: self
+  method: plugin
+  cluster:
+    name: weknora
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
