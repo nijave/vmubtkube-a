@@ -413,3 +413,49 @@ spec:
     name: op-signing-key-selfsigned
     kind: Issuer
     group: cert-manager.io
+---
+# Ingress policy for the python-envoy-authz pods. Both listeners are
+# server-only TLS (no client certs), so the policy is the only thing standing
+# between the cluster (and the BGP-advertised LAN, via the ClusterIP) and
+# Check(): it trusts caller-supplied attributes.source.certificate, so a direct
+# gRPC caller could harvest the injected X-Proxy-Secret or mint federation
+# bearers with any valid CA-signed leaf.
+#
+#   5000 gRPC ext_authz  only Contour's Envoy (the mTLS front door)
+#   5001 OP HTTPS        only Vikunja (federation client)
+#
+# Egress stays unrestricted. Kubelet probes still work: Calico always allows
+# traffic from a node to its own pods (same reliance as nats-networkpolicy.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: python-envoy-authz
+  namespace: projectcontour
+spec:
+  podSelector:
+    matchLabels:
+      app: python-envoy-authz
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: projectcontour
+          podSelector:
+            matchLabels:
+              app: envoy
+      ports:
+        - protocol: TCP
+          port: 5000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: default
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vikunja
+              app.kubernetes.io/instance: vikunja
+      ports:
+        - protocol: TCP
+          port: 5001
