@@ -12,7 +12,6 @@ locals {
     "volsync-cross-seed",
     "volsync-deluge",
     "volsync-immich",
-    "volsync-jellyfin",
     "volsync-mumble",
     "volsync-postgres-immich",
     "volsync-prowlarr",
