@@ -17,6 +17,10 @@ locals {
       namespace = "default"
       access    = "readwrite"
     }
+    volsync-papra = {
+      namespace = "papra"
+      access    = "readwrite"
+    }
   }
 
   policy_actions = {
@@ -92,4 +96,9 @@ resource "kubernetes_secret_v1" "consumer" {
     AWS_REGION            = "us-east-1"
     BUCKET                = minio_s3_bucket.consumer[each.key].bucket
   }
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-papra"]
+  to   = minio_s3_bucket.consumer["volsync-papra"]
 }

@@ -27,14 +27,24 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: accessKey
+    sourceRef:
+      storeRef:
+        name: volsync-papra-s3-creds
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-id-1
+      key: s3-volsync-papra
+      property: AWS_ACCESS_KEY_ID
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
   - secretKey: secretKey
+    sourceRef:
+      storeRef:
+        name: volsync-papra-s3-creds
+        kind: SecretStore
     remoteRef:
-      key: volsync-restic-repo-secret-1
+      key: s3-volsync-papra
+      property: AWS_SECRET_ACCESS_KEY
       conversionStrategy: Default
       decodingStrategy: None
       metadataPolicy: None
@@ -67,3 +77,82 @@ spec:
     # clone and cache PVCs: ephemeral class keeps them out of sanoid/syncoid
     storageClassName: zfs-generic-iscsi-csi-ephemeral
     cacheStorageClassName: zfs-generic-iscsi-csi-ephemeral
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-papra-rustfs-secret-writer
+  namespace: papra
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - s3-volsync-papra
+    verbs: ["get", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-papra-rustfs-secret-writer
+  namespace: papra
+subjects:
+  - kind: ServiceAccount
+    name: rustfs-vmubthh01-config-reconciler
+    namespace: rustfs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-papra-rustfs-secret-writer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: volsync-papra-s3-reader
+  namespace: papra
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: volsync-papra-s3-reader
+  namespace: papra
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - s3-volsync-papra
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: volsync-papra-s3-reader
+  namespace: papra
+subjects:
+  - kind: ServiceAccount
+    name: volsync-papra-s3-reader
+    namespace: papra
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: volsync-papra-s3-reader
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: volsync-papra-s3-creds
+  namespace: papra
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: papra
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: volsync-papra-s3-reader
