@@ -243,37 +243,6 @@ spec:
     - name: vchord
       ensure: present
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: barman-s3-creds
-  namespace: immich
-spec:
-  refreshInterval: 300s
-  secretStoreRef:
-    name: default
-    kind: ClusterSecretStore
-  target:
-    name: barman-s3-creds
-    template:
-      type: Opaque
-      data:
-        ACCESS_KEY_ID: "{{ .accessKey }}"
-        ACCESS_SECRET_KEY: "{{ .secretKey }}"
-  data:
-  - secretKey: accessKey
-    remoteRef:
-      key: volsync-restic-repo-id-1
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
-  - secretKey: secretKey
-    remoteRef:
-      key: volsync-restic-repo-secret-1
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
----
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
@@ -285,11 +254,11 @@ spec:
     endpointURL: https://vmubthh01.s.nickv.me
     s3Credentials:
       accessKeyId:
-        name: barman-s3-creds
-        key: ACCESS_KEY_ID
+        name: s3-cnpg-immich
+        key: AWS_ACCESS_KEY_ID
       secretAccessKey:
-        name: barman-s3-creds
-        key: ACCESS_SECRET_KEY
+        name: s3-cnpg-immich
+        key: AWS_SECRET_ACCESS_KEY
     wal:
       compression: gzip
       maxParallel: 2
