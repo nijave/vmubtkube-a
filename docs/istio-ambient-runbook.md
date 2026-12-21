@@ -35,6 +35,27 @@ Use these defaults when adding or refactoring policy on this cluster:
   documentation says plaintext is only for development/testing, or production
   requires mTLS or API keys — defer to the vendor's direction and add Istio
   policy on top rather than weakening it.
+- **Use external-dns-managed hostnames for cluster-external or mixed
+  internal/external traffic.** Every externally reachable or mixed
+  internal/external service must be published through an external-dns managed
+  hostname: use the `k8s.somemissing.info` zone for "local" access (LAN,
+  client-access VPN, site-to-site VPN) and the `apps.somemissing.info` zone for
+  "internet" access. Do not expose these services through ad-hoc ClusterIPs,
+  pod IPs, or unmanaged hostnames.
+- **Internet-facing traffic uses the mTLS pattern by default.** Services on
+  `apps.somemissing.info` must use the established mTLS pattern (Contour
+  `HTTPProxy` `tls.clientValidation` against the homelab CA/CRL, plus
+  `python-envoy-authz` where needed) unless the service is explicitly
+  requested to be public or to not require mTLS. Because
+  `apps.somemissing.info` uses split-horizon DNS and the router also performs
+  NAT hairpin, every public hostname also needs a matching CNAME in
+  `~/Documents/workspace/code/configuration/dnsimple` to resolve from the
+  internet; the external-dns record alone is not sufficient.
+- **Use server TLS and authentication on both zones.** Every hostname in
+  `k8s.somemissing.info` or `apps.somemissing.info` must serve TLS using a
+  Let's Encrypt certificate managed by cert-manager, and must have
+  authentication enabled when supported by the software unless explicitly
+  requested to be public.
 - **Keep boundary constraints intact.** This preference applies to
   service-to-service paths and does not change the external-ingress rules in
   section 6: Envoy ingress must keep accepting non-mesh traffic from
