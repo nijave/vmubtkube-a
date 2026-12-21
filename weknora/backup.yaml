@@ -1,104 +1,10 @@
 # VolSync restic backups for the two WeKnora PVCs to vmubthh01.s.nickv.me.
 # PostgreSQL is backed up separately by the CNPG barman plugin
 # (weknora/cluster.weknora.yaml).
-# Buckets and per-app credentials come from
-# rustfs-config/tofu-vmubthh01/consumers.tf, which writes the `s3-*` Secrets.
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: restic-repo-weknora
-  namespace: weknora
-spec:
-  refreshInterval: 300s
-  secretStoreRef:
-    name: default
-    kind: ClusterSecretStore
-  target:
-    template:
-      type: Opaque
-      data:
-        RESTIC_REPOSITORY: s3:https://vmubthh01.s.nickv.me:/volsync-weknora
-        RESTIC_PASSWORD: "{{ .password }}"
-        AWS_ACCESS_KEY_ID: "{{ .accessKey }}"
-        AWS_SECRET_ACCESS_KEY: "{{ .secretKey }}"
-  data:
-  - secretKey: password
-    remoteRef:
-      key: volsync-restic-password-1
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
-  - secretKey: accessKey
-    sourceRef:
-      storeRef:
-        name: k8s
-        kind: SecretStore
-    remoteRef:
-      key: s3-volsync-weknora
-      property: AWS_ACCESS_KEY_ID
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
-  - secretKey: secretKey
-    sourceRef:
-      storeRef:
-        name: k8s
-        kind: SecretStore
-    remoteRef:
-      key: s3-volsync-weknora
-      property: AWS_SECRET_ACCESS_KEY
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: restic-repo-valkey
-  namespace: weknora
-spec:
-  refreshInterval: 300s
-  secretStoreRef:
-    name: default
-    kind: ClusterSecretStore
-  target:
-    template:
-      type: Opaque
-      data:
-        RESTIC_REPOSITORY: s3:https://vmubthh01.s.nickv.me:/volsync-weknora-valkey
-        RESTIC_PASSWORD: "{{ .password }}"
-        AWS_ACCESS_KEY_ID: "{{ .accessKey }}"
-        AWS_SECRET_ACCESS_KEY: "{{ .secretKey }}"
-  data:
-  - secretKey: password
-    remoteRef:
-      key: volsync-restic-password-1
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
-  - secretKey: accessKey
-    sourceRef:
-      storeRef:
-        name: k8s
-        kind: SecretStore
-    remoteRef:
-      key: s3-volsync-weknora-valkey
-      property: AWS_ACCESS_KEY_ID
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
-  - secretKey: secretKey
-    sourceRef:
-      storeRef:
-        name: k8s
-        kind: SecretStore
-    remoteRef:
-      key: s3-volsync-weknora-valkey
-      property: AWS_SECRET_ACCESS_KEY
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
----
+# Buckets and per-app credentials come from rustfs-config/values.yaml; the
+# restic repository Secrets are the chart-rendered ExternalSecrets
+# volsync-restic-weknora-data-files and volsync-restic-valkey
+# (rustfs-config/templates/volsync-restic-externalsecrets.yaml).
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:
@@ -110,7 +16,7 @@ spec:
     schedule: "*/30 * * * *"
   restic:
     pruneIntervalDays: 14
-    repository: restic-repo-weknora
+    repository: volsync-restic-weknora-data-files
     cacheCapacity: 1Gi
     # The app entrypoint chowns /data/files to appuser (UID/GID 1000) and
     # drops to it before writing.
@@ -140,7 +46,7 @@ spec:
     schedule: "*/30 * * * *"
   restic:
     pruneIntervalDays: 14
-    repository: restic-repo-valkey
+    repository: volsync-restic-valkey
     cacheCapacity: 1Gi
     # Match the valkey chart podSecurityContext (UID/GID/fsGroup 1000).
     moverSecurityContext:

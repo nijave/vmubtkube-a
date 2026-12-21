@@ -119,7 +119,7 @@ spec:
     destinationPath: s3://cnpg-weknora/
     endpointURL: https://vmubthh01.s.nickv.me
     # s3-cnpg-weknora is written by the rustfs-vmubthh01 reconciler
-    # (rustfs-config/tofu-vmubthh01/consumers.tf).
+    # (rustfs-config/values.yaml consumers).
     s3Credentials:
       accessKeyId:
         name: s3-cnpg-weknora

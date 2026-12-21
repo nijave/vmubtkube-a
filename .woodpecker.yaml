@@ -214,7 +214,7 @@ steps:
 
   weknora-static-checks:
     # renovate: datasource=docker depName=alpine/k8s
-    image: alpine/k8s:1.37.4
+    image: alpine/k8s:1.38.0
     # After vendir-sync: on a Renovate bump the drift check must read the
     # freshly synced vendored/weknora/frontend/nginx.conf.
     depends_on: [vendir-sync]

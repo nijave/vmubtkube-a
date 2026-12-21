@@ -77,6 +77,14 @@ consumers:
     namespace: default
     access: readwrite
     resticSource: mumble-data
+  volsync-weknora:
+    namespace: weknora
+    access: readwrite
+    resticSource: weknora-data-files
+  volsync-weknora-valkey:
+    namespace: weknora
+    access: readwrite
+    resticSource: valkey
   cnpg-default:
     namespace: default
     access: readwrite
@@ -85,4 +93,7 @@ consumers:
     access: readwrite
   cnpg-woodpecker:
     namespace: woodpecker
+    access: readwrite
+  cnpg-weknora:
+    namespace: weknora
     access: readwrite
