@@ -52,6 +52,11 @@ metadata:
   name: default
   namespace: default
 spec:
+  # Dedicated workload identity for ambient AuthorizationPolicy. This field is
+  # immutable once set (do not remove in rollback without recreating the
+  # cluster). CNPG 1.31's createRoleBinding is create-only, so existing
+  # RoleBindings must be pre-patched before this change; see the plan.
+  serviceAccountName: cnpg-default
   instances: 2
   startDelay: 300
   stopDelay: 300
