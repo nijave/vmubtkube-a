@@ -356,9 +356,10 @@ Full uninstall (only after every enrollment is reverted):
   fail).
 - **Negative probes must record the denial layer** (ztunnel policy log vs any
   Calico evidence) rather than assuming which layer saw the HBONE flow.
-- **Treat Calico as defense-in-depth for non-meshed/plaintext traffic**
-  unless evidence confirms its role; for meshed HBONE it only gates which
-  labels may open `15008` and cannot enforce the inner port.
+- **Prefer Istio policy and treat Calico as the legacy/gap fallback** (see
+  Policy selection guidance above): use Calico `NetworkPolicy` only for
+  non-meshed/plaintext traffic and gaps Istio cannot cover. For meshed HBONE it
+  only gates which labels may open `15008` and cannot enforce the inner port.
 - **Calico `workloadSourceSpoofing` is left at its default** (`Disabled`)
   because Istio 1.32.2 adds no `cni.projectcalico.org/allowedSourcePrefixes`
   annotation to any pod, so `Any` would exempt nothing while letting any pod

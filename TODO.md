@@ -135,8 +135,13 @@ Feasibility confirmed; design:
 
 Unscheduled but agreed-relevant; roughly by value:
 
-- **NetworkPolicies**: only buildkit has one. Start with default-deny ingress
-  + explicit allows in data-holding namespaces (immich, thanos, hyperdx).
+- **Policy coverage (Istio first, Calico fallback)**: for new or refactored
+  policy, enroll workloads in ambient mode and prefer Istio
+  `AuthorizationPolicy` over Calico `NetworkPolicy`; keep Calico only for
+  legacy/unmeshed gaps (probes, HBONE `15008`, unmeshed boundary clients). See
+  "Policy selection guidance" in `docs/istio-ambient-runbook.md`. Still-unmeshed
+  namespaces with plaintext/no-auth services include `thanos`, `hyperdx`,
+  `woodpecker`, `monitoring`, and `argocd`.
 - **Pod Security Standards**: no namespace has PSA labels. Start
   `warn=restricted` everywhere; `enforce=baseline` where workloads allow
   (buildkit and gluetun need exemptions).

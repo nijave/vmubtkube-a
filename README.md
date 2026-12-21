@@ -88,13 +88,22 @@ deploys the endpoint; design in
 
 ## DNS zones and TLS
 
-Two DNS zones, split by audience:
+Two external-dns-managed DNS zones, split by audience (policy details:
+"Policy selection guidance" in
+[`docs/istio-ambient-runbook.md`](docs/istio-ambient-runbook.md)):
 
 - **`*.apps.somemissing.info`** — internet-facing services, exposed through
-  the Contour edge (HTTPProxy) with public DNS.
-- **`*.k8s.somemissing.info`** — internal/LAN-only services, reachable from the
-  home network but not from the internet. These resolve to routable ServiceIPs
-  via the `external-dns.alpha.kubernetes.io/hostname` annotation on a plain
+  the Contour edge (`HTTPProxy`) with public DNS. Services here use the mTLS
+  pattern by default (`tls.clientValidation` against the homelab client CA/CRL,
+  plus `python-envoy-authz` where needed) unless explicitly requested to be
+  public or not require mTLS. Because `apps.somemissing.info` uses split-horizon
+  DNS and the router also performs NAT hairpin, every public hostname also needs
+  a matching CNAME in `~/Documents/workspace/code/configuration/dnsimple`
+  (OpenTofu) to resolve from the internet; the external-dns record alone is not
+  sufficient.
+- **`*.k8s.somemissing.info`** — "local" services for LAN, client-access VPN,
+  and site-to-site VPN clients, not the internet. These resolve to routable
+  ServiceIPs via the `external-dns.kubernetes.io/hostname` annotation on a plain
   ClusterIP Service (external-dns writes the `k8s.somemissing.info` zone over
   RFC2136).
 
@@ -104,18 +113,29 @@ Two DNS zones, split by audience:
   `BGPPeer` / `BGPFilter` resources in `application.calico.yaml`. The gateway
   therefore routes ClusterIPs straight to the nodes, so LAN clients connect to
   the ServiceIP directly. **No LoadBalancer, NodePort, or Ingress is needed to
-  expose a service on the LAN** — reach for one only when you actually want L7
-  features, and prefer the `*.apps` Contour edge for those. (A separate
-  `192.168.240.0/28` pool is advertised for the few LoadBalancer Services that
-  do exist, e.g. syslog ingest, which needs `externalTrafficPolicy: Local` to
-  preserve the sender's source IP.)
+  expose a service on the LAN** — use the Contour edge when you need L7
+  features, and pick the zone by audience. (A separate `192.168.240.0/28` pool
+  is advertised for the few LoadBalancer Services that do exist, e.g. syslog
+  ingest, which needs `externalTrafficPolicy: Local` to preserve the sender's
+  source IP.)
 
-Both zones get **publicly-trusted Let's Encrypt certificates** from the
-`cert-manager-webhook-dnsimple-production` ClusterIssuer. DNS-01 validation
-has no reachability requirement, so internal-only `*.k8s` hostnames are
-issued the same way as public ones — no private CA to trust on clients. See
-`grafana.yaml` for a minimal example, or `proxy_argocd_webhook.yaml` for a
-cert consumed directly by the workload (`argocd-server-tls`).
+Every hostname in either zone must use server TLS with a publicly-trusted
+Let's Encrypt certificate from the `cert-manager-webhook-dnsimple-production`
+ClusterIssuer, and must have authentication enabled when supported by the
+software unless explicitly requested to be public. DNS-01 validation has no
+reachability requirement, so internal-only `*.k8s` hostnames are issued the
+same way as public ones — no private CA to trust on clients. See `grafana.yaml`
+for a minimal example, `proxy_argocd_webhook.yaml` for a cert consumed directly
+by the workload (`argocd-server-tls`), and `proxy_homeassistant.yaml` /
+`proxy_vikunja_apps_somemissing_info.yaml` for the mTLS `HTTPProxy` pattern.
+
+Cluster-external or mixed internal/external traffic must use one of these
+external-dns-managed hostnames rather than an ad-hoc ClusterIP, pod IP, or
+unmanaged hostname. For cluster-internal service-to-service policy, prefer
+Istio `AuthorizationPolicy` over Calico `NetworkPolicy`; keep Calico only for
+legacy cases or gaps Istio and native application features cannot cover (for
+example probes and HBONE `15008` gating). See "Policy selection guidance" in
+[`docs/istio-ambient-runbook.md`](docs/istio-ambient-runbook.md).
 
 The private `k8s` CA in `clusterissuer.yaml` is **not** for browser-facing
 certs — it issues internal service-to-service certs (e.g.
