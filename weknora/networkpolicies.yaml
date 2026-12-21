@@ -1,38 +1,29 @@
 # Ingress policies for namespace weknora. Egress stays open, as in every
-# namespace of this repository. Istio L4 ALLOW identity policies complement
-# these: weknora/istio-authorizationpolicies.yaml.
+# namespace of this repository.
 #
 # Ambient-enrolled pods (pod label istio.io/dataplane-mode: ambient): frontend,
 # app, docreader and valkey. The CNPG Cluster stays unmeshed, so app -> postgres
 # remains unmeshed plaintext with the source IP preserved.
 #
-#   frontend   8443   anywhere (LAN clients reach the ClusterIP directly)
-#   app        8080   frontend only (plus HBONE 15008 from ztunnel peers)
-#   docreader  50051  app only (plus HBONE 15008 from ztunnel peers)
-#   valkey     6379   app only (plus HBONE 15008 from ztunnel peers)
-#   postgres   5432   app and the CNPG operator
-#              8000   CNPG operator (instance status API)
-#              9187   Prometheus in monitoring
+# app, docreader and valkey have no NetworkPolicy on purpose: they are governed
+# solely by weknora/istio-authorizationpolicies.yaml, and Calico sees only the
+# outer HBONE port 15008 for ambient traffic, so a NetworkPolicy would add
+# nothing the AuthorizationPolicy does not already enforce.
 #
-# Ambient pods receive HBONE traffic from ztunnel peers on TCP 15008, so each
-# source-specific rule for an enrolled backend also allows that port. The
-# frontend bypasses ztunnel inbound capture (ambient.istio.io/bypass-inbound-
-# capture annotation in weknora/frontend.yaml), so its rule needs no 15008.
-# Kubelet probes to enrolled pods arrive from the node's link-local
-# 169.254.7.127/32, allowed by the ports-free probe rules below (the frontend's
-# from-all 8443 rule already covers its HTTPS probes; docreader and valkey use
-# exec probes and need no network allowance). Calico always allows traffic from
-# a node to its own pods (same reliance as nats-networkpolicy.yaml).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: default-deny-ingress
-  namespace: weknora
-spec:
-  podSelector: {}
-  policyTypes:
-    - Ingress
----
+# The two policies below remain because the NetworkPolicy is their only policy:
+#
+#   weknora-frontend  8443 from anywhere (LAN clients reach the ClusterIP
+#                     directly). It bypasses ztunnel inbound capture
+#                     (ambient.istio.io/bypass-inbound-capture annotation in
+#                     weknora/frontend.yaml), so it sits outside ambient
+#                     identity enforcement; its from-all 8443 rule also covers
+#                     its kubelet probes.
+#   weknora-postgres  the CNPG Cluster is unmeshed: 5432 from app and the
+#                     CNPG operator, 8000 from the operator (instance status
+#                     API), 9187 from Prometheus in monitoring.
+#
+# Calico always allows traffic from a node to its own pods (same reliance as
+# nats-networkpolicy.yaml).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -50,65 +41,6 @@ spec:
     - ports:
         - protocol: TCP
           port: 8443
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: weknora-app
-  namespace: weknora
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: weknora
-      app.kubernetes.io/instance: weknora
-      app.kubernetes.io/component: app
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: weknora
-              app.kubernetes.io/instance: weknora
-              app.kubernetes.io/component: frontend
-      ports:
-        - protocol: TCP
-          port: 8080
-        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
-        - protocol: TCP
-          port: 15008
-    # Kubelet probes hit the pod's own node via its link-local address; no
-    # port restriction so the probe can also reach ambient sidecar ports.
-    - from:
-        - ipBlock:
-            cidr: 169.254.7.127/32
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: weknora-docreader
-  namespace: weknora
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: weknora
-      app.kubernetes.io/instance: weknora
-      app.kubernetes.io/component: docreader
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: weknora
-              app.kubernetes.io/instance: weknora
-              app.kubernetes.io/component: app
-      ports:
-        - protocol: TCP
-          port: 50051
-        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
-        - protocol: TCP
-          port: 15008
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -150,29 +82,3 @@ spec:
       ports:
         - protocol: TCP
           port: 9187
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: weknora-valkey
-  namespace: weknora
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: valkey
-      app.kubernetes.io/instance: valkey
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: weknora
-              app.kubernetes.io/instance: weknora
-              app.kubernetes.io/component: app
-      ports:
-        - protocol: TCP
-          port: 6379
-        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
-        - protocol: TCP
-          port: 15008

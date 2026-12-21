@@ -1,14 +1,16 @@
-# L4 ztunnel ALLOW policies for namespace immich, complementing
-# immich/networkpolicies.yaml: with ambient L7-unaware AuthorizationPolicies in
-# ALLOW mode, only matching traffic passes, so every allowed workload identity
-# needs an explicit rule. All four workloads are enrolled, so inter-workload
-# traffic is HBONE-authenticated: Envoy -> server, server -> machine-learning /
-# valkey / postgres, and postgres peer replication/isolation.
+# L4 ztunnel ALLOW policies for namespace immich: with ambient L7-unaware
+# AuthorizationPolicies in ALLOW mode, only matching traffic passes, so every
+# allowed workload identity needs an explicit rule. All four workloads are
+# enrolled, so inter-workload traffic is HBONE-authenticated: Envoy -> server,
+# server -> machine-learning / valkey / postgres, and postgres peer
+# replication/isolation. machine-learning and valkey have no NetworkPolicy;
+# these policies are their only ingress policy.
 #
 # The CNPG operator (postgres status 8000) and Prometheus (server metrics
 # 8081/8082, postgres metrics 9187) remain unmeshed; unmeshed plaintext cannot
 # match SPIFFE principals in ambient, so those read-only ports use the cluster
-# PodCIDR ipBlock instead, while the source-specific NetworkPolicy restricts
+# PodCIDR ipBlock instead, while the source-specific NetworkPolicy on
+# immich-server and immich-postgres (immich/networkpolicies.yaml) restricts
 # them to monitoring/prometheus and cnpg-system/cloudnative-pg pods. Ports 2283,
 # 3003, 6379 and 5432 intentionally have no ipBlock rule, so plaintext clients
 # are rejected. No PeerAuthentication or RequestAuthentication is added.
