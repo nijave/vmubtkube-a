@@ -9,9 +9,7 @@ locals {
     "cnpg-woodpecker",
     "logs",
     "volsync",
-    "volsync-immich",
     "volsync-mumble",
-    "volsync-postgres-immich",
   ])
 }
 

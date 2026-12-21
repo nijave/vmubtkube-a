@@ -65,3 +65,11 @@ consumers:
     namespace: default
     access: readwrite
     resticSource: vikunja-data
+  volsync-immich:
+    namespace: immich
+    access: readwrite
+    resticSource: immich
+  volsync-postgres-immich:
+    namespace: immich
+    access: readwrite
+    resticSource: postgres-data
