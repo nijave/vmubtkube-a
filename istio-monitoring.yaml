@@ -1,0 +1,78 @@
+# Scrapes for the Istio ambient mesh control and node planes. Nothing
+# scraped istiod, ztunnel or istio-cni before, so their metrics were dark:
+# the control plane's push/status health, the ztunnel per-pod L4 traffic
+# stats and the CNI node's injection/reconcile counters were all invisible
+# to Prometheus (and to the scrape-failure alerts in
+# scrape-failure-alerts.yaml, which cover every `up == 0` these targets
+# can produce).
+#
+# All three monitor pods directly, not via Services: the mesh components
+# don't ship scrape-ready Services for these ports, and PodMonitors keep
+# the target per pod (one series set per istiod replica, per node).
+#
+# Paths differ per component, so one monitor each rather than a shared
+# pod selector:
+#   - istiod serves /metrics on its http-monitoring port (15014) — the
+#     control-plane metrics endpoint, including pilot proxy push counts.
+#   - ztunnel serves /metrics on its ztunnel-stats port (15020). Despite
+#     the istio-proxy container name and upstream's sidecar-era
+#     envoy-stats PodMonitor, this is NOT Envoy: ztunnel runs its own
+#     metrics agent, so use /metrics rather than the Envoy admin path.
+#   - istio-cni-node serves /metrics on its metrics port (15014) — the
+#     CNI agent's own endpoint, distinct from istiod despite both using
+#     port 15014 on their own pods.
+#
+# jobLabel copies app.kubernetes.io/name from each pod set onto the
+# target's `job` label (istiod / ztunnel / istio-cni), so dashboards and
+# alerts can key on the component name without parsing generated job
+# names.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istiod
+  namespace: istio-system
+  labels:
+    release: prom
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: istiod
+  podMetricsEndpoints:
+    - port: http-monitoring
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: ztunnel
+  namespace: istio-system
+  labels:
+    release: prom
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ztunnel
+  podMetricsEndpoints:
+    - port: ztunnel-stats
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-cni
+  namespace: istio-system
+  labels:
+    release: prom
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: istio-cni
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
