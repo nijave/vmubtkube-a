@@ -25,7 +25,7 @@
 # vendir-sync (mirror-images git-diffs the same workspace; vendir-push,
 # PR-only, pushes vendir-sync's commit back to the PR branch with the deploy
 # key; weknora-static-checks reads the freshly synced vendored frontend
-# template).
+# template and chart overlay upstream).
 # verify-images is independent (no depends_on): it only git-diffs the
 # workspace and probes upstream registries with regctl, touching nothing the
 # other steps produce or consume.
@@ -215,12 +215,14 @@ steps:
   weknora-static-checks:
     # renovate: datasource=docker depName=alpine/k8s
     image: alpine/k8s:1.38.0
-    # After vendir-sync: on a Renovate bump the drift check must read the
-    # freshly synced vendored/weknora/frontend/nginx.conf.
+    # After vendir-sync: on a Renovate bump the drift checks must read the
+    # freshly synced vendored/weknora files (frontend nginx template and the
+    # chart overlay's upstream).
     depends_on: [vendir-sync]
     commands:
       - sh .ci/test/weknora-frontend-template.sh
       - sh .ci/test/weknora-extension-versions.sh
+      - sh .ci/test/weknora-chart-overlay.sh
 
   vendir-push:
     # renovate: datasource=docker depName=alpine/k8s

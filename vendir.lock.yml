@@ -78,7 +78,7 @@ directories:
       tags:
       - v0.9.1
     path: .
-  path: vendored/weknora/base
+  path: vendored/weknora/upstream
 - contents:
   - git:
       commitTitle: 'fix(chat): anchor mention file browser above input and align popup

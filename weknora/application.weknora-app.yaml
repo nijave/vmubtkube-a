@@ -50,8 +50,14 @@ spec:
               # convention.
               cpu: null
               memory: 2Gi
+          # Pod-level ambient enrollment; CNPG stays unmeshed.
+          podLabels:
+            istio.io/dataplane-mode: ambient
         docreader:
           enabled: true
+          # Pod-level ambient enrollment.
+          podLabels:
+            istio.io/dataplane-mode: ambient
           resources:
             requests:
               cpu: 100m

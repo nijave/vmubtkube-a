@@ -52,6 +52,12 @@ repos:
         language: system
         files: ^(weknora/frontend\.yaml|vendored/weknora/frontend/.*|\.ci/test/weknora-frontend-template\.sh)$
         pass_filenames: false
+      - id: weknora-chart-overlay
+        name: WeKnora chart symlink-tree overlay drift (no network)
+        entry: sh .ci/test/weknora-chart-overlay.sh
+        language: system
+        files: ^(vendored/weknora/(base|upstream)/.*|\.ci/test/weknora-chart-overlay\.sh)$
+        pass_filenames: false
       - id: weknora-extension-versions
         name: WeKnora extension image tags match Database versions (no network)
         entry: sh .ci/test/weknora-extension-versions.sh

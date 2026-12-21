@@ -37,6 +37,9 @@ spec:
     metadata:
       labels:
         {{- include "weknora.componentSelectorLabels" (dict "component" "app" "context" .) | nindent 8 }}
+        {{- with .Values.app.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.app.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}

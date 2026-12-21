@@ -1,16 +1,27 @@
 # Ingress policies for namespace weknora. Egress stays open, as in every
 # namespace of this repository.
 #
+# Ambient-enrolled pods (pod label istio.io/dataplane-mode: ambient): frontend,
+# app, docreader and valkey. The CNPG Cluster stays unmeshed, so app -> postgres
+# remains unmeshed plaintext with the source IP preserved.
+#
 #   frontend   8443   anywhere (LAN clients reach the ClusterIP directly)
-#   app        8080   frontend only
-#   docreader  50051  app only
+#   app        8080   frontend only (plus HBONE 15008 from ztunnel peers)
+#   docreader  50051  app only (plus HBONE 15008 from ztunnel peers)
+#   valkey     6379   app only (plus HBONE 15008 from ztunnel peers)
 #   postgres   5432   app and the CNPG operator
 #              8000   CNPG operator (instance status API)
 #              9187   Prometheus in monitoring
-#   valkey     6379   app only
 #
-# Kubelet probes still work: Calico always allows traffic from a node to its
-# own pods (same reliance as nats-networkpolicy.yaml).
+# Ambient pods receive HBONE traffic from ztunnel peers on TCP 15008, so each
+# source-specific rule for an enrolled backend also allows that port. The
+# frontend bypasses ztunnel inbound capture (ambient.istio.io/bypass-inbound-
+# capture annotation in weknora/frontend.yaml), so its rule needs no 15008.
+# Kubelet probes to enrolled pods arrive from the node's link-local
+# 169.254.7.127/32, allowed by the ports-free probe rules below (the frontend's
+# from-all 8443 rule already covers its HTTPS probes; docreader and valkey use
+# exec probes and need no network allowance). Calico always allows traffic from
+# a node to its own pods (same reliance as nats-networkpolicy.yaml).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -62,6 +73,14 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
+        - protocol: TCP
+          port: 15008
+    # Kubelet probes hit the pod's own node via its link-local address; no
+    # port restriction so the probe can also reach ambient sidecar ports.
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -86,6 +105,9 @@ spec:
       ports:
         - protocol: TCP
           port: 50051
+        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
+        - protocol: TCP
+          port: 15008
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -150,3 +172,6 @@ spec:
       ports:
         - protocol: TCP
           port: 6379
+        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
+        - protocol: TCP
+          port: 15008
