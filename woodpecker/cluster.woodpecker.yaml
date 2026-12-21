@@ -89,6 +89,12 @@ spec:
   startDelay: 300
   stopDelay: 300
   primaryUpdateStrategy: unsupervised
+  # Promote the upgraded replica before replacing the old primary instead of
+  # restarting the primary in place, avoiding a database outage during rolling
+  # updates. CNPG rejects rolling updates that change both imageName and
+  # PostgreSQL configuration parameters at once while this is set; apply those
+  # sequentially.
+  primaryUpdateMethod: switchover
 
   # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6
