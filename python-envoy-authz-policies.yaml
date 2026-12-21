@@ -1,0 +1,94 @@
+# Cedar ACL drop-ins for python-envoy-authz (projected into
+# /etc/envoy-authz/policy.d). Every revision uses fresh immutable ConfigMap
+# names; keep the previous revision during the rollback window.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authz-standard-v1
+  namespace: projectcontour
+immutable: true
+data:
+  standard.yaml: |
+    version: 1
+    groups:
+      household: [nick, kara]
+    hosts:
+      ha.apps.somemissing.info:
+        rules:
+          - id: ha-household
+            effect: permit
+            match:
+              group: [household]
+          - id: ha-sleep-worker
+            effect: permit
+            match:
+              uid: [sleep-worker]
+              device: [sleep-worker]
+      paseo.apps.somemissing.info:
+        rules:
+          - id: paseo-nick
+            effect: permit
+            match:
+              uid: [nick]
+      papra.apps.somemissing.info:
+        rules:
+          - id: papra-nick
+            effect: permit
+            match:
+              uid: [nick]
+      mail.apps.somemissing.info:
+        rules:
+          - id: mail-nick
+            effect: permit
+            match:
+              uid: [nick]
+      rss.nickv.me:
+        rules:
+          - id: rss-nick
+            effect: permit
+            match:
+              uid: [nick]
+          - id: rss-blackbox-exporter
+            effect: permit
+            match:
+              uid: [blackbox-exporter]
+              device: [blackbox-exporter]
+      sleep.apps.somemissing.info:
+        rules:
+          - id: sleep-nick
+            effect: permit
+            match:
+              uid: [nick]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authz-integrations-v1
+  namespace: projectcontour
+immutable: true
+data:
+  integrations.yaml: |
+    version: 1
+    hosts:
+      frigate.apps.somemissing.info:
+        plugin: frigate_proxy
+        rules:
+          - id: frigate-metrics-rfc1918
+            effect: permit
+            public: true
+            path: /api/metrics
+            source_ip:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+          - id: frigate-household
+            effect: permit
+            match:
+              group: [household]
+      vikunja.apps.somemissing.info:
+        plugin: vikunja
+        rules:
+          - id: vikunja-nick
+            effect: permit
+            match:
+              uid: [nick]

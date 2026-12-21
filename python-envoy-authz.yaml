@@ -222,6 +222,8 @@ spec:
             value: "/app/envoy_authz/providers.yaml"
           - name: OP_KEY_PATH
             value: "/var/lib/op/op_key.pem"
+          - name: VIKUNJA_HOST
+            value: vikunja.apps.somemissing.info
           # In-cluster base for federate/refresh calls (not the public mTLS host).
           - name: VIKUNJA_API_BASE
             value: "http://vikunja.default.svc.cluster.local"
@@ -262,6 +264,13 @@ spec:
           # .pyc files next to the imported modules.
           - name: PYTHONDONTWRITEBYTECODE
             value: "1"
+          # Cedar ACL drop-in policy snapshot (python-envoy-authz-policies.yaml).
+          - name: POLICY_DIR
+            value: /etc/envoy-authz/policy.d
+          - name: DEVICE_DOMAIN
+            value: ha.apps.somemissing.info
+          - name: FRIGATE_PROXY_HOST
+            value: frigate.apps.somemissing.info
         ports:
           - name: grpc
             protocol: TCP
@@ -297,6 +306,9 @@ spec:
           # Writable temp dir for the read-only root filesystem.
           - name: tmp
             mountPath: /tmp
+          - name: policy
+            mountPath: /etc/envoy-authz/policy.d
+            readOnly: true
       volumes:
         - name: certificate
           secret:
@@ -318,6 +330,22 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        - name: policy
+          projected:
+            defaultMode: 0444
+            sources:
+              - configMap:
+                  name: authz-standard-v1
+                  optional: false
+                  items:
+                    - key: standard.yaml
+                      path: 10-standard.yaml
+              - configMap:
+                  name: authz-integrations-v1
+                  optional: false
+                  items:
+                    - key: integrations.yaml
+                      path: 20-integrations.yaml
 ---
 apiVersion: v1
 kind: Service
