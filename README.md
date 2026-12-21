@@ -154,7 +154,9 @@ Each consumer gets its own bucket, user and policy. `rustfs-config/`
 (`application.rustfs-config.yaml`) is a local Helm chart whose `values.yaml`
 `consumers` list drives both the vmubthh01 OpenTofu consumer setup
 (`rustfs-config/tofu-vmubthh01/`) and the shared VolSync RBAC/SecretStores;
-the credentials arrive as Secret `s3-<name>` in the consumer's namespace. It
+the credentials arrive as Secret `s3-<name>` in the consumer's namespace, and
+entries with a `resticSource` also get a chart-rendered per-consumer restic
+ExternalSecret (`volsync-restic-<resticSource>`). It
 also manages the off-site `vmubthh01.s.nickv.me` rustfs instance. Steps:
 `rustfs-config/README.md`.
 

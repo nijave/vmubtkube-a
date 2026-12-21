@@ -49,6 +49,16 @@ list of consumers. Each entry renders both:
   `ServiceAccount/volsync-s3-reader` with its RoleBinding, and a
   `SecretStore/volsync-s3-creds` scoped to that namespace. All namespaces
   render identically — there is no special case per namespace.
+- an optional restic ExternalSecret
+  (`templates/volsync-restic-externalsecrets.yaml`): when the entry sets
+  `resticSource`, the chart renders
+  `ExternalSecret/volsync-restic-<resticSource>` in the consumer's
+  namespace, whose target Secret carries `RESTIC_REPOSITORY`
+  (`s3:https://vmubthh01.s.nickv.me:/<key>`), `RESTIC_PASSWORD`,
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. `resticSource` is
+  optional: omit it for non-VolSync consumers, which render nothing extra.
+  Point the app's VolSync `spec.restic.repository` at
+  `volsync-restic-<resticSource>`.
 
 The in-cluster instance (`tofu/consumers.tf`) does not read the chart's
 consumer list; its `local.consumers` stays a hand-maintained map.
@@ -160,7 +170,10 @@ Job fails until one of these happens:
 
 Removing a vmubthh01 consumer entry also removes that namespace's RoleBindings,
 reader ServiceAccount and SecretStore, and the `s3-<key>` entries from both
-ClusterRoles, on the next Argo sync.
+ClusterRoles, on the next Argo sync. If the entry set `resticSource`, the
+chart-rendered `ExternalSecret/volsync-restic-<resticSource>` is pruned too,
+and the app's ReplicationSource becomes invalid (its restic repository Secret
+disappears) until the app's manifests are updated or removed.
 
 ## Rotating a consumer key
 
@@ -190,10 +203,12 @@ Add the entry directly to `values.yaml` (`consumers`) — the single consumer
 list from the section above. Do **not** add it to `tofu-vmubthh01/buckets.tf`
 or `tofu-vmubthh01/imports.tf`, and no `moved` block is needed: OpenTofu
 creates the bucket, user, policy and `s3-<key>` Secret from scratch, and the
-chart renders the namespace's VolSync RBAC and `SecretStore/volsync-s3-creds`
-in the same sync. Steps 3–4 of the migration recipe below describe pointing
-the app's restic ExternalSecret at the shared store; a brand-new consumer
-targets it from the start.
+chart renders the namespace's VolSync RBAC, `SecretStore/volsync-s3-creds`
+and — when the entry sets `resticSource` — the restic ExternalSecret
+`volsync-restic-<resticSource>` in the same sync. Step 3 of the migration
+recipe below describes pointing the app's ReplicationSource at the rendered
+Secret; a brand-new consumer targets it from the start. No app-owned restic
+ExternalSecret is needed.
 
 ### Adding a bucket (shared root credentials)
 
@@ -219,12 +234,17 @@ new)" above).
    volsync-papra:
      namespace: papra
      access: readwrite # or readonly
+     resticSource: papra # the restic backup source; omit for non-VolSync consumers
    ```
 
    The key becomes the bucket name and the rustfs user name (its access
    key); the chart renders `s3-<key>` into both ClusterRole `resourceNames`
    lists and the namespace's RoleBindings, reader ServiceAccount and
    SecretStore. `access` feeds the OpenTofu policy generation only.
+   `resticSource` makes the chart also render
+   `ExternalSecret/volsync-restic-<resticSource>` in the consumer's
+   namespace (see the consumer-list section above); no app-owned restic
+   ExternalSecret is needed.
 2. Remove the bucket name from `local.buckets`
    (`tofu-vmubthh01/buckets.tf`) and add a transitional `moved` block in
    `tofu-vmubthh01/consumers.tf` so OpenTofu re-addresses the bucket in
@@ -238,17 +258,21 @@ new)" above).
    ```
 
    (Transitional; remove the block in a later cleanup if desired.)
-3. Point the app's VolSync restic ExternalSecret at the generated
-   `SecretStore/volsync-s3-creds` (key `s3-volsync-<key>`, properties
-   `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) instead of its per-bucket
-   store.
+3. Set `resticSource` on the entry (step 1) so the chart renders the restic
+   ExternalSecret `volsync-restic-<resticSource>`, and delete the app's
+   app-owned restic ExternalSecret from its manifests. Point the app's
+   ReplicationSource `spec.restic.repository` at
+   `volsync-restic-<resticSource>`.
 4. Commit and push. After the sync, Secret `s3-<key>` in the consumer's
    namespace holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
    `AWS_ENDPOINT_URL` (`https://vmubthh01.s.nickv.me`), `AWS_REGION`, and
-   `BUCKET`. Switch the workload to that Secret.
+   `BUCKET`, and Secret `volsync-restic-<resticSource>` holds the restic
+   repository, password and S3 credentials. Switch the workload to that
+   Secret.
 
-The chart does not render the restic ExternalSecrets themselves; each app's
-manifests keep theirs, now reading the shared store.
+The chart renders the restic ExternalSecrets themselves
+(`templates/volsync-restic-externalsecrets.yaml`); app manifests keep only
+the ReplicationSource pointing at the rendered Secret.
 
 ### Retiring `imports.tf`
 
