@@ -1,0 +1,151 @@
+# Alerts for the Istio ambient mesh, adapted from awesome-prometheus-alerts:
+# https://samber.github.io/awesome-prometheus-alerts/rules/proxies-load-balancers-and-service-meshes/istio/
+# Evaluated by the kube-prometheus-stack Prometheus (ruleSelector matchLabels
+# release: prom). Metrics come from the istio-monitoring.yaml PodMonitors
+# (jobs istiod, ztunnel, istio-cni); Envoy L7 metrics appear once a waypoint
+# or sidecar is deployed.
+#
+# Deviations from upstream:
+#   - Request/latency rules filter reporter=~"source|waypoint" instead of
+#     upstream's reporter="destination". Ambient waypoints report
+#     reporter="waypoint", and Istio's own dashboards filter
+#     reporter=~"source|waypoint"; upstream's destination-only filter would
+#     match nothing in this ambient mesh. IstioLatency99Percentile (upstream
+#     has no reporter filter) gets the same filter.
+#   - Request/latency metrics are only emitted by Envoy L7 proxies (waypoints,
+#     sidecars), so those five rules stay silent until one is deployed. The
+#     three pilot rules are active now. Upstream thresholds are defaults and
+#     may need tuning once real traffic exists.
+#   - IstioControlPlaneComponentDown: absent() only fires when every pilot
+#     replica's istio_build series is gone; a single replica down or a failing
+#     scrape is covered by scrape-failure-alerts.yaml (up == 0).
+#   - Omitted IstioMixerPrometheusDispatchesLow: Mixer was removed in Istio
+#     1.8 and this cluster runs 1.32.
+#   - Omitted IstioKubernetesGatewayAvailabilityDrop: it targets the
+#     istio-ingressgateway deployment in istio-system, which this cluster does
+#     not run (Contour is the edge; no Istio gateway or waypoint deployment
+#     exists).
+#   - Omitted IstioLowTotalRequestRate: upstream's < 100 req/s global floor
+#     would fire permanently in this homelab once any waypoint exists. Add a
+#     tuned baseline rule later if wanted.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: istio-alerts
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: istio
+      rules:
+        - alert: IstioControlPlaneComponentDown
+          expr: absent(istio_build{component="pilot"})
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Istio control plane (istiod) has stopped reporting."
+            description: >-
+              No istio_build{component="pilot"} series exists, so every istiod
+              replica has disappeared from service discovery. Service
+              discovery, configuration propagation and traffic management are
+              affected. Check the istiod pods in namespace istio-system.
+              absent() only fires when all replicas are gone; a single replica
+              down or a failing scrape is covered by scrape-failure-alerts.yaml
+              (up == 0).
+        - alert: IstioPilotDuplicateEntry
+          expr: sum(pilot_duplicate_envoy_clusters) > 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Istio Pilot reports {{ $value }} duplicate Envoy cluster(s)."
+            description: >-
+              istiod has detected {{ $value }} duplicate Envoy clusters,
+              usually caused by misconfigured DestinationRules or
+              ServiceEntries. Check recent changes to those resources and the
+              istiod logs.
+        - alert: IstioPilotHighPushErrorRate
+          expr: >-
+            sum(rate(pilot_xds_push_errors[1m])) / sum(rate(pilot_xds_pushes[1m])) * 100 > 5
+            and sum(rate(pilot_xds_pushes[1m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Istio Pilot XDS push error rate is {{ $value | printf \"%.1f\" }}% (> 5%)."
+            description: >-
+              More than 5% of istiod's XDS pushes are failing, so proxies may
+              be running stale configuration. Check the istiod logs for push
+              errors and any recently changed Istio config.
+        - alert: IstioHighTotalRequestRate
+          expr: sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) > 1000
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Mesh request rate is {{ $value | printf \"%.2f\" }} req/s (> 1000)."
+            description: >-
+              The mesh is serving more than 1000 requests per second, as
+              reported by source proxies and waypoints. Unexpected if nothing
+              should generate that load; find the talkative source with
+              istio_requests_total.
+        - alert: IstioHigh4xxErrorRate
+          expr: >-
+            sum(rate(istio_requests_total{reporter=~"source|waypoint",response_code=~"4.*"}[5m]))
+            / sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) * 100 > 5
+            and sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Mesh 4xx rate is {{ $value | printf \"%.1f\" }}% (> 5%)."
+            description: >-
+              More than 5% of mesh requests return HTTP 4xx, as reported by
+              source proxies and waypoints. Usually client-side: bad requests,
+              expired auth, rate limiting or scanners. Group
+              istio_requests_total by response_code to find the source.
+        - alert: IstioHigh5xxErrorRate
+          expr: >-
+            sum(rate(istio_requests_total{reporter=~"source|waypoint",response_code=~"5.*"}[5m]))
+            / sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) * 100 > 5
+            and sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Mesh 5xx rate is {{ $value | printf \"%.1f\" }}% (> 5%)."
+            description: >-
+              More than 5% of mesh requests return HTTP 5xx, as reported by
+              source proxies and waypoints. Server-side errors: check the
+              destination workloads behind the failing routes.
+        - alert: IstioHighRequestLatency
+          expr: >-
+            rate(istio_request_duration_milliseconds_sum{reporter=~"source|waypoint"}[1m])
+            / rate(istio_request_duration_milliseconds_count{reporter=~"source|waypoint"}[1m]) > 100
+            and rate(istio_request_duration_milliseconds_count{reporter=~"source|waypoint"}[1m]) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Average latency to {{ $labels.destination_canonical_service }} ({{ $labels.destination_workload_namespace }}) is {{ $value | printf \"%.0f\" }}ms (> 100ms)."
+            description: >-
+              Requests to this destination average over 100ms, as reported by
+              source proxies and waypoints. Check the destination workload's
+              health and the path between source and destination.
+        - alert: IstioLatency99Percentile
+          expr: >-
+            histogram_quantile(0.99,
+            sum(rate(istio_request_duration_milliseconds_bucket{reporter=~"source|waypoint"}[1m]))
+            by (destination_canonical_service, destination_workload_namespace, le)) > 1000
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "p99 latency to {{ $labels.destination_canonical_service }} ({{ $labels.destination_workload_namespace }}) is {{ $value | printf \"%.0f\" }}ms (> 1000ms)."
+            description: >-
+              The 99th percentile of request latency to this destination
+              exceeds one second, as reported by source proxies and waypoints.
+              A small tail of very slow requests can dominate the p99; check
+              the destination workload and route/timeout config.
