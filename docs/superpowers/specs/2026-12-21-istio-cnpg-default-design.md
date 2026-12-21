@@ -1,0 +1,386 @@
+# Enroll the default CloudNativePG Postgres cluster in Istio ambient — design
+
+Status: proposed, 2026-12-21.
+
+## Purpose
+
+Extend the existing Istio 1.32.2 ambient Vikunja-stack enrollment to the
+`default` CloudNativePG (CNPG) cluster (`default-1`, `default-2`) in namespace
+`default`. Today Vikunja reaches `default-rw:5432` over plaintext Istio
+passthrough (Postgres TLS `verify-full` end to end), the replica streams from
+the primary without mesh identity, and CNPG pods share the namespace's built-in
+`default` ServiceAccount. This design gives CNPG a dedicated workload identity,
+enrolls both instance pods and the Vikunja bootstrap Job in ambient mode, and
+adds L4 authorization so only the intended callers can reach Postgres, while
+keeping the CNPG operator and Prometheus unmeshed.
+
+## Goals
+
+- Migrate the CNPG `default` cluster to a dedicated ServiceAccount
+  `default/cnpg-default` (created and managed by GitOps, `automountServiceAccountToken: false`).
+- Enroll only the two CNPG instance pods and the Vikunja bootstrap Job,
+  using pod-level `istio.io/dataplane-mode: ambient`. Do not enroll the
+  namespace, CNPG operator, barman-cloud plugin deployment, Prometheus, or
+  anything else.
+- Give the CNPG instance pods a dedicated SPIFFE identity
+  `cluster.local/ns/default/sa/cnpg-default` and the bootstrap Job the existing
+  Vikunja identity `cluster.local/ns/default/sa/vikunja`.
+- Add a source-specific Kubernetes `NetworkPolicy` for CNPG covering Vikunja,
+  the bootstrap Job, CNPG self-traffic (replication + peer isolation checks),
+  the CNPG operator status port, Prometheus metrics scraping, and link-local
+  kubelet probes.
+- Add an Istio `AuthorizationPolicy` ALLOW allowlist on the CNPG pods:
+  - port `5432`: only `default/vikunja` and `default/cnpg-default`;
+  - port `8000`: only `default/cnpg-default` over HBONE, plus cluster-pod-CIDR
+    plaintext for the unmeshed CNPG operator (the only non-mesh way to reach
+    the status/health endpoint);
+  - port `9187`: cluster-pod-CIDR plaintext for unmeshed Prometheus metrics
+    scraping.
+- Roll out in stages, verify replication, failover/rejoin, backups, metrics,
+  and operator health, then record the audit and update the runbook.
+
+## Non-goals
+
+- Do not enroll the CNPG operator (`cnpg-system/cnpg-controller-manager`),
+  barman-cloud plugin operator (`cnpg-system/barman-cloud`), or Prometheus
+  (`monitoring/prometheus-*`). Enrolling those is a separate broader change.
+- Do not change the CNPG operator version, cert-manager, CNPG TLS
+  configuration, Barman object-store settings, backup schedule, or Postgres
+  parameters.
+- Do not add a waypoint, Gateway API CRDs, L7 policies, sidecar mode, or
+  `PeerAuthentication: STRICT`.
+- Do not enroll other CNPG clusters (`immich`, `woodpecker`, `weknora`) or the
+  `default` namespace; their pods keep using their existing service accounts
+  and networking.
+- Do not change the Vikunja Deployment's existing identity or NetworkPolicy;
+  only the bootstrap hook Job changes.
+
+## Anti-goals
+
+- Never enroll CNPG pods under the shared namespace `default` ServiceAccount:
+  `cluster.local/ns/default/sa/default` is used by many pods in the namespace
+  and is not a workload-distinct identity. Also CNPG's cluster name is
+  `default`, so its operator-generated ServiceAccount name collides with the
+  namespace default SA.
+- Never put an ALLOW `AuthorizationPolicy` on the CNPG pods before the
+  NetworkPolicy, ServiceAccount, bootstrap Job identity, and plaintext
+  allowances for the operator/Prometheus are in place; an ALLOW policy denies
+  every unmatched connection, including plaintext connections from non-mesh
+  components (no identity).
+- Never rely on AuthorizationPolicy alone for plaintext callers: ambient cannot
+  match `source.principals`/`source.namespaces` for non-mesh plaintext (those
+  fields require the HBONE source identity); `source.ipBlocks` is the only
+  available matcher for operator/Prometheus, so the Kubernetes NetworkPolicy
+  remains the source gate for those ports.
+- Never set or rely on `workloadSourceSpoofing`; no pod has or needs
+  `cni.projectcalico.org/allowedSourcePrefixes` (same decision as the Istio
+  ambient rollout; no RPF drops observed).
+- Never remove `spec.serviceAccountName` from the CNPG Cluster in a rollback:
+  CNPG declares that field immutable once set; rollback must keep the
+  dedicated SA and RoleBindings.
+
+## Constraints and current state (2026-12-21)
+
+- CNPG operator **1.31.0**; `Cluster/default/default` has `instances: 2`,
+  `default-1` (primary) and `default-2` (replica), `primaryUpdateStrategy:
+  unsupervised`, `primaryUpdateMethod: restart`, and `enableSuperuserAccess:
+  true`. Pods use ServiceAccount `default` because the operator's default SA
+  name is the cluster name (`default`); `automountServiceAccountToken: false`
+  and explicit projected `kube-api-access` are set by the operator. CNPG API
+  server/status traffic uses port `8000` (HTTPS; health/status endpoints
+  unauthenticated, sensitive endpoints require the operator's client
+  certificate); metrics use `9187` (HTTP); PostgreSQL uses `5432`.
+- CNPG-generated `RoleBinding/default` and `RoleBinding/default-barman-cloud`
+  currently bind the `default` ServiceAccount to Roles that can read CNPG
+  secrets (database/TLS/Barman credentials), list/watch cluster objects, and
+  patch status. These Roles are intended for the instance manager and plugin
+  sidecar only.
+- Live connections to the primary at design time: only `default-2`
+  (`streaming_replica`) and `vikunja` (four idle connections from the Vikunja
+  pod); no other database clients. The bootstrap hook Job runs every ArgoCD
+  sync, uses the existing `vikunja` database role, currently runs as the
+  namespace `default` SA and is non-ambient, and connects with `SSLMODE:
+  disable`.
+- Repo/Argo facts: `cluster.default.yaml` owns the CNPG Cluster, database
+  roles, PodMonitor, ObjectStore, and backup schedule; `application.vikunja.yaml`
+  owns the chart values and the bootstrap hook Job in `additionalObjects`;
+  root `vmubtkube-a` ArgoCD app applies root manifests. Existing ambient
+  policies are `AuthorizationPolicy/vikunja-allow` (`default`) and
+  `AuthorizationPolicy/python-envoy-authz-allow` (`projectcontour`).
+- CNPG CRD facts verified from the live 1.31.0 schema and source:
+  - `spec.inheritedMetadata.labels` is merged onto generated objects,
+    including instance pods; CNPG's metadata reconciler patches pod labels in
+    place and does not automatically restart pods when metadata changes.
+    CNPG also does not remove labels from existing pods when an inherited
+    label is deleted from the Cluster, so rollback must trigger pod
+    recreation.
+  - `spec.serviceAccountName` is immutable once set. Setting it on the
+    existing cluster (currently unset) triggers a rolling pod update and
+    cannot be unset without recreating the cluster. A server-side dry-run of
+    setting `serviceAccountName: cnpg-default` and adding an
+    `inheritedMetadata` label both passed.
+  - CNPG 1.31's `createRoleBinding` is create-only and ignores
+    `AlreadyExists`; it does not update an existing RoleBinding's subjects
+    when the cluster's ServiceAccount changes (upstream issue #11332 closed
+    stale, code unchanged). The Barman plugin's `EnsureRoleBinding` is
+    additive and preserves other subjects. Existing role bindings must be
+    migrated explicitly.
+  - A CNPG 1.31 instance's liveness isolation check probes peer instances on
+    their status port `8000`, so CNPG pods need pod-to-pod port `8000` as well
+    as PostgreSQL `5432`. The CNPG operator's controller uses the status port
+    `8000`; it does not connect to PostgreSQL `5432` (the networking doc's
+    generic "8000 and 5432" note overstates the controller requirement; the
+    Cilium example and controller source use `8000` only).
+  - The barman-cloud plugin sidecar archives WAL to S3 over outbound HTTPS;
+    that is an unmeshed external destination and needs no CNPG ingress rule.
+    Its Kubernetes secret/ObjectStore reads use the pod's ServiceAccount, so
+    its RoleBinding must include the new SA.
+- Istio ambient facts:
+  - ztunnel L4 `AuthorizationPolicy` matches `source.principals` and
+    `source.namespaces` from the HBONE source identity; for plaintext
+    connections those values are empty, and only `source.ipBlocks` (source
+    address) / `destinationPorts` match. Kubelet health probes are SNAT'd to
+    `169.254.7.127` and explicitly bypass Istio policy enforcement, but still
+    need the Kubernetes NetworkPolicy link-local allowance.
+  - Kubernetes NetworkPolicy sees HBONE as TCP `15008` with the source pod IP
+    preserved; source-specific `15008` rules must be attached to the same
+    trusted source selectors as the application port. Calico still enforces
+    source labels/IP on `15008`; Istio enforces the inner post-HBONE port.
+  - Existing installed cluster PodCIDR is `192.168.224.0/20` (Calico
+    `default-ipv4-ippool`). The cluster is IPv4 single-stack.
+  - Operator plaintext status traffic and Prometheus plaintext scrape traffic
+    cannot be authenticated by ztunnel; the design uses `source.ipBlocks:
+    192.168.224.0/20` on read-only ports `8000`/`9187` and relies on the
+    source-specific Kubernetes NetworkPolicy to restrict which pods may reach
+    those ports. The status port's sensitive endpoints require the operator
+    client certificate; port `5432` remains principal-only and rejects
+    plaintext.
+- `192.168.224.0/20` matches the existing cluster PodCIDR; do not use
+  `0.0.0.0/0` or the Service CIDR.
+
+## Approaches considered
+
+| Approach | What it changes | Tradeoffs | Decision |
+| --- | --- | --- | --- |
+| **A. Enroll CNPG instances + bootstrap Job; keep operator/Prometheus unmeshed** | Dedicated SA, source-specific NetworkPolicy, ALLOW policy with principal rules for 5432/8000 + pod-CIDR rules for operator 8000 and Prometheus 9187, enroll bootstrap Job with SA `vikunja`. | Smallest blast radius; operator and Prometheus remain unchanged; plaintext status/metrics ports rely on NetworkPolicy because ztunnel cannot authenticate non-mesh sources; `ipBlocks` is broad within the PodCIDR for those two read-only ports. | **Chosen.** |
+| B. Also enroll CNPG operator and/or Prometheus | Enroll `cnpg-controller-manager` and/or `prometheus-*` pods so they get HBONE identities and principal rules. | Removes plaintext allowances, but modifies vendored CNPG operator / monitoring stack, adds ztunnel dependency to the control plane and all monitoring, and affects every other CNPG cluster / scrape target; larger scope and failure blast radius. | Rejected for this phase; possible future follow-up. |
+| C. Leave CNPG out of mesh | Status quo; no changes. | Leaves DB connections (except Postgres TLS) without Istio mTLS identity and no L4 allowlist; does not meet the goal. | Rejected. |
+| D. Enroll CNPG using the existing `default` SA | Only add pod labels/policies using `cluster.local/ns/default/sa/default`. | Principal shared by many default-namespace workloads; CNPG RBAC role already lets the default SA read database/TLS/S3 secrets. Not a workload-distinct identity. | Rejected. |
+| E. Keep bootstrap Job non-ambient and allow its plaintext traffic via a special rule | Add a NetworkPolicy source selector for the hook Job and an ipBlock allow rule on 5432. | Expands the `5432` authz rule to any PodCIDR plaintext source (relies only on NetworkPolicy) and leaves a plaintext DB client. Enrolling the Job with the existing `vikunja` SA is cleaner. | Rejected. |
+
+## Decisions
+
+1. **Dedicated CNPG ServiceAccount**: `ServiceAccount/default/cnpg-default`,
+   `automountServiceAccountToken: false`, added to `cluster.default.yaml`.
+   Set CNPG `spec.serviceAccountName: cnpg-default`; because that field is
+   immutable once set, this is a permanent prerequisite migration, not a
+   rollback-able enrollment toggle.
+2. **RoleBinding migration workaround**: before switching the cluster spec,
+   pre-add `cnpg-default` as a subject to `RoleBinding/default` and
+   `RoleBinding/default-barman-cloud` (the CNPG Create-only RoleBinding bug),
+   then after the rolling update verify both instance-manager and barman
+   permissions and remove the old `default` ServiceAccount subject. The
+   ServiceAccount's Kubernetes RBAC allows reading CNPG secrets only for
+   `cnpg-default` afterwards. RoleBindings are operator-generated, not
+   committed as duplicate manifests.
+3. **CNPG identity labels**: add
+   `spec.inheritedMetadata.labels: {istio.io/dataplane-mode: ambient}` and
+   trigger one controlled CNPG rolling restart with a documented
+   `kubectl.kubernetes.io/restartedAt` annotation value committed in Git.
+   The rolling update restarts replicas first and the primary last; the
+   existing `primaryUpdateMethod: restart` causes a brief primary outage.
+   Pre-stage NetworkPolicy + AuthorizationPolicy before this rollout.
+4. **Bootstrap Job enrollment**: update the existing ArgoCD hook Job in
+   `application.vikunja.yaml` with pod template labels
+   `app.kubernetes.io/component: vikunja-bootstrap` and
+   `istio.io/dataplane-mode: ambient`, `serviceAccountName: vikunja`, and
+   `automountServiceAccountToken: false`. Its existing `vikunja` DB role and
+   script are unchanged; it now reaches Postgres over HBONE as
+   `default/sa/vikunja`.
+5. **NetworkPolicy**: add one `NetworkPolicy/cnpg-default` in
+   `cluster.default.yaml` selecting `cnpg.io/cluster: default` pods:
+   - same-namespace pod selectors matching Vikunja app labels
+     (`app.kubernetes.io/name: vikunja`, `app.kubernetes.io/instance: vikunja`)
+     or the bootstrap Job component label → TCP `5432` and `15008`;
+   - same-namespace CNPG pod selector `cnpg.io/cluster: default` → TCP `5432`,
+     `8000`, and `15008` (streaming replication, peer isolation HTTPS, and
+     future HBONE);
+   - `namespaceSelector monitoring` + pod label
+     `app.kubernetes.io/name: prometheus` → TCP `9187` (plaintext scrape);
+   - `namespaceSelector cnpg-system` + pod label
+     `app.kubernetes.io/name: cloudnative-pg` → TCP `8000` (operator status);
+   - `ipBlock 169.254.7.127/32` → TCP `8000` (kubelet probes).
+   No `from`-less rule; no egress restriction; do not add open `15008`.
+6. **AuthorizationPolicy**: add
+   `istio-authorizationpolicy-cnpg-default.yaml` defining
+   `AuthorizationPolicy/default/cnpg-default-allow` selecting
+   `cnpg.io/cluster: default` with `action: ALLOW` and exactly:
+   - principal `cluster.local/ns/default/sa/vikunja` → port `5432`;
+   - principal `cluster.local/ns/default/sa/cnpg-default` → ports `5432` and
+     `8000`;
+   - `source.ipBlocks: 192.168.224.0/20` → ports `8000` and `9187`.
+   The ipBlock rule is the explicit, documented exception for non-mesh
+   operator/Prometheus because ztunnel L4 cannot match their identity; the
+   source-specific CNPG NetworkPolicy restricts plaintext to those peers.
+   Port `5432` has no ipBlock rule, so plaintext DB clients are rejected even
+   with matching pod labels.
+7. **Phase order**: PR 1 pre-stages SA, NetworkPolicy, AuthorizationPolicy and
+   enrolls the bootstrap Job while CNPG is still unmeshed; PR 2 migrates CNPG
+   ServiceAccount and RoleBindings while CNPG remains unmeshed; PR 3 enrolls
+   CNPG pods with a controlled rolling restart; PR 4 audits live traffic and
+   updates `docs/istio-ambient-runbook.md`. One PR per task; wait for merge,
+   ArgoCD sync, and live verification before the next.
+8. **Rollback**: PR 3 → PR 1. PR 2 (dedicated SA) is permanent and is not
+   reverted unless the CNPG cluster is recreated; keep `cnpg-default` and its
+   RoleBindings through any rollback. Removing the sole CNPG ALLOW policy
+   restores default-allow (security relaxation), not deny. Reverting PR 1
+   removes the CNPG NetworkPolicy/AuthorizationPolicy and returns the
+   bootstrap Job to its prior non-ambient config; CNPG remains on
+   `cnpg-default` but unmeshed.
+
+## Rollout phases (one PR per phase)
+
+### PR 1 — Pre-stage CNPG identity, NetworkPolicy, AuthorizationPolicy, and enroll bootstrap Job
+
+**Files:**
+- Modify: `cluster.default.yaml` (add `ServiceAccount/cnpg-default`,
+  `NetworkPolicy/cnpg-default`)
+- Create: `istio-authorizationpolicy-cnpg-default.yaml`
+- Modify: `application.vikunja.yaml` (bootstrap hook Job pod labels,
+  `serviceAccountName`, `automountServiceAccountToken`; update comments)
+
+**Verification:** ArgoCD root Synced; `cnpg-default` SA exists with
+automount false; CNPG pods still on `default` SA and non-ambient; existing
+Vikunja→CNPG, replication, operator status, Prometheus scrape, and Barman
+backup continue working; bootstrap Job hook succeeds with the new labels and
+SA; AuthorizationPolicy exists and is accepted/inert (CNPG unmeshed);
+NetworkPolicy blocks an unauthorized plaintext probe while allowing expected
+sources.
+
+**Rollback:** revert PR 1 (after PR 3 if enrolled); this removes policies and
+returns the bootstrap Job to non-ambient; PR 2 stays.
+
+### PR 2 — Migrate CNPG to dedicated ServiceAccount
+
+**Files:**
+- Modify: `cluster.default.yaml` (`spec.serviceAccountName: cnpg-default`;
+  comments about the immutable field and RoleBinding migration)
+
+**Verification:** pre-patch both CNPG RoleBindings with the new SA before
+merge; CNPG operator rolling-updates `default-2` then `default-1`; both pods
+have `serviceAccountName: cnpg-default`, are still non-ambient; app queries,
+streaming replication (`_cnpg_default_2`), operator status, Prometheus scrape,
+and WAL archive succeed; rolebindings grant new SA and later remove the old
+`default` SA subject; `kubectl auth can-i` checks pass for `cnpg-default` and
+fail for `default`.
+
+**Rollback:** not revertible in place because `serviceAccountName` is
+immutable once set; keep the SA/RoleBindings and proceed with rollback of PR 3
+and PR 1. Recreating the Cluster to remove the field is a separate destructive
+operation.
+
+### PR 3 — Enroll CNPG pods in ambient mode
+
+**Files:**
+- Modify: `cluster.default.yaml` (`spec.inheritedMetadata.labels:
+  istio.io/dataplane-mode: ambient`; `metadata.annotations.kubectl.kubernetes.io/restartedAt:
+  "<timestamp>"` to force the rolling restart; comments)
+
+**Verification:** ArgoCD sync and CNPG rolling update complete; both CNPG pods
+are recreated with SA `cnpg-default`, ambient label, no
+`allowedSourcePrefixes`; ztunnel workload dump shows both CNPG pods
+`protocol: HBONE` and service account `cnpg-default`; AuthorizationPolicy
+status `ZtunnelAccepted=True`; NetworkPolicy/authz manifest assertions pass;
+Vikunja API/DB queries 200; replication active; peer isolation check and
+operator status work; Prometheus target `up == 1`; Barman WAL archive/backup
+works; bootstrap Job hook succeeds; negative Job probes prove plaintext
+Vikunja/CNPG-labeled source is denied on 5432 and wrong-SA HBONE source is
+denied; ztunnel logs show allowed HBONE identities and policy rejections.
+Replica restart/rejoin test passes; cleanup probes.
+
+**Rollback:** PR 3 cannot be rolled back by deleting the inherited ambient
+label alone because CNPG does not remove labels from existing pods. Remove
+the ambient `inheritedMetadata` label and trigger a new CNPG rolling restart
+(change/commit a new `restartedAt` annotation value) so pods are recreated
+without the ambient label; verify app/replication/backup/metrics; keep PR 2;
+then revert PR 1 if desired. Do not remove `serviceAccountName`.
+
+### PR 4 — Audit and update runbook
+
+**Files:**
+- Modify: `docs/istio-ambient-runbook.md` (CNPG enrollment/identity,
+  policies/NetworkPolicy table, observed traffic matrix, validation commands,
+  rollback/immutability notes, plaintext ipBlock explanation, operator/Prometheus
+  non-mesh notes)
+
+**Verification:** actual live traffic matrix recorded; only expected callers
+observed; no extra AuthorizationPolicy needed; `kubectl get authorizationpolicy -A`
+shows existing two plus `cnpg-default-allow`; update runbook only (no manifest
+changes unless audit finds an unexpected caller, in which case stop and report
+instead of broadening a rule).
+
+## Risks, failure modes, and verification notes
+
+- **CNPG ServiceAccount immutability and RoleBinding bug (PR 2):** setting
+  `serviceAccountName` permanently changes the cluster; existing RoleBindings
+  are not updated by CNPG 1.31. Mitigate by pre-adding `cnpg-default` subject
+  to `RoleBinding/default` and `RoleBinding/default-barman-cloud` before merge,
+  installing the SA in PR 1, verifying `can-i`/secret reads during rollout,
+  and removing the old `default` subject after verification. Never revert
+  `serviceAccountName` in place.
+- **Primary restart during rolling updates (PR 2/PR 3):** CNPG uses
+  `primaryUpdateMethod: restart`, so each rollout deletes/recreates the primary
+  after restarting replicas; expect brief DB connection resets. Take a fresh
+  backup / run in a maintenance window; verify replication, app reconnection,
+  and backups afterwards. Do not roll both changes simultaneously if
+  troubleshooting.
+- **Mixed enrollment window (PR 3):** CNPG patches `inheritedMetadata` labels
+  onto existing pods before recreating them; old pods briefly carry the label
+  without in-pod CNI capture. The rolling restart (triggered by
+  `restartedAt`) replaces replica then primary; verify all old pods are gone,
+  new pods have CNI capture, ztunnel shows HBONE for both, and no traffic is
+  left on the old pod identity. For rollback, deleting the label does not
+  remove it from existing pods; trigger another rolling restart and verify
+  new pods are unlabelled.
+- **Plaintext operator/Prometheus allowlist:** ambient ALLOW policies cannot
+  authenticate plaintext, so rules on `8000` (operator) and `9187` (Prometheus)
+  use `source.ipBlocks: 192.168.224.0/20`. NetworkPolicy restricts plaintext
+  sources to `cnpg-system` pods labeled `app.kubernetes.io/name:
+  cloudnative-pg` (operator) and `monitoring` Prometheus pods; keep both
+  layers consistent. Do not add a from-less `8000`/`9187` rule. Verify
+  operator status and Prometheus `up` after enrollment; if another caller
+  needs access, stop and update the design instead of broadening the rule ad
+  hoc.
+- **Bootstrap Job and hook ordering:** adding `serviceAccountName: vikunja` to
+  the ArgoCD Sync hook requires SA `default/vikunja` to exist (created by root
+  `vikunja.yaml`); verify on live cluster after sync and watch the hook log.
+  The Job needs both the component label (for the CNPG NetworkPolicy) and
+  ambient label (for HBONE identity), and must remain Job-owned with no
+  Service endpoint exposure.
+- **CNPG peer isolation port 8000:** instance manager liveness pings peers on
+  port 8000; if the self rule or authz principal port list omits 8000, CNPG
+  pods may fail readiness/liveness under network assumptions. Include port
+  `8000` in both self NetworkPolicy rule and `cnpg-default` principal rule.
+- **Kubelet probes:** link-local `169.254.7.127/32` must be allowed to port
+  8000 in NetworkPolicy; ztunnel bypasses policy enforcement for kubelet
+  probes, so do not expect an authz rule for probe traffic. If probes fail,
+  inspect Calico policy and the link-local rule before changing Istio policy.
+- **Barman/S3 egress:** do not add egress NetworkPolicy; Barman sidecar uses
+  outbound S3 HTTPS and Kubernetes API; verify WAL archive/backup after
+  enrollment, including plugin RoleBinding subject for `cnpg-default`.
+- **Existing Operational constraints:** no real cert/private keys in output;
+  probe Jobs must use never-true readinessGates, automount off, bounded
+  deadline, explicit cleanup; validate with kubeconform/pluto/prom rules and
+  manifest assertions; local Helm 3.14.3 has a known pre-existing failure on
+  untouched `immich/application.immich.yaml` (CI is authoritative).
+
+## What's left to the builder
+
+- Confirm the CNPG SA migration one-time RoleBinding patch ordering with the
+  live cluster before merging PR 2, and execute it without printing Secret
+  values.
+- Execute each phase's positive/negative probes and record the denial layer
+  (ztunnel policy log vs Calico) rather than assuming.
+- If the audit in PR 4 discovers an unexpected CNPG caller (for example a
+  future monitoring job or another workload), stop and amend this design
+  instead of widening the allowlist.
