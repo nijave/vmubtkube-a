@@ -1,6 +1,12 @@
 # `vmubthh01` RustFS OpenTofu IaC Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Update 2026-12-20:** the `rustfs-config/` Kustomize layout and per-bucket
+> VolSync RBAC/SecretStore flow described here were superseded by the local
+> Helm chart whose `values.yaml` `consumers` list renders both the vmubthh01
+> OpenTofu config and shared VolSync RBAC/`SecretStore/volsync-s3-creds`; see
+> `rustfs-config/README.md`.
+
+> **For agentic workers: REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Extend `rustfs-config/` in namespace `rustfs` with a YAML-anchored OpenTofu reconciler for the off-site RustFS instance at `https://vmubthh01.s.nickv.me`, importing all 18 existing buckets cleanly into state and preparing `consumers.tf` for future per-app credentials.
 

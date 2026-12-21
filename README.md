@@ -44,11 +44,12 @@ tracked by Renovate's `kubernetes` manager. Full design:
 ## Manifest validation
 
 CI runs `.ci/validate.sh` (kubeconform, strict; overlays validated as
-`kustomize build` output) on every PR. To run the same check locally on each
-commit:
+`kustomize build` output) plus `.ci/validate-helm.sh`, which renders and
+validates Helm-source and local-chart Applications (including
+`rustfs-config/`) on every PR. To run the checks locally on each commit:
 
 ```
-pre-commit install   # needs kubeconform, pluto, and kustomize-or-kubectl on PATH
+pre-commit install   # needs kubeconform, pluto, kustomize-or-kubectl, helm, and yq on PATH
 ```
 
 Schemas are cached under `.tmp/`, so repeat runs take ~2s.
@@ -149,11 +150,15 @@ secret).
 ### Adding a consumer
 
 The root keys in Secret `rustfs/rustfs-root` are for administration only.
-Each consumer gets its own bucket, user and policy, declared in OpenTofu under
-`rustfs-config/` (`application.rustfs-config.yaml`). The credentials arrive as
-Secret `s3-<name>` in the consumer's namespace. `rustfs-config/` also manages
-the off-site `vmubthh01.s.nickv.me` rustfs instance
-(`rustfs-config/tofu-vmubthh01/`). Steps: `rustfs-config/README.md`.
+Each consumer gets its own bucket, user and policy. `rustfs-config/`
+(`application.rustfs-config.yaml`) is a local Helm chart whose `values.yaml`
+`consumers` list drives both the vmubthh01 OpenTofu consumer setup
+(`rustfs-config/tofu-vmubthh01/`) and the shared VolSync RBAC/SecretStores;
+the credentials arrive as Secret `s3-<name>` in the consumer's namespace, and
+entries with a `resticSource` also get a chart-rendered per-consumer restic
+ExternalSecret (`volsync-restic-<resticSource>`). It
+also manages the off-site `vmubthh01.s.nickv.me` rustfs instance. Steps:
+`rustfs-config/README.md`.
 
 ### Failure behaviour
 

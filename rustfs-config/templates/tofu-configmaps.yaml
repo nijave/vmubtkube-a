@@ -1,0 +1,39 @@
+{{/*
+The two OpenTofu config directories shipped to /config as ConfigMaps,
+replacing kustomize's configMapGenerator. Any file change (including the
+generated volsync-consumers.json from .Values.consumers) changes the rendered
+ConfigMaps; templates/reconcile.yaml pins a checksum annotation of this file
+on its pod templates so the Job/CronJob pods roll with them. Keys are the file
+basenames, as configMapGenerator produced them.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rustfs-config-tofu-config
+  namespace: {{ .Release.Namespace }}
+data:
+  main.tf: |
+{{ .Files.Get "tofu/main.tf" | indent 4 }}
+  consumers.tf: |
+{{ .Files.Get "tofu/consumers.tf" | indent 4 }}
+  sleep-analyzer.tf: |
+{{ .Files.Get "tofu/sleep-analyzer.tf" | indent 4 }}
+  .terraform.lock.hcl: |
+{{ .Files.Get "tofu/.terraform.lock.hcl" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rustfs-vmubthh01-config-tofu-config
+  namespace: {{ .Release.Namespace }}
+data:
+  main.tf: |
+{{ .Files.Get "tofu-vmubthh01/main.tf" | indent 4 }}
+  buckets.tf: |
+{{ .Files.Get "tofu-vmubthh01/buckets.tf" | indent 4 }}
+  consumers.tf: |
+{{ .Files.Get "tofu-vmubthh01/consumers.tf" | indent 4 }}
+  .terraform.lock.hcl: |
+{{ .Files.Get "tofu-vmubthh01/.terraform.lock.hcl" | indent 4 }}
+  volsync-consumers.json: |
+{{ .Values.consumers | toJson | indent 4 }}

@@ -39,25 +39,25 @@ provider "registry.opentofu.org/hashicorp/kubernetes" {
 }
 
 provider "registry.terraform.io/nijave/pki" {
-  version     = "1.1.3"
+  version     = "1.1.5"
   constraints = "~> 1.1"
   hashes = [
-    "h1:/FWErBpdO7gkRI+BwVgcsl45WcAA7UU/BUz4D9bTqro=",
-    "h1:9vmEmiNGZ+drKC8YtGti61Fx5lxJw1eZPz5lMQcVS70=",
-    "h1:TsNE4UhfTh9RINpmKvxV/WxM+xYVeveJ+e/e8+75VU8=",
-    "h1:Wf3rDyPeKk6zYxt55KhgVlEqCrf69BvXE9vzQ0y631s=",
-    "h1:XKHNSEUkzJO5T8ghk8++qSod41ANI46YJe4HJjLjVro=",
-    "h1:ZavHGkymqF/pFL3LcKHGKGQpKPV3MrJIf5BWPstxwEg=",
-    "h1:jdfGpFhJ6/v0Fm3jU/bsx91lnzkbut3F+NPcgyLaVDU=",
-    "h1:zKjlHboejDqG8jlt62kfwFrWSvtamEcePLh3Pk0dx/8=",
-    "zh:14ffb6c2259fbf9cb1a8a117f210828f5ef594fc1e99ec4d53c61362823cf56d",
-    "zh:2393145541da9574bf0b4c9be17196382289de0bfd29c82ab86961913bdbc770",
-    "zh:6d13aeba81062eb2885ae85dbcbe9b55f7f7a066398807663b2e7b04b9fb6c23",
-    "zh:806f0cc77184e36c629d085f7087dff8148e195df12a8d00b1511d7fb8545d90",
-    "zh:8876bf0866d63790372c81151ac4f90be04ad3e8bd51383dddedb26bb0c0b4f1",
+    "h1:ADwJQ4KFauJkvP5XIBYeToW2Ej0BDIpgneMe/ftd55c=",
+    "h1:BSmIGemBuDj+NrVMFX1CuDlzAesjlRYj7w5jnaE8QlQ=",
+    "h1:JK0PV07nkRIUaW2YcF7MzOmCt8KYjsd2VjzOKVrZOdQ=",
+    "h1:WRkihNLg8eAPKGYOhlBS3vxKBBWJCHdeW+80wQUkLZ8=",
+    "h1:clzYeSF7JomfrlxcpqDBPS+KhWo+H7w1rxxPWIHQJus=",
+    "h1:e7u/iyD0Iot5vzv6jWILaSHJ7UyHpptmq+svilSYgXo=",
+    "h1:po5str6yKW3BZYVEj4Nvyj4Zh90Ywnj6LlIW5Irkmjs=",
+    "h1:qZeaaT41+/Jvg9ei/gQCw6WWXzDYN/TiqEag0qIn+IQ=",
+    "zh:11c210f096c02dce8493a7197984530fb08b2c1924dd03f25ed9159d93647843",
+    "zh:1eae7ccc91b571bb33e0c869e600260dc4843355801664a463ad0b919860c3aa",
+    "zh:4edb22cd32b6d8311e390db14ac8296d7b03e439e9f7fa226efbcb2fd710a9ef",
+    "zh:6218dfb795e5b5cc33f2193ee3ff35c99ababc6da0063c46857281478059c221",
+    "zh:6e8ea4834a1ff3938ec5d9bc2c3318a08bd477438a3f2cc412a718c2c8d87bb7",
+    "zh:7a2085732a6a0799ff898f95f0c6b2b2a4107b816a5281d678f674d63f0aaf01",
+    "zh:7a4ea7d4e29e27ad3a94b86967278912c864354d8af9ef497c36e8d95abd7f82",
     "zh:890df766e9b839623b1f0437355032a3c006226a6c200cd911e15ee1a9014e9f",
-    "zh:b5dacb16fff3d1e7a9e533bd461cffe205c1dcdbcd0dbc1ec9bc8a42e64b0be0",
-    "zh:bdf15b8afb1b1376af04ced77fc9f914f9738c074772dbc97a40330e9f783c35",
-    "zh:ee74b2dd0d9ed816accbce066a28587ec254740fbfe476077c623fbd7f192eb3",
+    "zh:a4622cb77d879f0fe2d08321fd1fecdb7283ba9016bed0c51d434a0be226e878",
   ]
 }

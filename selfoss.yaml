@@ -132,7 +132,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
       - name: selfoss
-        image: ghcr.io/nijave/selfoss:20261122-daa16d9
+        image: ghcr.io/nijave/selfoss:20261220-fd42787
         ports:
         - containerPort: 8080
           name: http
@@ -166,7 +166,7 @@ spec:
             memory: 512Mi
             cpu: 1000m
       - name: cliupdate
-        image: ghcr.io/nijave/selfoss:20261122-daa16d9
+        image: ghcr.io/nijave/selfoss:20261220-fd42787
         workingDir: /var/www/html
         command:
         - /bin/sh
@@ -223,6 +223,7 @@ spec:
       secretName: rss-nickv-me-tls
       clientValidation:
         caSecret: ca-ha-homelab-somemissing-info-tls
+        crlSecret: projectcontour/pki-crl
         optionalClientCertificate: false
     authorization:
       extensionRef:

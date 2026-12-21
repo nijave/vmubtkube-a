@@ -43,7 +43,7 @@ spec:
       containers:
         - name: sleep-worker
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-worker
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-worker:latest@sha256:67d746d786a0cf135685c028f5274f239069e81e6591147471dc36eec2344df6
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-worker:latest@sha256:5fa798be7bdc200bec5d4631d6402096eadfb19150f3268da5492a54ebd86f04
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -222,7 +222,7 @@ spec:
       containers:
         - name: sleep-stager-ezscore
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:9df5db1974f48d1c21e2555084f1cbd3cc5a37fe607f4928ea984bde637cce03
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:0231f2bc204a2efdad665fb4663e4b42655c2cce48673bba0b102cca861f73fb
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -258,7 +258,7 @@ spec:
               # Marker in each result: the same pin as the image line above.
               # Renovate updates this value line with that image (same depName).
               # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:9df5db1974f48d1c21e2555084f1cbd3cc5a37fe607f4928ea984bde637cce03
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ezscore:latest@sha256:0231f2bc204a2efdad665fb4663e4b42655c2cce48673bba0b102cca861f73fb
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -268,7 +268,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 3Gi
+              memory: 2560Mi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
@@ -338,7 +338,7 @@ spec:
       containers:
         - name: sleep-stager-ensemble
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:400a21594ed323cdffb034d300927a0881fc083443e41a902a5c278efc63c9e4
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:f5ea70e0377565a19f59ac193c7618ee545c6f309385cf2ffc41da7a3d3ea7e2
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -397,7 +397,7 @@ spec:
               # Marker in each result: the same pin as the image line above.
               # Renovate updates this value line with that image (same depName).
               # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:400a21594ed323cdffb034d300927a0881fc083443e41a902a5c278efc63c9e4
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-ensemble:latest@sha256:f5ea70e0377565a19f59ac193c7618ee545c6f309385cf2ffc41da7a3d3ea7e2
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -407,7 +407,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 6Gi
+              memory: 4Gi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
@@ -484,7 +484,7 @@ spec:
       containers:
         - name: sleep-stager-sleepecg
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg
-          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:9670c1b59fc6f4963af7805fc009ea082390de76700529d87e8ec1a54660bfb0
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:375ec209c08b3acd5d2f2debb70c4ce75af7606deb84eee7a3012b08628c2d64
           # Pinned by digest: IfNotPresent pulls the same bytes, and a restart
           # does not need the registry while a certificate renews.
           imagePullPolicy: IfNotPresent
@@ -520,7 +520,7 @@ spec:
               # Marker in each result: the same pin as the image line above.
               # Renovate updates this value line with that image (same depName).
               # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg
-              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:9670c1b59fc6f4963af7805fc009ea082390de76700529d87e8ec1a54660bfb0
+              value: registry.apps.nickv.me/nijave/sleep-analyzer-stager-sleepecg:latest@sha256:375ec209c08b3acd5d2f2debb70c4ce75af7606deb84eee7a3012b08628c2d64
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -530,7 +530,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 256Mi
+              memory: 768Mi
               # The scratch volume's sizeLimit below; the limit adds 2Gi for
               # /tmp (1Gi), the logs and the writable layer.
               ephemeral-storage: 4Gi
@@ -561,3 +561,115 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sleep-web
+  namespace: sleep-analyzer
+  annotations:
+    # Restart on a renewed NATS client certificate or a rotated S3 key.
+    reloader.stakater.com/auto: "true"
+  labels:
+    app: sleep-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sleep-web
+  template:
+    metadata:
+      labels:
+        app: sleep-web
+    spec:
+      automountServiceAccountToken: false
+      # Service sleep-web otherwise injects SLEEP_WEB_PORT=tcp://..., which
+      # collides with sleep-analyzer web's SLEEP_WEB_PORT setting.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sleep-web
+          # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/sleep-analyzer-worker
+          image: registry.apps.nickv.me/nijave/sleep-analyzer-worker:latest@sha256:5fa798be7bdc200bec5d4631d6402096eadfb19150f3268da5492a54ebd86f04
+          imagePullPolicy: IfNotPresent
+          command: ["sleep-analyzer", "web"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: SLEEP_NATS_URL
+              value: tls://nats.k8s.somemissing.info:4222
+            - name: SLEEP_NATS_TLS_CERT
+              value: /nats-tls/tls.crt
+            - name: SLEEP_NATS_TLS_KEY
+              value: /nats-tls/tls.key
+            # RustFS signs for us-east-1 (README.md, HA rustfs).
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: SLEEP_STORE_RESULTS_URL
+              value: s3://sleep-results
+            - name: SLEEP_STORE_RESULTS_ENDPOINT_URL
+              value: https://s3.k8s.somemissing.info
+            - name: SLEEP_STORE_RESULTS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-sleep-web
+                  key: AWS_ACCESS_KEY_ID
+            - name: SLEEP_STORE_RESULTS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: s3-sleep-web
+                  key: AWS_SECRET_ACCESS_KEY
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: nats-tls
+              mountPath: /nats-tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: nats-tls
+          secret:
+            secretName: sleep-web-nats-tls
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

@@ -8,16 +8,19 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: rustfs-config-reconciler
+  namespace: {{ .Release.Namespace }}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: rustfs-vmubthh01-config-reconciler
+  namespace: {{ .Release.Namespace }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: rustfs-config-reconciler
+  namespace: {{ .Release.Namespace }}
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
@@ -30,6 +33,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: rustfs-config-reconciler
+  namespace: {{ .Release.Namespace }}
 subjects:
   - kind: ServiceAccount
     name: rustfs-config-reconciler
@@ -41,10 +45,8 @@ roleRef:
   name: rustfs-config-reconciler
 ---
 # Consumer credentials go into each consumer's own namespace as Secret
-# s3-<name>. Nothing here grants that: each consumer namespace binds this
-# ClusterRole to the reconciler ServiceAccount for its rustfs instance with its
-# own RoleBinding (README.md), so write access exists only where a consumer was
-# declared.
+# s3-<name>. For the vmubthh01 consumers the per-namespace RoleBindings live
+# in templates/volsync-creds.yaml; nothing here grants that write access.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

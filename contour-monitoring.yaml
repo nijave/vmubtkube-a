@@ -1,0 +1,42 @@
+# Scrapes the Contour Envoy data plane. Contour ships an Envoy DaemonSet
+# (namespace projectcontour, pods labeled app: envoy) whose metrics
+# container exposes Prometheus stats on port "metrics" (8002) at
+# /stats/prometheus, but nothing scraped it before — Prometheus had zero
+# envoy_* series, so the data plane's connection, request and circuit
+# breaker health were invisible.
+#
+# Cardinality: the raw endpoint emits ~6,837 series per pod (~34k total
+# across 5 pods; 613 metric names, mostly histogram buckets and internal
+# admin/stats listener series). The metricRelabelings allowlist below
+# keeps only the curated Envoy metric families needed for upcoming
+# alerts (~214 series/pod, ~1,070 total), dropping the rest.
+#
+# The second relabel drops HTTP series whose envoy_http_conn_manager_prefix
+# is an internal listener (admin, stats, async-client, envoy-admin,
+# http_local_rate_limit), so internal admin/stats listener traffic doesn't
+# skew downstream HTTP alerts. Series without that label are unaffected,
+# leaving ingress_http/ingress_https intact.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: contour-envoy
+  namespace: projectcontour
+  labels:
+    release: prom
+spec:
+  jobLabel: app
+  selector:
+    matchLabels:
+      app: envoy
+  podMetricsEndpoints:
+    - port: metrics
+      path: /stats/prometheus
+      interval: 30s
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: >-
+            envoy_(server_(live|memory_allocated|memory_heap_size|days_until_first_cert_expiring|uptime|version)|listener_(downstream_global_cx_overflow|downstream_cx_overflow|ssl_connection_error)|http_downstream_rq_(xx|completed|timeout)|cluster_(membership_healthy|membership_total|upstream_rq_xx|upstream_rq_completed|upstream_rq_timeout|upstream_cx_none_healthy|upstream_cx_connect_fail|circuit_breakers_default_(cx_open|rq_open|cx_pool_open)))
+        - action: drop
+          sourceLabels: [envoy_http_conn_manager_prefix]
+          regex: admin|stats|async-client|envoy-admin|http_local_rate_limit

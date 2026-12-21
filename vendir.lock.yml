@@ -20,10 +20,10 @@ directories:
   path: vendored/cert-manager/base
 - contents:
   - git:
-      commitTitle: Update Contour Docker image to v1.33.8....
-      sha: 4de356a66eb923ba5f09fa7986cb5673eabb3b76
+      commitTitle: Update Contour Docker image to v1.34.0....
+      sha: ac4be5072b7e6a17f6a7d66f5de501343bf67916
       tags:
-      - v1.33.8
+      - v1.34.0
     path: .
   path: vendored/contour/base
 - contents:

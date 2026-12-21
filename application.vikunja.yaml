@@ -53,20 +53,33 @@ spec:
           podSecurityContext:
             seccompProfile:
               type: RuntimeDefault
-          # Exposed via an external-dns annotation on the chart's ClusterIP
-          # Service (service.main below) rather than the chart's
-          # nginx-oriented Ingress or a Contour HTTPProxy; the cluster Service
-          # network is LAN-routable, matching the prowlarr/sonarr pattern.
+          # Enroll the Vikunja Deployment pod in Istio ambient mode (ztunnel
+          # HBONE on 15008); the dedicated SA gives it a distinct workload
+          # identity for a later AuthorizationPolicy. The chart's SA creation
+          # is disabled because the SA is defined in vikunja.yaml. Token
+          # projection is off: nothing in the container calls the API. The
+          # bootstrap hook Job in additionalObjects below stays non-ambient.
+          podLabels:
+            istio.io/dataplane-mode: ambient
+          serviceAccount:
+            create: false
+            name: vikunja
+          automountServiceAccountToken: false
+          # Exposed via the Contour HTTPProxy in
+          # proxy_vikunja_apps_somemissing_info.yaml (mTLS client validation +
+          # ext_authz via python-envoy-authz), which fronts the chart's
+          # ClusterIP Service (service.main below). The chart's nginx-oriented
+          # Ingress stays disabled, and no external-dns hostname is published
+          # for the Service — the mTLS endpoint is Vikunja's only entrypoint.
           ingress:
             main:
               enabled: false
           service:
             main:
-              # external-dns publishes an A record (vikunja.k8s.somemissing.info)
-              # for the ClusterIP. Front the container's 3456 with port 80 so the
-              # public URL needs no port suffix.
-              annotations:
-                external-dns.kubernetes.io/hostname: vikunja.k8s.somemissing.info
+              # Backend for the HTTPProxy above. Front the container's 3456
+              # with port 80 so the public URL needs no port suffix. No
+              # annotations: publishing a hostname here would expose a
+              # plain-HTTP LAN endpoint that bypasses the mTLS/ext_authz gate.
               ports:
                 http:
                   port: 80
@@ -118,9 +131,10 @@ spec:
                 config.yml: |
                   # https://vikunja.io/docs/config-options/
                   service:
-                    # Must match the external-dns hostname on service.main above.
-                    # Plain HTTP: traffic reaches the ClusterIP directly with no
-                    # TLS-terminating proxy in front.
+                    # Must match the HTTPProxy fqdn in
+                    # proxy_vikunja_apps_somemissing_info.yaml: the only
+                    # entrypoint, TLS-terminating with client-cert validation
+                    # in front of the ClusterIP.
                     publicurl: https://vikunja.apps.somemissing.info
           env:
             VIKUNJA_DATABASE_TYPE: postgres

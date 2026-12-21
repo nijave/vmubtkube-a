@@ -1,0 +1,284 @@
+# Unit tests for envoy-alerts.yaml's PrometheusRule "envoy-alerts".
+# Run: sh .ci/validate-prom-rules.sh
+rule_files: [monitoring/envoy-alerts.yaml]
+evaluation_interval: 1m
+# rate(...[5m]) rules need several samples inside their left-open 5m window,
+# so tests exercising them run at a 15s step (per-test interval overrides the
+# evaluation_interval); gauge-only rules keep the 1m step.
+tests:
+  # Healthy clusters with modest ingress traffic: all eight alerts stay quiet.
+  # The job="other" series are deliberately pathological (empty membership,
+  # expired cert, open breaker, connection failures); every rule must ignore
+  # them because all expressions filter job="envoy".
+  - name: healthy envoy with modest ingress traffic is quiet
+    interval: 15s
+    input_series:
+      - series: 'envoy_cluster_membership_healthy{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '2+0x40'
+      - series: 'envoy_cluster_membership_total{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '2+0x40'
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_xx{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80",envoy_response_code_class="5"}'
+        values: '0+1x40'
+      - series: 'envoy_cluster_upstream_rq_timeout{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+1x40'
+      - series: 'envoy_cluster_upstream_cx_none_healthy{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+0x40'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_open{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+0x40'
+      - series: 'envoy_cluster_circuit_breakers_default_rq_open{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+0x40'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_pool_open{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+0x40'
+      - series: 'envoy_http_downstream_rq_completed{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_http"}'
+        values: '0+100x40'
+      - series: 'envoy_http_downstream_rq_xx{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_http",envoy_response_code_class="5"}'
+        values: '0+1x40'
+      - series: 'envoy_http_downstream_rq_completed{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_https"}'
+        values: '0+100x40'
+      - series: 'envoy_http_downstream_rq_xx{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_https",envoy_response_code_class="5"}'
+        values: '0+1x40'
+      - series: 'envoy_server_days_until_first_cert_expiring{job="envoy",pod="envoy-a"}'
+        values: '30+0x40'
+      - series: 'envoy_cluster_membership_healthy{job="other",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+0x40'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_open{job="other",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '1+0x40'
+      - series: 'envoy_cluster_upstream_cx_none_healthy{job="other",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+5x40'
+      - series: 'envoy_server_days_until_first_cert_expiring{job="other",pod="envoy-a"}'
+        values: '-1+0x40'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: EnvoyClusterMembershipEmpty, exp_alerts: []}
+      - {eval_time: 10m, alertname: EnvoyClusterMembershipDegraded, exp_alerts: []}
+      - {eval_time: 10m, alertname: EnvoyNoHealthyUpstream, exp_alerts: []}
+      - {eval_time: 10m, alertname: EnvoyClusterCircuitBreakerTripped, exp_alerts: []}
+      - {eval_time: 10m, alertname: EnvoyHighClusterUpstream5xxErrorRate, exp_alerts: []}
+      - {eval_time: 10m, alertname: EnvoyHighClusterUpstreamRequestTimeoutRate, exp_alerts: []}
+      - {eval_time: 10m, alertname: EnvoyHighDownstreamHttp5xxErrorRate, exp_alerts: []}
+      - {eval_time: 10m, alertname: EnvoySslCertificateExpired, exp_alerts: []}
+
+  # for: 1m: pending through the first minute, firing after.
+  - name: empty cluster membership fires after 1m
+    interval: 1m
+    input_series:
+      - series: 'envoy_cluster_membership_healthy{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+0x10'
+      - series: 'envoy_cluster_membership_total{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '3+0x10'
+    alert_rule_test:
+      - {eval_time: 0m, alertname: EnvoyClusterMembershipEmpty, exp_alerts: []}
+      - eval_time: 2m
+        alertname: EnvoyClusterMembershipEmpty
+        exp_alerts:
+          - exp_labels: {severity: critical, job: envoy, pod: envoy-a, envoy_cluster_name: service_httpbin_80}
+            exp_annotations:
+              summary: "Envoy cluster service_httpbin_80 on envoy-a has no healthy members."
+              description: "The cluster reports zero healthy endpoints, so Envoy cannot send it any traffic and requests to it fail. Check the workloads behind the service this cluster routes to (ready pods, Endpoints) and any recent rollout or network change."
+
+  # for: 5m on the degraded rule: pending at 4m, firing at 5m. A cluster with
+  # membership_total=0 (0/0 is NaN, and the total > 0 guard fails) must never
+  # degrade; it only raises the empty-membership alert.
+  - name: degraded membership fires after 5m and total=0 never degrades
+    interval: 1m
+    input_series:
+      - series: 'envoy_cluster_membership_healthy{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '1+0x10'
+      - series: 'envoy_cluster_membership_total{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '4+0x10'
+      - series: 'envoy_cluster_membership_healthy{job="envoy",pod="envoy-a",envoy_cluster_name="service_empty_80"}'
+        values: '0+0x10'
+      - series: 'envoy_cluster_membership_total{job="envoy",pod="envoy-a",envoy_cluster_name="service_empty_80"}'
+        values: '0+0x10'
+    alert_rule_test:
+      - {eval_time: 4m, alertname: EnvoyClusterMembershipDegraded, exp_alerts: []}
+      - eval_time: 5m
+        alertname: EnvoyClusterMembershipDegraded
+        exp_alerts:
+          - exp_labels: {severity: warning, job: envoy, pod: envoy-a, envoy_cluster_name: service_httpbin_80}
+            exp_annotations:
+              summary: "Only 25.0% of members in Envoy cluster service_httpbin_80 on envoy-a are healthy (< 75%)."
+              description: "Fewer than 75% of the cluster's endpoints have been healthy for 5m, so capacity is reduced. The total > 0 guard keeps a cluster with no members at all from dividing by zero; it is covered by EnvoyClusterMembershipEmpty. Check for crashing or unready backend pods and any recent rollout before the cluster empties completely."
+      - eval_time: 5m
+        alertname: EnvoyClusterMembershipEmpty
+        exp_alerts:
+          - exp_labels: {severity: critical, job: envoy, pod: envoy-a, envoy_cluster_name: service_empty_80}
+            exp_annotations:
+              summary: "Envoy cluster service_empty_80 on envoy-a has no healthy members."
+              description: "The cluster reports zero healthy endpoints, so Envoy cannot send it any traffic and requests to it fail. Check the workloads behind the service this cluster routes to (ready pods, Endpoints) and any recent rollout or network change."
+
+  # for: 0m: fires as soon as the 5m increase passes 3. A slow trickle below
+  # the threshold stays quiet.
+  - name: no healthy upstream burst fires immediately
+    interval: 15s
+    input_series:
+      - series: 'envoy_cluster_upstream_cx_none_healthy{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+2x40'
+      - series: 'envoy_cluster_upstream_cx_none_healthy{job="envoy",pod="envoy-a",envoy_cluster_name="service_slow_80"}'
+        values: '0+0.1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EnvoyNoHealthyUpstream
+        exp_alerts:
+          - exp_labels: {severity: critical, job: envoy, pod: envoy-a, envoy_cluster_name: service_httpbin_80}
+            exp_annotations:
+              summary: "Envoy attempted 40 upstream connections with no healthy upstream in cluster service_httpbin_80 on envoy-a (5m)."
+              description: "Envoy tried to open more than three upstream connections in 5m but found no healthy endpoint in the cluster. Requests fail while this persists; check backend readiness and the membership alerts for the same cluster."
+
+  # Any of the three breaker gauges trips the alert; max by (cluster, pod)
+  # collapses several open breakers on one cluster into a single alert, and a
+  # cluster with all gauges at 0 stays quiet.
+  - name: circuit breaker alert fires once per cluster for each open gauge type
+    interval: 1m
+    input_series:
+      - series: 'envoy_cluster_circuit_breakers_default_cx_open{job="envoy",pod="envoy-a",envoy_cluster_name="service_cx_80"}'
+        values: '1+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_rq_open{job="envoy",pod="envoy-b",envoy_cluster_name="service_rq_80"}'
+        values: '1+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_pool_open{job="envoy",pod="envoy-c",envoy_cluster_name="service_pool_80"}'
+        values: '1+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_open{job="envoy",pod="envoy-d",envoy_cluster_name="service_all_80"}'
+        values: '1+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_rq_open{job="envoy",pod="envoy-d",envoy_cluster_name="service_all_80"}'
+        values: '1+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_pool_open{job="envoy",pod="envoy-d",envoy_cluster_name="service_all_80"}'
+        values: '1+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_open{job="envoy",pod="envoy-e",envoy_cluster_name="service_quiet_80"}'
+        values: '0+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_rq_open{job="envoy",pod="envoy-e",envoy_cluster_name="service_quiet_80"}'
+        values: '0+0x10'
+      - series: 'envoy_cluster_circuit_breakers_default_cx_pool_open{job="envoy",pod="envoy-e",envoy_cluster_name="service_quiet_80"}'
+        values: '0+0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EnvoyClusterCircuitBreakerTripped
+        exp_alerts:
+          - exp_labels: {severity: critical, envoy_cluster_name: service_all_80, pod: envoy-d}
+            exp_annotations:
+              summary: "Envoy circuit breaker is open for cluster service_all_80 on envoy-d."
+              description: "A circuit breaker (max connections, max pending requests or max connection pools) is open for this cluster, so Envoy is shedding traffic and clients see errors or retries. Check backend capacity and latency, and whether Contour's circuit-breaker limits for the service are set too low for the traffic."
+          - exp_labels: {severity: critical, envoy_cluster_name: service_cx_80, pod: envoy-a}
+            exp_annotations:
+              summary: "Envoy circuit breaker is open for cluster service_cx_80 on envoy-a."
+              description: "A circuit breaker (max connections, max pending requests or max connection pools) is open for this cluster, so Envoy is shedding traffic and clients see errors or retries. Check backend capacity and latency, and whether Contour's circuit-breaker limits for the service are set too low for the traffic."
+          - exp_labels: {severity: critical, envoy_cluster_name: service_pool_80, pod: envoy-c}
+            exp_annotations:
+              summary: "Envoy circuit breaker is open for cluster service_pool_80 on envoy-c."
+              description: "A circuit breaker (max connections, max pending requests or max connection pools) is open for this cluster, so Envoy is shedding traffic and clients see errors or retries. Check backend capacity and latency, and whether Contour's circuit-breaker limits for the service are set too low for the traffic."
+          - exp_labels: {severity: critical, envoy_cluster_name: service_rq_80, pod: envoy-b}
+            exp_annotations:
+              summary: "Envoy circuit breaker is open for cluster service_rq_80 on envoy-b."
+              description: "A circuit breaker (max connections, max pending requests or max connection pools) is open for this cluster, so Envoy is shedding traffic and clients see errors or retries. Check backend capacity and latency, and whether Contour's circuit-breaker limits for the service are set too low for the traffic."
+
+  # 10% upstream 5xx on a busy cluster fires after for: 1m. The Contour
+  # control-plane cluster (projectcontour_contour_8001) and the admin cluster
+  # (projectcontour_envoy-admin_9001) are excluded even at 100% 5xx, an idle
+  # cluster stays under the ~0.1 req/s minimum-rate guard, and at eval 0m no
+  # rate can be computed yet so nothing fires.
+  - name: high upstream 5xx rate fires and excludes control-plane admin and idle clusters
+    interval: 15s
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_xx{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80",envoy_response_code_class="5"}'
+        values: '0+10x40'
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-a",envoy_cluster_name="projectcontour_contour_8001"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_xx{job="envoy",pod="envoy-a",envoy_cluster_name="projectcontour_contour_8001",envoy_response_code_class="5"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-b",envoy_cluster_name="projectcontour_envoy-admin_9001"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_xx{job="envoy",pod="envoy-b",envoy_cluster_name="projectcontour_envoy-admin_9001",envoy_response_code_class="5"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-c",envoy_cluster_name="service_idle_80"}'
+        values: '0+0.5x40'
+      - series: 'envoy_cluster_upstream_rq_xx{job="envoy",pod="envoy-c",envoy_cluster_name="service_idle_80",envoy_response_code_class="5"}'
+        values: '0+0.5x40'
+    alert_rule_test:
+      - {eval_time: 0m, alertname: EnvoyHighClusterUpstream5xxErrorRate, exp_alerts: []}
+      - eval_time: 10m
+        alertname: EnvoyHighClusterUpstream5xxErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical, envoy_cluster_name: service_httpbin_80, pod: envoy-a}
+            exp_annotations:
+              summary: "Envoy upstream 5xx rate for cluster service_httpbin_80 on envoy-a is 10.0% (> 5%)."
+              description: "More than 5% of the requests Envoy forwards to this cluster return 5xx (5m rate, only counted above ~0.1 completed requests per second so idle clusters do not alert). The Contour control-plane and admin clusters are excluded because their startup xDS traffic produces transient 5xx. Check the backend pods behind the failing cluster: logs, readiness and recent rollouts."
+
+  # 10% upstream request timeouts on a busy cluster fire after for: 5m. The
+  # control-plane cluster is excluded and the idle cluster stays under the
+  # minimum-rate guard.
+  - name: high upstream request timeout rate fires and excludes control-plane and idle clusters
+    interval: 15s
+    input_series:
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_timeout{job="envoy",pod="envoy-a",envoy_cluster_name="service_httpbin_80"}'
+        values: '0+10x40'
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-a",envoy_cluster_name="projectcontour_contour_8001"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_timeout{job="envoy",pod="envoy-a",envoy_cluster_name="projectcontour_contour_8001"}'
+        values: '0+100x40'
+      - series: 'envoy_cluster_upstream_rq_completed{job="envoy",pod="envoy-c",envoy_cluster_name="service_idle_80"}'
+        values: '0+0.5x40'
+      - series: 'envoy_cluster_upstream_rq_timeout{job="envoy",pod="envoy-c",envoy_cluster_name="service_idle_80"}'
+        values: '0+0.5x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EnvoyHighClusterUpstreamRequestTimeoutRate
+        exp_alerts:
+          - exp_labels: {severity: warning, envoy_cluster_name: service_httpbin_80, pod: envoy-a}
+            exp_annotations:
+              summary: "Envoy upstream request timeout rate for cluster service_httpbin_80 on envoy-a is 10.0% (> 5%)."
+              description: "More than 5% of the requests Envoy forwards to this cluster time out (5m rate, only counted above ~0.1 completed requests per second so idle clusters do not alert). The Contour control-plane and admin clusters are excluded. Usually a slow or overloaded backend, or too-tight route timeouts; check backend latency and the HTTPProxy timeout settings."
+
+  # Downstream 5xx sums the ingress_http and ingress_https listeners per pod;
+  # a 100% 5xx rate on the admin connection manager alone must not fire, and
+  # an idle pod stays under the minimum-rate guard.
+  - name: high downstream 5xx rate fires and excludes admin listener and idle pods
+    interval: 15s
+    input_series:
+      - series: 'envoy_http_downstream_rq_completed{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_http"}'
+        values: '0+100x40'
+      - series: 'envoy_http_downstream_rq_xx{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_http",envoy_response_code_class="5"}'
+        values: '0+10x40'
+      - series: 'envoy_http_downstream_rq_completed{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_https"}'
+        values: '0+100x40'
+      - series: 'envoy_http_downstream_rq_xx{job="envoy",pod="envoy-a",envoy_http_conn_manager_prefix="ingress_https",envoy_response_code_class="5"}'
+        values: '0+10x40'
+      - series: 'envoy_http_downstream_rq_completed{job="envoy",pod="envoy-b",envoy_http_conn_manager_prefix="admin"}'
+        values: '0+100x40'
+      - series: 'envoy_http_downstream_rq_xx{job="envoy",pod="envoy-b",envoy_http_conn_manager_prefix="admin",envoy_response_code_class="5"}'
+        values: '0+100x40'
+      - series: 'envoy_http_downstream_rq_completed{job="envoy",pod="envoy-c",envoy_http_conn_manager_prefix="ingress_http"}'
+        values: '0+0.5x40'
+      - series: 'envoy_http_downstream_rq_xx{job="envoy",pod="envoy-c",envoy_http_conn_manager_prefix="ingress_http",envoy_response_code_class="5"}'
+        values: '0+0.5x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EnvoyHighDownstreamHttp5xxErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical, pod: envoy-a}
+            exp_annotations:
+              summary: "Envoy downstream 5xx rate on envoy-a is 10.0% (> 5%)."
+              description: "More than 5% of responses on the ingress_http and ingress_https listeners are 5xx (5m rate, only counted above ~0.1 completed responses per second so idle pods do not alert). Only the ingress listeners count, so admin/stats traffic cannot trigger this. Downstream 5xx includes errors Envoy generated itself (e.g. no healthy upstream); correlate with the cluster alerts to find the failing backend."
+
+  # for: 0m on the cert gauge: a negative day count fires immediately, 0
+  # (expires today) is not yet expired and a healthy certificate stays quiet.
+  - name: expired certificate fires immediately
+    interval: 1m
+    input_series:
+      - series: 'envoy_server_days_until_first_cert_expiring{job="envoy",pod="envoy-a"}'
+        values: '-1+0x10'
+      - series: 'envoy_server_days_until_first_cert_expiring{job="envoy",pod="envoy-b"}'
+        values: '0+0x10'
+      - series: 'envoy_server_days_until_first_cert_expiring{job="envoy",pod="envoy-c"}'
+        values: '30+0x10'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: EnvoySslCertificateExpired
+        exp_alerts:
+          - exp_labels: {severity: critical, job: envoy, pod: envoy-a}
+            exp_annotations:
+              summary: "TLS certificate loaded by Envoy on envoy-a has expired."
+              description: "The certificate Envoy serves on its ingress listeners has expired, so TLS handshakes fail. Check the secret referenced by the affected Host/TLSCertificate and cert-manager's renewal of it; the cert-manager alerts cover renewal failures."

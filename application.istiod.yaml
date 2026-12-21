@@ -1,0 +1,73 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: istiod
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-9"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: istio-system
+  ignoreDifferences:
+  - group: admissionregistration.k8s.io
+    kind: ValidatingWebhookConfiguration
+    jqPathExpressions:
+    - .webhooks[]?.clientConfig.caBundle
+    - .webhooks[]?.failurePolicy
+  - group: admissionregistration.k8s.io
+    kind: MutatingWebhookConfiguration
+    jqPathExpressions:
+    - .webhooks[]?.clientConfig.caBundle
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - PruneLast=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    retry:
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m0s
+      limit: 2
+  source:
+    chart: istiod
+    repoURL: https://blob.istio.io/istio-release/charts
+    targetRevision: 1.32.2
+    helm:
+      releaseName: istiod
+      valuesObject:
+        profile: ambient
+        autoscaleEnabled: false
+        replicaCount: 2
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        # Tracing via the central OpenTelemetry collector in `monitoring`
+        # (OTLP gRPC :4317). TLS verification of the collector cert happens in
+        # the DestinationRule (istio-tracing.yaml), not here.
+        meshConfig:
+          enableTracing: true
+          extensionProviders:
+          - name: otel
+            opentelemetry:
+              service: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local
+              port: 4317
+          defaultProviders:
+            tracing:
+            - otel
+            # Setting defaultProviders here replaces the chart-rendered default
+            # (which is metrics: [prometheus]), so metrics must be restated or
+            # mesh-wide Prometheus metrics would be dropped.
+            metrics:
+            - prometheus

@@ -1,0 +1,88 @@
+# The single list of vmubthh01 consumers. Each entry renders BOTH:
+#   - the OpenTofu consumer map (templates/tofu-configmaps.yaml embeds it as
+#     volsync-consumers.json, read by tofu-vmubthh01/consumers.tf), and
+#   - the shared VolSync credential plumbing for the consumer's namespace
+#     (templates/volsync-creds.yaml: writer RoleBinding, reader
+#     ServiceAccount/RoleBinding, SecretStore volsync-s3-creds).
+#
+# The key is the rustfs user name (its access key) and the bucket name:
+#   volsync-papra = {
+#     namespace     = "papra"     # where Secret s3-<key> is written
+#     access        = "readwrite" # or "readonly" (Tofu policy generation only;
+#                                 # the chart RBAC uses namespace and key)
+#     resticSource  = "papra"     # optional; omit for non-VolSync consumers.
+#                                 # When set, the chart renders an ExternalSecret
+#                                 # volsync-restic-<resticSource> in the
+#                                 # consumer's namespace with the restic
+#                                 # repository/password/S3 credentials.
+#   }
+consumers:
+  volsync-cross-seed:
+    namespace: media
+    access: readwrite
+    resticSource: cross-seed-config
+  volsync-deluge:
+    namespace: media
+    access: readwrite
+    resticSource: deluge-data
+  volsync-jellyfin:
+    namespace: media
+    access: readwrite
+    resticSource: jellyfin-data
+  volsync-papra:
+    namespace: papra
+    access: readwrite
+    resticSource: papra
+  volsync-paseo:
+    namespace: default
+    access: readwrite
+    resticSource: paseo-data
+  volsync-prowlarr:
+    namespace: media
+    access: readwrite
+    resticSource: prowlarr-data
+  volsync-radarr:
+    namespace: media
+    access: readwrite
+    resticSource: radarr-data
+  volsync-rtorrent:
+    namespace: media
+    access: readwrite
+    resticSource: rtorrent-config
+  volsync-sabnzbd:
+    namespace: media
+    access: readwrite
+    resticSource: sabnzbd-data
+  volsync-snappymail:
+    namespace: default
+    access: readwrite
+    resticSource: snappymail-data
+  volsync-sonarr:
+    namespace: media
+    access: readwrite
+    resticSource: sonarr-data
+  volsync-vikunja:
+    namespace: default
+    access: readwrite
+    resticSource: vikunja-data
+  volsync-immich:
+    namespace: immich
+    access: readwrite
+    resticSource: immich
+  volsync-postgres-immich:
+    namespace: immich
+    access: readwrite
+    resticSource: postgres-data
+  volsync-mumble:
+    namespace: default
+    access: readwrite
+    resticSource: mumble-data
+  cnpg-default:
+    namespace: default
+    access: readwrite
+  cnpg-immich:
+    namespace: immich
+    access: readwrite
+  cnpg-woodpecker:
+    namespace: woodpecker
+    access: readwrite

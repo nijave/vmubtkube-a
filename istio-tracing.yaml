@@ -1,0 +1,49 @@
+# Istio tracing config for the ambient mesh.
+#
+# Traces export from Envoy-based proxies (waypoints, sidecars, ingress
+# gateways) to the central OpenTelemetry collector in `monitoring`:
+#   Service: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local:4317 (OTLP gRPC)
+#
+# TLS: the collector's receiver requires TLS. Its cert-manager certificate is
+# issued for the public hostname `otel-collector.k8s.somemissing.info` (Let's
+# Encrypt; that SAN is the ONLY name on the cert), which does not match the
+# in-cluster Service FQDN. The DestinationRule below therefore points TLS
+# verification (sni + subjectAltNames) at the public hostname while the provider
+# in application.istiod.yaml routes to the Service FQDN. No caCertificates are
+# set: Istio defaults to system roots, which trust the Let's Encrypt chain.
+#
+# The TLS trafficPolicy is scoped to port 4317 via portLevelSettings so it does
+# not force TLS onto the collector's plaintext metrics port 8888.
+#
+# Sampling: the central collector tail-samples (keeps errors, 1% random), so
+# source sampling here is 100% for errors to reach it — same as Contour's
+# Envoy tracing config (vendored/contour/patch-configmap.yaml).
+#
+# Note: ambient ztunnel is L4-only and emits no request spans. Traces appear
+# only once a waypoint, sidecar, or gateway proxy is present in the mesh.
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: otel-collector-tracing
+  namespace: istio-system
+spec:
+  host: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local
+  trafficPolicy:
+    portLevelSettings:
+    - port:
+        number: 4317
+      tls:
+        mode: SIMPLE
+        sni: otel-collector.k8s.somemissing.info
+        subjectAltNames:
+        - otel-collector.k8s.somemissing.info
+---
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: default
+  namespace: istio-system
+spec:
+  tracing:
+  - randomSamplingPercentage: 100

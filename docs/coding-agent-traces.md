@@ -4,7 +4,8 @@
 [nijave/otel-agent-trace-connector](https://github.com/nijave/otel-agent-trace-connector),
 a custom OCB-built Collector distribution carrying the `coding_agent` connector,
 behind a gateway in `otel-agent-gateway.yaml` (see [HA topology](#ha-topology)).
-It gives Codex and Claude Code a **single comparable trace shape**:
+It gives Codex, Claude Code, Pi, and Antigravity CLI (`agy`) a **single
+comparable trace shape**:
 
 ```text
 invoke_agent <agent>
@@ -22,6 +23,11 @@ invoke_agent <agent>
   logs` the connector builds them from the `claude_code.api_request` /
   `api_error` log events and drops the native `llm_request` span. Only the
   logs carry per-request cost (`coding_agent.usage.cost`) and API failures.
+- **Antigravity CLI (`agy`)** has no native OTLP exporter; its traces come
+  from the `Stop` hook in the connector repo
+  (`examples/antigravity-hook/agy_otel_hook.py`). The hook's
+  `transcript.jsonl` lacks TTFT, per-request cost, reasoning-token split,
+  and cache-write tokens (see the connector docs/harness matrix).
 
 The collector forwards raw vendor telemetry **in parallel, unmodified**, so
 the original Codex logs and Claude Code spans stay queryable in HyperDX
@@ -189,6 +195,10 @@ If you add another hop between here and HyperDX, it needs the same exemption.
   (10m). The unused Cursor edge gets the same bounds in its `cursor:` block.
 - The connector is at **development stability** upstream; span names and
   attributes may change between releases.
+- In connector v0.10.0-beta.1, Codex chat spans in multi-request websocket
+  turns fall back to turn start for their start timestamp, so their
+  `Duration` (and anything derived from it) is inflated. See
+  [nijave/otel-agent-trace-connector#147](https://github.com/nijave/otel-agent-trace-connector/issues/147).
 - Renovate tracks the pinned image tag. Tagging the upstream repo cuts each
   release and publishes `ghcr.io/nijave/otel-agent-trace-connector`.
 

@@ -1,5 +1,11 @@
 # OpenTofu IaC for `vmubthh01` RustFS — Design
 
+> **Update 2026-12-20:** the `rustfs-config/` Kustomize layout and per-bucket
+> VolSync RBAC/SecretStore flow described here were superseded by the local
+> Helm chart whose `values.yaml` `consumers` list renders both the vmubthh01
+> OpenTofu config and shared VolSync RBAC/`SecretStore/volsync-s3-creds`; see
+> `rustfs-config/README.md`.
+
 Status: proposed, 2026-12-04.
 
 ## Intent and Why

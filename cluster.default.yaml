@@ -64,7 +64,7 @@ spec:
 
   resources:
     requests:
-      memory: "512Mi"
+      memory: "256Mi"
       cpu: "100m"
     limits:
       memory: "1Gi"
@@ -138,40 +138,6 @@ spec:
   podMetricsEndpoints:
   - port: metrics
 ---
-# Reuses the shared volsync restic repo S3 credentials (same MinIO/S3 endpoint
-# at vmubthh01.s.nickv.me).  The cnpg-default/ prefix in the bucket must exist
-# or be auto-creatable by the configured account.
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: barman-s3-creds
-  namespace: default
-spec:
-  refreshInterval: 300s
-  secretStoreRef:
-    name: default
-    kind: ClusterSecretStore
-  target:
-    name: barman-s3-creds
-    template:
-      type: Opaque
-      data:
-        ACCESS_KEY_ID: "{{ .accessKey }}"
-        ACCESS_SECRET_KEY: "{{ .secretKey }}"
-  data:
-  - secretKey: accessKey
-    remoteRef:
-      key: volsync-restic-repo-id-1
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
-  - secretKey: secretKey
-    remoteRef:
-      key: volsync-restic-repo-secret-1
-      conversionStrategy: Default
-      decodingStrategy: None
-      metadataPolicy: None
----
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
@@ -183,11 +149,11 @@ spec:
     endpointURL: https://vmubthh01.s.nickv.me
     s3Credentials:
       accessKeyId:
-        name: barman-s3-creds
-        key: ACCESS_KEY_ID
+        name: s3-cnpg-default
+        key: AWS_ACCESS_KEY_ID
       secretAccessKey:
-        name: barman-s3-creds
-        key: ACCESS_SECRET_KEY
+        name: s3-cnpg-default
+        key: AWS_SECRET_ACCESS_KEY
     wal:
       compression: gzip
       maxParallel: 2

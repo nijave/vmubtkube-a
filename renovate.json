@@ -349,6 +349,41 @@
       "matchManagers": ["kubernetes"],
       "matchPackageNames": ["**/jellyfin", "**/nijave/python-envoy-authz", "**/nijave/sleep-analyzer-*", "**/nijave/paseo-runner", "**/nijave/searxng-mcp"],
       "enabled": false
+    },
+    {
+      "description": "Istio ambient charts — keep base/istiod/cni/ztunnel on the same version",
+      "matchManagers": ["argocd"],
+      "matchFileNames": [
+        "application.istio-base.yaml",
+        "application.istiod.yaml",
+        "application.istio-cni.yaml",
+        "application.istio-ztunnel.yaml"
+      ],
+      "groupName": "istio"
+    },
+    {
+      "description": "Istio patch chart updates — eligible for Mergify auto-queue",
+      "matchManagers": ["argocd"],
+      "matchFileNames": [
+        "application.istio-base.yaml",
+        "application.istiod.yaml",
+        "application.istio-cni.yaml",
+        "application.istio-ztunnel.yaml"
+      ],
+      "matchUpdateTypes": ["patch"],
+      "labels": ["istio-patch"]
+    },
+    {
+      "description": "Istio minor/major chart updates — require human review (excluded from Mergify queue)",
+      "matchManagers": ["argocd"],
+      "matchFileNames": [
+        "application.istio-base.yaml",
+        "application.istiod.yaml",
+        "application.istio-cni.yaml",
+        "application.istio-ztunnel.yaml"
+      ],
+      "matchUpdateTypes": ["minor", "major"],
+      "labels": ["istio-minor"]
     }
   ]
 }

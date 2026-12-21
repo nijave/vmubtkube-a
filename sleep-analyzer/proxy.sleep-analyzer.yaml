@@ -1,0 +1,80 @@
+# Public HTTPS/443 mTLS-fronted entrypoint for sleep-web: Contour Envoy
+# terminates TLS with a Let's Encrypt certificate and enforces a homelab client
+# certificate signed by ca-ha.apps.somemissing.info. python-envoy-authz
+# verifies the cert and records OTel spans, passing sleep.apps.somemissing.info
+# through untouched.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sleep-web
+  namespace: sleep-analyzer
+  labels:
+    app: sleep-web
+spec:
+  selector:
+    app: sleep-web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ca-ha-homelab-somemissing-info-tls
+  namespace: sleep-analyzer
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  data:
+    - secretKey: ca.crt
+      remoteRef:
+        conversionStrategy: Default
+        key: ca-ha.apps.somemissing.info
+        decodingStrategy: None
+        metadataPolicy: None
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sleep-apps-somemissing-info-cert
+  namespace: sleep-analyzer
+spec:
+  secretName: sleep-apps-somemissing-info-tls
+  issuerRef:
+    name: cert-manager-webhook-dnsimple-production
+    kind: ClusterIssuer
+  commonName: &cn sleep.apps.somemissing.info
+  dnsNames:
+    - *cn
+---
+apiVersion: projectcontour.io/v1
+kind: HTTPProxy
+metadata:
+  name: sleep-apps-somemissing-info
+  namespace: sleep-analyzer
+spec:
+  virtualhost:
+    fqdn: sleep.apps.somemissing.info
+    tls:
+      secretName: sleep-apps-somemissing-info-tls
+      clientValidation:
+        caSecret: ca-ha-homelab-somemissing-info-tls
+        crlSecret: projectcontour/pki-crl
+        optionalClientCertificate: false
+    authorization:
+      extensionRef:
+        name: python-envoy-authz
+        namespace: projectcontour
+  routes:
+    - conditions:
+        - prefix: /
+      services:
+        - name: sleep-web
+          port: 8080
+      timeoutPolicy:
+        response: 30s
+        idle: 60s

@@ -93,6 +93,20 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
 ---
+# Delegate pki-crl to every namespace so HTTPProxies elsewhere (default, papra,
+# ...) can use `crlSecret: projectcontour/pki-crl` in tls.clientValidation;
+# Contour requires delegation for cross-namespace secret references.
+apiVersion: projectcontour.io/v1
+kind: TLSCertificateDelegation
+metadata:
+  name: pki-crl
+  namespace: projectcontour
+spec:
+  delegations:
+  - secretName: pki-crl
+    targetNamespaces:
+    - "*"
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -111,6 +125,12 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: python-envoy-authz
+  namespace: projectcontour
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -128,8 +148,15 @@ spec:
     metadata:
       labels:
         app: python-envoy-authz
+        istio.io/dataplane-mode: ambient
     spec:
+      automountServiceAccountToken: false
+      serviceAccountName: python-envoy-authz
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       affinity:
@@ -142,7 +169,7 @@ spec:
       containers:
       - name: python-envoy-authz
         # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/python-envoy-authz
-        image: registry.apps.nickv.me/nijave/python-envoy-authz:latest@sha256:941bce8274ba83704afece4b3f2dfb1498d433d71f48d1a824f96fdddd3efe1c
+        image: registry.apps.nickv.me/nijave/python-envoy-authz:latest@sha256:0b483a81f90d7f151174598c1e6cbae070fd74438e080d496a3415093a895901
         imagePullPolicy: Always
         resources:
           requests:
@@ -151,6 +178,12 @@ spec:
           limits:
             cpu: 250m
             memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          readOnlyRootFilesystem: true
         env:
           - name: FRIGATE_X_PROXY_SECRET
             valueFrom:
@@ -162,11 +195,13 @@ spec:
               secretKeyRef:
                 name: ca-ha-homelab-somemissing-info-tls
                 key: ca.crt
-          #- name: HA_CRL
-          #  valueFrom:
-          #    secretKeyRef:
-          #      name: pki-crl
-          #      key: crl.pem
+          # CRL from homelab-pki (copied k8s→k8s by the pki-crl
+          # ExternalSecret above), so the app can enforce revocation.
+          - name: HA_CRL
+            valueFrom:
+              secretKeyRef:
+                name: pki-crl
+                key: crl.pem
           # Tracing is opt-in in the app: it stays off until
           # OTEL_EXPORTER_OTLP_ENDPOINT is set. Export to the in-namespace
           # collector (application.otel-collector-contour.yaml, plaintext OTLP
@@ -195,6 +230,8 @@ spec:
             value: "/app/envoy_authz/providers.yaml"
           - name: OP_KEY_PATH
             value: "/var/lib/op/op_key.pem"
+          - name: VIKUNJA_HOST
+            value: vikunja.apps.somemissing.info
           # In-cluster base for federate/refresh calls (not the public mTLS host).
           - name: VIKUNJA_API_BASE
             value: "http://vikunja.default.svc.cluster.local"
@@ -231,6 +268,17 @@ spec:
               secretKeyRef:
                 name: vikunja-federation
                 key: service-secret
+          # The root filesystem is read-only; keep Python from trying to write
+          # .pyc files next to the imported modules.
+          - name: PYTHONDONTWRITEBYTECODE
+            value: "1"
+          # Cedar ACL drop-in policy snapshot (python-envoy-authz-policies.yaml).
+          - name: POLICY_DIR
+            value: /etc/envoy-authz/policy.d
+          - name: DEVICE_DOMAIN
+            value: ha.apps.somemissing.info
+          - name: FRIGATE_PROXY_HOST
+            value: frigate.apps.somemissing.info
         ports:
           - name: grpc
             protocol: TCP
@@ -259,22 +307,53 @@ spec:
         volumeMounts:
           - name: certificate
             mountPath: /var/lib/tls
+            readOnly: true
           - name: op-signing-key
             mountPath: /var/lib/op
+            readOnly: true
+          # Writable temp dir for the read-only root filesystem.
+          - name: tmp
+            mountPath: /tmp
+          - name: policy
+            mountPath: /etc/envoy-authz/policy.d
             readOnly: true
       volumes:
         - name: certificate
           secret:
             secretName: python-envoy-authz-tls-cert
+            # Group-readable so the fsGroup 1000 pod can read it as non-root.
+            defaultMode: 0440
         - name: op-signing-key
           secret:
             secretName: python-envoy-authz-op-signing-key
-            # 0600 so the key loader skips its chmod, which would fail on a
-            # read-only mount.
-            defaultMode: 0600
+            # Group-readable (0440): fsGroup 1000 makes the secret readable by
+            # the non-root UID 1000 process on this read-only mount. The
+            # companion app PR makes the key loader accept group-read 0440
+            # (and skip its chmod, which would fail on a read-only mount);
+            # UID 1000 matches the Dockerfile.
+            defaultMode: 0440
             items:
               - key: tls.key
                 path: op_key.pem
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: policy
+          projected:
+            defaultMode: 0444
+            sources:
+              - configMap:
+                  name: authz-standard-v1
+                  optional: false
+                  items:
+                    - key: standard.yaml
+                      path: 10-standard.yaml
+              - configMap:
+                  name: authz-integrations-v1
+                  optional: false
+                  items:
+                    - key: integrations.yaml
+                      path: 20-integrations.yaml
 ---
 apiVersion: v1
 kind: Service
@@ -329,10 +408,12 @@ spec:
   # authz path that does upstream I/O: a session cache miss makes Check() do a
   # full httpx federation round-trip to Vikunja. Under that default, a slow
   # Check() is abandoned and Envoy fails closed (ext_authz_error -> 403 UAEX).
-  # 5s gives a cold federation headroom; the gRPC handler pool (grpc_max_workers)
-  # is what keeps the common cache-hit path off this ceiling under burst.
+  # 15s matches the app's Vikunja client timeout (_VIKUNJA_TIMEOUT_SECONDS), so
+  # Envoy does not abandon a Check() whose worker thread is still waiting on
+  # Vikunja. The gRPC handler pool (grpc_max_workers) is what keeps the common
+  # cache-hit path off this ceiling under burst.
   timeoutPolicy:
-    response: 5s
+    response: 15s
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -413,3 +494,57 @@ spec:
     name: op-signing-key-selfsigned
     kind: Issuer
     group: cert-manager.io
+---
+# Ingress policy for the python-envoy-authz pods. Both listeners are
+# server-only TLS (no client certs), so the policy is the only thing standing
+# between the cluster (and the BGP-advertised LAN, via the ClusterIP) and
+# Check(): it trusts caller-supplied attributes.source.certificate, so a direct
+# gRPC caller could harvest the injected X-Proxy-Secret or mint federation
+# bearers with any valid CA-signed leaf.
+#
+#   5000 gRPC ext_authz  only Contour's Envoy (the mTLS front door)
+#   5001 OP HTTPS        only Vikunja (federation client)
+#
+# Egress stays unrestricted. Ambient HBONE is tunneled over TCP 15008; add 15008
+# to each existing source-specific rule instead of opening it to all sources.
+# Kubelet probes are SNATed to 169.254.7.127, so allow that link-local address too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: python-envoy-authz
+  namespace: projectcontour
+spec:
+  podSelector:
+    matchLabels:
+      app: python-envoy-authz
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: projectcontour
+          podSelector:
+            matchLabels:
+              app: envoy
+      ports:
+        - protocol: TCP
+          port: 5000
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: default
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vikunja
+              app.kubernetes.io/instance: vikunja
+      ports:
+        - protocol: TCP
+          port: 5001
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
