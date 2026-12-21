@@ -112,3 +112,13 @@ moved {
   from = minio_s3_bucket.bucket["volsync-rtorrent"]
   to   = minio_s3_bucket.consumer["volsync-rtorrent"]
 }
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-immich"]
+  to   = minio_s3_bucket.consumer["volsync-immich"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-postgres-immich"]
+  to   = minio_s3_bucket.consumer["volsync-postgres-immich"]
+}
