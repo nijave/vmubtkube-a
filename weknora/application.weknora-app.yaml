@@ -41,6 +41,13 @@ spec:
           extraEnv:
             - name: FRONTEND_BASE_URL
               value: https://weknora.k8s.somemissing.info
+            # Promotes this account to system admin when it registers, or at
+            # app start if it registered earlier, while no system admin
+            # exists. Public registration stays open until this account
+            # exists: v0.9.1 rejects every sign-up, this one included, once
+            # DISABLE_REGISTRATION=true.
+            - name: WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL
+              value: nick@venenga.com
           resources:
             requests:
               cpu: 100m
