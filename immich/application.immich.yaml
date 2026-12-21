@@ -66,6 +66,12 @@ spec:
           main:
             strategy: Recreate
             pod:
+              # All three chart components merge this root pod config, so the
+              # ambient label enrolls server, machine-learning and valkey with
+              # their separate chart ServiceAccounts (automountServiceAccountToken
+              # is false on all of them).
+              labels:
+                istio.io/dataplane-mode: ambient
               securityContext:
                 seccompProfile:
                   type: RuntimeDefault
