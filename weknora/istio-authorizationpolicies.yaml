@@ -1,0 +1,76 @@
+# L4 ztunnel ALLOW policies for namespace weknora, complementing
+# weknora/networkpolicies.yaml: with ambient L7-unaware AuthorizationPolicies in
+# ALLOW mode, only matching traffic passes, so every allowed workload identity
+# needs an explicit rule. These policies only cover ambient-to-ambient traffic
+# on the backend workload ports; the frontend boundary ingress is intentionally
+# unpolicied because the frontend bypasses ztunnel inbound capture
+# (ambient.istio.io/bypass-inbound-capture in weknora/frontend.yaml), leaving
+# external LAN clients outside mTLS with no trustworthy source identity.
+# The CNPG Cluster stays unmeshed (app -> postgres remains plaintext, covered
+# only by weknora/networkpolicies.yaml), and no PeerAuthentication or
+# RequestAuthentication is added.
+#
+#   app port 8080       <- principal cluster.local/ns/weknora/sa/weknora-frontend
+#   docreader port 50051 <- principal cluster.local/ns/weknora/sa/weknora
+#   valkey port 6379    <- principal cluster.local/ns/weknora/sa/weknora
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: weknora-app-allow
+  namespace: weknora
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: weknora
+      app.kubernetes.io/instance: weknora
+      app.kubernetes.io/component: app
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/weknora/sa/weknora-frontend
+    to:
+    - operation:
+        ports: ["8080"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: weknora-docreader-allow
+  namespace: weknora
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: weknora
+      app.kubernetes.io/instance: weknora
+      app.kubernetes.io/component: docreader
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/weknora/sa/weknora
+    to:
+    - operation:
+        ports: ["50051"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: valkey-allow
+  namespace: weknora
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+      app.kubernetes.io/instance: valkey
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/weknora/sa/weknora
+    to:
+    - operation:
+        ports: ["6379"]
