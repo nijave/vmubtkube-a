@@ -132,3 +132,8 @@ moved {
   from = minio_s3_bucket.bucket["cnpg-default"]
   to   = minio_s3_bucket.consumer["cnpg-default"]
 }
+
+moved {
+  from = minio_s3_bucket.bucket["cnpg-immich"]
+  to   = minio_s3_bucket.consumer["cnpg-immich"]
+}

@@ -4,7 +4,6 @@ locals {
   # name out of this set with a `moved {}` block from
   # minio_s3_bucket.bucket["<name>"] to minio_s3_bucket.consumer["<name>"].
   buckets = toset([
-    "cnpg-immich",
     "cnpg-woodpecker",
     "logs",
     "volsync",

@@ -80,3 +80,6 @@ consumers:
   cnpg-default:
     namespace: default
     access: readwrite
+  cnpg-immich:
+    namespace: immich
+    access: readwrite
