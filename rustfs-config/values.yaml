@@ -17,6 +17,18 @@
 #                                 # repository/password/S3 credentials.
 #   }
 consumers:
+  volsync-cross-seed:
+    namespace: media
+    access: readwrite
+    resticSource: cross-seed-config
+  volsync-deluge:
+    namespace: media
+    access: readwrite
+    resticSource: deluge-data
+  volsync-jellyfin:
+    namespace: media
+    access: readwrite
+    resticSource: jellyfin-data
   volsync-papra:
     namespace: papra
     access: readwrite
@@ -25,10 +37,18 @@ consumers:
     namespace: default
     access: readwrite
     resticSource: paseo-data
+  volsync-prowlarr:
+    namespace: media
+    access: readwrite
+    resticSource: prowlarr-data
   volsync-radarr:
     namespace: media
     access: readwrite
     resticSource: radarr-data
+  volsync-rtorrent:
+    namespace: media
+    access: readwrite
+    resticSource: rtorrent-config
   volsync-sabnzbd:
     namespace: media
     access: readwrite

@@ -87,3 +87,28 @@ resource "kubernetes_secret_v1" "consumer" {
     BUCKET                = minio_s3_bucket.consumer[each.key].bucket
   }
 }
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-cross-seed"]
+  to   = minio_s3_bucket.consumer["volsync-cross-seed"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-deluge"]
+  to   = minio_s3_bucket.consumer["volsync-deluge"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-jellyfin"]
+  to   = minio_s3_bucket.consumer["volsync-jellyfin"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-prowlarr"]
+  to   = minio_s3_bucket.consumer["volsync-prowlarr"]
+}
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-rtorrent"]
+  to   = minio_s3_bucket.consumer["volsync-rtorrent"]
+}
