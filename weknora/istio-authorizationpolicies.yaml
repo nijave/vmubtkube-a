@@ -74,3 +74,23 @@ spec:
     to:
     - operation:
         ports: ["6379"]
+---
+# The frontend is a boundary workload (bypass-inbound-capture): plaintext
+# inbound from LAN clients skips ztunnel, but inbound HBONE from meshed callers
+# is still policy-checked. Allow all of it so the mesh-wide default deny
+# (istio-authorizationpolicy-mesh-default-deny.yaml) does not close the
+# frontend to meshed pods; nginx TLS and application login are its controls.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: weknora-frontend-allow-all
+  namespace: weknora
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: weknora
+      app.kubernetes.io/instance: weknora
+      app.kubernetes.io/component: frontend
+  action: ALLOW
+  rules:
+  - {}

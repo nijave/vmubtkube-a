@@ -60,7 +60,9 @@ Use these defaults when adding or refactoring policy on this cluster:
   service-to-service paths and does not change the external-ingress rules in
   section 6: Envoy ingress must keep accepting non-mesh traffic from
   `envoy-lb` under Contour/application TLS and client-certificate protection,
-  so do not add an `AuthorizationPolicy` to Envoy ingress or a namespace-wide
+  so do not add a restrictive `AuthorizationPolicy` to Envoy ingress (its
+  `envoy-allow-all` policy only keeps meshed callers working under the
+  mesh-wide default deny) or a namespace-wide
   `PeerAuthentication: STRICT` where unmeshed external traffic must pass.
 
 ## 1. Enrolled workloads and identities
@@ -284,10 +286,13 @@ Strict reverse order, always: **PR 6 → PR 5 → PR 4 → PR 3 → PR 2 → PR 
 Never revert an earlier PR while a later one is live — reverting an earlier
 phase removes identities or allowances that later ALLOW policies depend on.
 
-Key asymmetry: **removing a sole ALLOW policy restores default-allow (a
-security relaxation), it does not deny ingress.** If a negative test
-unexpectedly succeeds, stop and investigate — do not "fix" it by removing the
-policy as a mitigation.
+Mesh-wide default deny: `AuthorizationPolicy/allow-nothing` in `istio-system`
+(`istio-authorizationpolicy-mesh-default-deny.yaml`) applies to every enrolled
+workload, so **removing a workload's sole ALLOW policy denies all its captured
+inbound traffic** instead of restoring default-allow. Removing `allow-nothing`
+itself restores default-allow for any enrolled workload without its own ALLOW
+policy (a security relaxation). If a negative test unexpectedly succeeds, stop
+and investigate — do not "fix" it by removing a policy as a mitigation.
 
 Enrollment rollbacks (labels/SA first, NetworkPolicy after rollout):
 
@@ -344,7 +349,11 @@ Full uninstall (only after every enrollment is reverted):
 
 ## 6. Operational notes
 
-- **Do not add an `AuthorizationPolicy` to Envoy ingress** and do not set a
+- **Do not add a restrictive `AuthorizationPolicy` to Envoy ingress** (keep
+  `envoy-allow-all` in `istio-authorizationpolicy-mesh-default-deny.yaml` as
+  its only policy: Envoy's inbound bypass still accepts HBONE from meshed
+  callers, which the mesh-wide default deny would otherwise reject) and do
+  not set a
   namespace-wide `PeerAuthentication: STRICT`. Envoy must keep accepting
   non-mesh traffic from the external `envoy-lb` (protected by
   Contour/application TLS and client certificates, not Istio mTLS); the
