@@ -135,11 +135,26 @@ spec:
         decodingStrategy: None
         metadataPolicy: None
 ---
+# Dedicated ServiceAccount for the Vikunja pod so ambient mode gives it a
+# distinct workload identity (spiffe://cluster.local/ns/default/sa/vikunja)
+# that a later AuthorizationPolicy can allowlist. The chart's SA creation is
+# disabled via valuesObject.vikunja.serviceAccount.create: false; the
+# bootstrap hook Job does not use this SA and stays out of the mesh.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vikunja
+  namespace: default
+---
 # Vikunja's ClusterIP is LAN-routable (Calico advertises the Service CIDR) and
 # serves plain HTTP, which bypasses Contour's mTLS and the python-envoy-authz
 # gate. Only Contour's Envoy (the HTTPProxy upstream) and python-envoy-authz
 # (federation and refresh calls to vikunja.default.svc) need to reach it.
-# Kubelet probes still work: Calico always allows a node to reach its own pods.
+# With Vikunja enrolled in ambient mode, Envoy and authz reach it over HBONE
+# (ztunnel on port 15008) in addition to the workload port 3456, so both
+# source-specific rules allow 15008 alongside 3456. Kubelet probes are SNAT'd
+# to the node's link-local 169.254.7.127 address through ztunnel, so probes
+# no longer rely on Calico's default node allowance and need their own rule.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -169,3 +184,8 @@ spec:
       ports:
         - protocol: TCP
           port: 3456
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
