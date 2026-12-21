@@ -9,7 +9,6 @@ locals {
     "cnpg-woodpecker",
     "logs",
     "volsync",
-    "volsync-mumble",
   ])
 }
 
