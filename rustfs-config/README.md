@@ -200,9 +200,9 @@ the capture box still needs a restart of its own).
 ### Adding a VolSync consumer (brand new)
 
 Add the entry directly to `values.yaml` (`consumers`) — the single consumer
-list from the section above. Do **not** add it to `tofu-vmubthh01/buckets.tf`
-or `tofu-vmubthh01/imports.tf`, and no `moved` block is needed: OpenTofu
-creates the bucket, user, policy and `s3-<key>` Secret from scratch, and the
+list from the section above. Do **not** add it to `tofu-vmubthh01/buckets.tf`,
+and no `moved` block is needed: OpenTofu creates the bucket, user, policy and
+`s3-<key>` Secret from scratch, and the
 chart renders the namespace's VolSync RBAC, `SecretStore/volsync-s3-creds`
 and — when the entry sets `resticSource` — the restic ExternalSecret
 `volsync-restic-<resticSource>` in the same sync. Step 3 of the migration
@@ -274,16 +274,11 @@ The chart renders the restic ExternalSecrets themselves
 (`templates/volsync-restic-externalsecrets.yaml`); app manifests keep only
 the ReplicationSource pointing at the rendered Secret.
 
-### Retiring `imports.tf`
-
-`tofu-vmubthh01/imports.tf` declares `import` blocks for the 18 pre-existing
-buckets using `setintersection(local.buckets, local.imported_buckets)`. That
-way adding a brand-new bucket to `local.buckets` never tries to import a
-non-existent remote bucket, and migrating a bucket to `consumers.tf` (or
-removing an unused bucket from `local.buckets`) never fails with a dangling
-import target. Once the first reconcile imports all 18 into
-`tfstate-default-rustfs-vmubthh01-config`, retire `imports.tf` (delete the
-file and its entry in `templates/tofu-configmaps.yaml` in the same edit).
+The one-time adoption scaffolding — `imports.tf` for the 18 pre-existing
+buckets and the transitional `moved` blocks in `consumers.tf` — was removed
+once the first reconciles had all 18 buckets in state. Future bucket
+migrations to per-app credentials still follow the recipe above, including
+the transitional `moved` block.
 
 ## Drift
 

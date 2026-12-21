@@ -31,8 +31,6 @@ data:
 {{ .Files.Get "tofu-vmubthh01/main.tf" | indent 4 }}
   buckets.tf: |
 {{ .Files.Get "tofu-vmubthh01/buckets.tf" | indent 4 }}
-  imports.tf: |
-{{ .Files.Get "tofu-vmubthh01/imports.tf" | indent 4 }}
   consumers.tf: |
 {{ .Files.Get "tofu-vmubthh01/consumers.tf" | indent 4 }}
   .terraform.lock.hcl: |
