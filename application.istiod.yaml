@@ -53,3 +53,21 @@ spec:
           limits:
             cpu: 1000m
             memory: 1Gi
+        # Tracing via the central OpenTelemetry collector in `monitoring`
+        # (OTLP gRPC :4317). TLS verification of the collector cert happens in
+        # the DestinationRule (istio-tracing.yaml), not here.
+        meshConfig:
+          enableTracing: true
+          extensionProviders:
+          - name: otel
+            opentelemetry:
+              service: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local
+              port: 4317
+          defaultProviders:
+            tracing:
+            - otel
+            # Setting defaultProviders here replaces the chart-rendered default
+            # (which is metrics: [prometheus]), so metrics must be restated or
+            # mesh-wide Prometheus metrics would be dropped.
+            metrics:
+            - prometheus
