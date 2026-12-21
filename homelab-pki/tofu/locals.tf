@@ -101,7 +101,7 @@ locals {
   # commit/push. See homelab-pki/README.md.
   revoked_serials = [
     # Pre-homelab-pki (ca.sh) certs without a subject UID, superseded by
-    # pki-nick-pixel7, pki-nick-xps, and pki-nick-ipad.
+    # homelab-pki device certificates.
     {
       serial_number = "1003" # pixel7.ha.apps.somemissing.info (2025-02-26)
       reason        = "superseded"
@@ -112,6 +112,10 @@ locals {
     },
     {
       serial_number = "1006" # nick-ipad.ha.apps.somemissing.info (2025-12-13)
+      reason        = "superseded"
+    },
+    {
+      serial_number = "1007" # nick-desktop.ha.apps.somemissing.info (2026-03-28)
       reason        = "superseded"
     },
   ]
