@@ -1,0 +1,26 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: vikunja-allow
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vikunja
+      app.kubernetes.io/instance: vikunja
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/projectcontour/sa/envoy
+    to:
+    - operation:
+        ports: ["3456"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/projectcontour/sa/python-envoy-authz
+    to:
+    - operation:
+        ports: ["3456"]
