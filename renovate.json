@@ -47,11 +47,21 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+)(?:\\s+registryUrl=(?<registryUrl>\\S+))?\\s+depName=(?<depName>\\S+)\\s+\\S+?:\\s*\\S+?:(?<currentValue>[^@\\s\"']+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?",
         "# renovate: datasource=(?<datasource>\\S+)(?:\\s+registryUrl=(?<registryUrl>\\S+))?\\s+depName=(?<depName>\\S+)\\s*\\n\\s*registry:\\s*\\S+\\s*\\n\\s*tag:\\s*[\"']?(?<currentValue>[^\\s\"'#@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?[\"']?",
-        "# renovate: datasource=(?<datasource>\\S+)(?:\\s+registryUrl=(?<registryUrl>\\S+))?\\s+depName=(?<depName>\\S+)\\s*\\n\\s*repository:\\s*\\S+\\s*\\n\\s*tag:\\s*[\"']?(?<currentValue>[^\\s\"'#@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?[\"']?",
-        "# renovate: datasource=(?<datasource>\\S+)(?:\\s+registryUrl=(?<registryUrl>\\S+))?\\s+depName=(?<depName>\\S+)\\s*\\n\\s*version:\\s*[\"']?(?<currentValue>[^\\s\"'#]+)[\"']?"
+        "# renovate: datasource=(?<datasource>\\S+)(?:\\s+registryUrl=(?<registryUrl>\\S+))?\\s+depName=(?<depName>\\S+)\\s*\\n\\s*repository:\\s*\\S+\\s*\\n\\s*tag:\\s*[\"']?(?<currentValue>[^\\s\"'#@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?[\"']?"
       ],
       "datasourceTemplate": "{{#if datasource}}{{datasource}}{{else}}docker{{/if}}",
       "autoReplaceStringTemplate": "{{#if newDigest}}{{#if currentDigest}}{{{replace currentValue newValue (replace currentDigest newDigest replaceString)}}}{{else}}{{{replace currentValue newValue replaceString}}}@{{{newDigest}}}{{/if}}{{else}}{{#if currentValue}}{{{replace currentValue newValue replaceString}}}{{/if}}{{/if}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Non-image version fields pinned by a `# renovate:` annotation (MongoDBCommunity spec.version, CNPG Database spec.extensions[].version). Extract only the leading X.Y.Z from the datasource tag: Docker tags here carry a compatibility suffix such as paradedb-extension:0.28.3-19-trixie, and default Docker versioning would reject it as incompatible with a plain 0.28.2 version field. Image references stay in the manager above because their suffix must be preserved.",
+      "managerFilePatterns": ["/\\.yaml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+)(?:\\s+registryUrl=(?<registryUrl>\\S+))?\\s+depName=(?<depName>\\S+)\\s*\\n\\s*version:\\s*[\"']?(?<currentValue>[^\\s\"'#]+)[\"']?"
+      ],
+      "datasourceTemplate": "{{#if datasource}}{{datasource}}{{else}}docker{{/if}}",
+      "extractVersionTemplate": "^v?(?<version>\\d+\\.\\d+\\.\\d+)",
+      "autoReplaceStringTemplate": "{{{replace currentValue newValue replaceString}}}"
     },
     {
       "customType": "regex",
