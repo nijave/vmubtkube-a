@@ -1,0 +1,40 @@
+# Mesh-wide default deny. An ALLOW AuthorizationPolicy with no rules in the
+# Istio root namespace (istio-system) matches nothing, and applies to every
+# ambient-enrolled workload in every namespace. A workload that is enrolled
+# but selected by no ALLOW policy of its own is therefore closed instead of
+# open (Istio's default with no policy is allow-all). ztunnel enforces it on
+# captured inbound traffic only: unmeshed pods are unaffected, and kubelet
+# probes (SNAT'd to 169.254.7.127) are exempt from policy.
+#
+# Every enrolled workload needs its own ALLOW policy before or with
+# enrollment. Removing a workload's only ALLOW policy now denies its inbound
+# traffic.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-nothing
+  namespace: istio-system
+spec: {}
+---
+# Contour's Envoy is an ingress boundary: it carries
+# ambient.istio.io/bypass-inbound-capture, so plaintext inbound from envoy-lb
+# and other unmeshed clients never reaches ztunnel and no Istio policy applies
+# to it. Inbound HBONE from meshed callers is still policy-checked, so without
+# this allow-all rule the mesh-wide default deny above would cut meshed pods
+# off from the ingress. Access control for Envoy stays with Contour (TLS,
+# client certificates, ext_authz). The earlier sync wave creates this policy
+# before allow-nothing on first sync.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: envoy-allow-all
+  namespace: projectcontour
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selector:
+    matchLabels:
+      app: envoy
+  action: ALLOW
+  rules:
+  - {}
