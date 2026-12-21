@@ -1,3 +1,16 @@
+# The python-envoy-authz listeners are server-only TLS (no client certs), so
+# this AuthorizationPolicy is the only thing standing between the cluster (and
+# the BGP-advertised LAN, via the ClusterIP) and Check(): it trusts
+# caller-supplied attributes.source.certificate, so a direct gRPC caller could
+# harvest the injected X-Proxy-Secret or mint federation bearers with any valid
+# CA-signed leaf.
+#
+#   5000 gRPC ext_authz  only Contour's Envoy (the mTLS front door)
+#   5001 OP HTTPS        only Vikunja (federation client)
+#
+# The workload has no NetworkPolicy on purpose: this AuthorizationPolicy is the
+# only ingress policy for it, and ztunnel rejects plaintext traffic and any
+# principal not listed in the rules below.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

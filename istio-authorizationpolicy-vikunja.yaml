@@ -1,3 +1,10 @@
+# Vikunja's ClusterIP is LAN-routable (Calico advertises the Service CIDR) and
+# serves plain HTTP, which bypasses Contour's mTLS and the python-envoy-authz
+# check. Only Contour's Envoy (the HTTPProxy upstream) and python-envoy-authz
+# (federation and refresh calls to vikunja.default.svc) need to reach it.
+# Vikunja has no NetworkPolicy on purpose: this AuthorizationPolicy is the only
+# ingress policy for the workload, and ztunnel rejects plaintext traffic and
+# any principal not listed in the rules below.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

@@ -86,8 +86,8 @@ SA already had automount off before enrollment). Not enrolled:
 - Contour controller, OTel collectors, CNPG Postgres (`default-1`,
   `default-2`), and every other pod in the cluster.
 
-Every enrolled workload also carries the standard app labels the policies and
-NetworkPolicies select on: Vikunja has `app.kubernetes.io/name=vikunja` +
+Every enrolled workload also carries the standard app labels the
+AuthorizationPolicies select on: Vikunja has `app.kubernetes.io/name=vikunja` +
 `app.kubernetes.io/instance=vikunja`; authz has `app=python-envoy-authz`;
 Envoy has `app=envoy`.
 
@@ -106,14 +106,15 @@ enrolled authz).
 
 ### NetworkPolicy allowances (ambient-specific)
 
-| Policy | Namespace | Ambient change |
-|---|---|---|
-| `NetworkPolicy/vikunja` | `default` | Existing ingress rule from `projectcontour` pods `app=envoy` **or** `app=python-envoy-authz` now allows TCP `3456` **and** `15008` (source-specific; no from-less/open `15008` rule); separate `ipBlock 169.254.7.127/32` rule with no port restriction for kubelet probes. No egress policy/rules — egress unrestricted. |
-| `NetworkPolicy/python-envoy-authz` | `projectcontour` | Envoy rule allows TCP `5000` **and** `15008`; Vikunja-source rule (`default`, Vikunja labels) allows TCP `5001` **and** `15008`; separate `ipBlock 169.254.7.127/32` probe rule. No egress policy/rules. No `from`-less `15008` rule, so Calico remains defense-in-depth for non-meshed traffic. |
+Vikunja and `python-envoy-authz` no longer have a NetworkPolicy: all their
+callers are ambient-meshed, Calico sees only the outer HBONE port `15008` for
+that traffic, and the AuthorizationPolicies in the table above are the only
+ingress policy for both workloads. Egress stays unrestricted for both.
 
 `169.254.7.127/32` is Istio's link-local SNAT address for host-network/kubelet
-probe traffic, which bypasses ztunnel identity enforcement; it must be allowed
-in NetworkPolicy before enrolling a pod or its HTTP probes fail.
+probe traffic, which bypasses ztunnel identity enforcement. A workload that
+still has a NetworkPolicy must allow that address before enrollment or its
+HTTP probes fail; a workload with no NetworkPolicy needs no allowance.
 
 ### Safe enrollment/rollout order
 
@@ -178,10 +179,10 @@ kubectl get pods -A -l istio.io/dataplane-mode=ambient -o wide
 # Expected: exactly the 8 pods from section 1 (5 envoy, 2 authz, 1 vikunja); no namespaces labeled.
 kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, .spec.action] | @tsv'
 # Expected: default/vikunja-allow ALLOW; projectcontour/python-envoy-authz-allow ALLOW; both ZtunnelAccepted=True.
-kubectl get networkpolicy -A
-kubectl -n default get networkpolicy vikunja -o yaml
-kubectl -n projectcontour get networkpolicy python-envoy-authz -o yaml
-# Expected: 15008 only on the existing source-specific rules + the 169.254.7.127/32 probe rule; no from-less 15008; no egress policy.
+kubectl -n default get networkpolicy vikunja
+kubectl -n projectcontour get networkpolicy python-envoy-authz
+# Expected: NotFound for both — neither workload has a NetworkPolicy; the
+# AuthorizationPolicy is the only ingress policy for each.
 ```
 
 ztunnel workload identity via `config_dump` (never print or store the full
@@ -246,8 +247,8 @@ PROBE_IMAGE=$(kubectl -n projectcontour get deploy python-envoy-authz -o jsonpat
 # Expected: Job succeeded and returns Vikunja info JSON.
 ```
 
-Negative probes (labels Calico admits; the Istio principal/port is what is
-tested — all must fail and be visible in the destination ztunnel deny log):
+Negative probes (ambient pods; the Istio principal/port is what is tested —
+all must fail and be visible in the destination ztunnel deny log):
 
 ```bash
 # Wrong SA (default SA on ambient probe with authz labels) -> Vikunja:3456
@@ -291,22 +292,20 @@ policy as a mitigation.
 
 Enrollment rollbacks (labels/SA first, NetworkPolicy after rollout):
 
-1. **PR 6** — revert first; the sole Vikunja ALLOW policy disappears, which
-   restores default-allow for meshed traffic. The NetworkPolicy still limits
-   HBONE `15008` ingress to Envoy/authz labels, and Envoy/authz remain
-   enrolled.
+1. **PR 6** — revert first; the sole Vikunja ALLOW policy disappears.
+   Vikunja no longer has a NetworkPolicy, so no Calico rule restricts its
+   ingress after that; Envoy/authz remain enrolled.
 2. **PR 5** (authz) — remove the authz ambient label and the dedicated SA
    reference first and wait for both authz pods to roll out out of mesh (the
-   existing plaintext `5000`/`5001` Calico rules keep Envoy and Vikunja
-   working; the PR 4 policy becomes inert); **then** remove the `15008`/
-   link-local NetworkPolicy additions; **then** delete the
+   PR 4 policy becomes inert; authz no longer has a NetworkPolicy, so no
+   NetworkPolicy changes are needed); **then** delete the
    `projectcontour/python-envoy-authz` SA after the rollout completes.
 3. **PR 4** — revert only after PR 5 is reverted; while authz is unmeshed the
    revert is a no-op.
 4. **PR 3** (Vikunja) — after PR 6/5/4 are reverted: remove the Vikunja
-   ambient label and SA reference, wait for the rollout, then remove the
-   `15008`/link-local NetworkPolicy additions, then delete the
-   `default/vikunja` SA.
+   ambient label and SA reference, wait for the rollout, then delete the
+   `default/vikunja` SA. Vikunja no longer has a NetworkPolicy, so no
+   NetworkPolicy changes are needed.
 5. **PR 2** (Envoy) — only after PR 6→5→4→3 are reverted: remove the Envoy
    ambient label and the `ambient.istio.io/bypass-inbound-capture` annotation
    and wait for the Envoy DaemonSet rollout (`maxUnavailable: 0`) to finish
@@ -317,8 +316,9 @@ Enrollment rollbacks (labels/SA first, NetworkPolicy after rollout):
 6. **PR 1** — revert only if no later phase is live. Unenroll all pods before
    removing CNI/ztunnel.
 
-A single combined revert is insufficient on its own: it removes the
-`15008`/link-local allowances while old ambient pods may still be serving.
+A single combined revert is insufficient on its own: labels, ServiceAccounts,
+and ALLOW policies would all change at once while old ambient pods may still
+be serving.
 
 Full uninstall (only after every enrollment is reverted):
 
