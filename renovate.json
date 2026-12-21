@@ -94,6 +94,22 @@
       "groupName": "weknora"
     },
     {
+      "description": "WeKnora CNPG: bump the PostgreSQL image and its pg_search and pgvector extension images in one PR, so .ci/test/weknora-extension-versions.sh judges them as one change. Renovate reads the -NN-trixie PG-major part of an extension tag as a compatibility suffix and never changes it, so a PG-major group PR stays red until a human moves both extension tags to the new major and renames the barman serverName (see the postgres-major rule below).",
+      "matchFileNames": ["weknora/cluster.weknora.yaml"],
+      "matchPackageNames": [
+        "ghcr.io/cloudnative-pg/postgresql",
+        "docker.io/paradedb/paradedb-extension",
+        "ghcr.io/cloudnative-pg/pgvector"
+      ],
+      "groupName": "weknora-postgres"
+    },
+    {
+      "description": "PostgreSQL major bumps on any CNPG cluster are offline pg_upgrades, not rolling restarts: extension images must match the new major, the barman serverName must change in the same PR, and the cluster needs a fresh base backup afterwards (see the cloudnative-vectorchord rule). The postgres-major label keeps Mergify from auto-queueing them.",
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql"],
+      "matchUpdateTypes": ["major"],
+      "labels": ["postgres-major"]
+    },
+    {
       "description": "CNPG operator — vendored whole-release via vendir (not per-image)",
       "matchManagers": ["vendir"],
       "matchPackageNames": ["cloudnative-pg/cloudnative-pg"],

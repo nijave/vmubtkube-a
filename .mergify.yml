@@ -20,6 +20,9 @@ pull_request_rules:
       - -title~=^.*tensorchord/cloudnative-vectorchord docker tag to v\d+-[1-9]\..*$
       # Istio minor/major chart bumps need a human; patch bumps auto-queue.
       - -label=istio-minor
+      # PostgreSQL major bumps are offline pg_upgrades that need extension
+      # images and the barman serverName changed with them (renovate.json).
+      - -label=postgres-major
     actions:
       queue:
         name: default
