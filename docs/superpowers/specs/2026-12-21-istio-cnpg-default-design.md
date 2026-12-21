@@ -141,11 +141,11 @@ keeping the CNPG operator and Prometheus unmeshed.
     port `8000`, but `docs/src/networking.md` and
     `docs/src/samples/networkpolicy-example.yaml` still say the operator can
     reach pods on `8000` and `5432`, and `weknora/networkpolicies.yaml` grants
-    `cnpg-system` both ports. Treat operator→`5432` as a must-verify-live
-    assumption before PR 3: poll `pg_stat_activity` while reconciling
-    Database/managed-role objects and stop/amend the design if any
-    operator-pod connection to `5432` appears. Do not add an operator
-    `ipBlock` rule on `5432` by default.
+    `cnpg-system` both ports. **Decision: keep port `5432` principal-only**;
+    treat operator→`5432` as a must-verify-live assumption before PR 3: poll
+    `pg_stat_activity` while restarting/reconciling the operator and
+    stop/report if any operator-pod connection to `5432` appears. Do not add
+    an operator `ipBlock` rule on `5432` without revising the design.
   - The barman-cloud plugin sidecar archives WAL to S3 over outbound HTTPS;
     that is an unmeshed external destination and needs no CNPG ingress rule.
     Its Kubernetes secret/ObjectStore reads use the pod's ServiceAccount, so
@@ -201,10 +201,16 @@ keeping the CNPG operator and Prometheus unmeshed.
 3. **CNPG identity labels**: add
    `spec.inheritedMetadata.labels: {istio.io/dataplane-mode: ambient}` and
    trigger one controlled CNPG rolling restart with a documented
-   `kubectl.kubernetes.io/restartedAt` annotation value committed in Git.
-   The rolling update restarts replicas first and the primary last; the
-   existing `primaryUpdateMethod: restart` causes a brief primary outage.
-   Pre-stage NetworkPolicy + AuthorizationPolicy before this rollout.
+   `kubectl.kubernetes.io/restartedAt` annotation value committed in PR 3.
+   The annotation is rollout-only: after PR 3 live verification confirms both
+   pods recreated and healthy, PR 4 removes it from `cluster.default.yaml`
+   and ArgoCD syncs the removal. CNPG only compares the restart annotation
+   when it exists on the Cluster, and does not remove inherited annotations
+   from existing pods; removing it therefore does not trigger another rollout
+   and avoids ArgoCD selfHeal reverting a future manual restart to an old
+   committed value. The rolling update restarts replicas first and the
+   primary last; `primaryUpdateMethod: restart` causes a brief primary
+   outage. Pre-stage NetworkPolicy + AuthorizationPolicy before this rollout.
 4. **Bootstrap Job enrollment**: update the existing ArgoCD hook Job in
    `application.vikunja.yaml` with pod template labels
    `app.kubernetes.io/component: vikunja-bootstrap` and
@@ -242,9 +248,10 @@ keeping the CNPG operator and Prometheus unmeshed.
 7. **Phase order**: PR 1 pre-stages SA, NetworkPolicy, AuthorizationPolicy and
    enrolls the bootstrap Job while CNPG is still unmeshed; PR 2 migrates CNPG
    ServiceAccount and RoleBindings while CNPG remains unmeshed; PR 3 enrolls
-   CNPG pods with a controlled rolling restart; PR 4 audits live traffic and
-   updates `docs/istio-ambient-runbook.md`. One PR per task; wait for merge,
-   ArgoCD sync, and live verification before the next.
+   CNPG pods with a controlled rolling restart; PR 4 audits live traffic,
+   removes the rollout-only `restartedAt` annotation, and updates
+   `docs/istio-ambient-runbook.md`. One PR per task; wait for merge, ArgoCD
+   sync, and live verification before the next.
 8. **Rollback**: PR 3 → PR 1. PR 2 (dedicated SA) is permanent and is not
    reverted unless the CNPG cluster is recreated; keep `cnpg-default` and its
    RoleBindings through any rollback. Removing the sole CNPG ALLOW policy
@@ -326,24 +333,30 @@ Replica restart/rejoin test passes; cleanup probes.
 **Rollback:** PR 3 cannot be rolled back by deleting the inherited ambient
 label alone because CNPG does not remove labels from existing pods. Remove
 the ambient `inheritedMetadata` label and trigger a new CNPG rolling restart
-(change/commit a new `restartedAt` annotation value) so pods are recreated
-without the ambient label; verify app/replication/backup/metrics; keep PR 2;
-then partially revert PR 1 if desired, keeping the `ServiceAccount/cnpg-default`
-manifest. Do not remove `serviceAccountName`.
+(re-add/change a new `restartedAt` annotation value if PR 4 already removed
+it) so pods are recreated without the ambient label; verify
+app/replication/backup/metrics; keep PR 2; then partially revert PR 1 if
+desired, keeping the `ServiceAccount/cnpg-default` manifest. Do not remove
+`serviceAccountName`.
 
-### PR 4 — Audit and update runbook
+### PR 4 — Audit, remove rollout-only restart annotation, and update runbook
 
 **Files:**
+- Modify: `cluster.default.yaml` (remove the rollout-only
+  `kubectl.kubernetes.io/restartedAt` annotation added in PR 3; no other
+  manifest changes unless audit finds an unexpected caller, in which case stop
+  and report instead of broadening a rule)
 - Modify: `docs/istio-ambient-runbook.md` (CNPG enrollment/identity,
   policies/NetworkPolicy table, observed traffic matrix, validation commands,
   rollback/immutability notes, plaintext ipBlock explanation, operator/Prometheus
-  non-mesh notes)
+  non-mesh notes, annotation-removal lifecycle)
 
 **Verification:** actual live traffic matrix recorded; only expected callers
 observed; no extra AuthorizationPolicy needed; `kubectl get authorizationpolicy -A`
-shows existing two plus `cnpg-default-allow`; update runbook only (no manifest
-changes unless audit finds an unexpected caller, in which case stop and report
-instead of broadening a rule).
+shows existing two plus `cnpg-default-allow`; removal syncs to the live Cluster
+without recreating CNPG pods (verify pod names/UIDs/`creationTimestamp`s are
+unchanged and no rolling update occurs) and without another restart; app,
+replication, backup, metrics, and operator remain healthy; runbook updated.
 
 ## Risks, failure modes, and verification notes
 
@@ -417,6 +430,14 @@ instead of broadening a rule).
 - **Barman/S3 egress:** do not add egress NetworkPolicy; Barman sidecar uses
   outbound S3 HTTPS and Kubernetes API; verify WAL archive/backup after
   enrollment, including plugin RoleBinding subject for `cnpg-default`.
+- **Rollout-only restart annotation:** PR 3 commits
+  `kubectl.kubernetes.io/restartedAt` to trigger the Label patch + pod
+  recreation; after healthy verification PR 4 removes it. Do not leave an old
+  committed restart value in Git, where ArgoCD selfHeal could revert a future
+  manual restart to that value and trigger an unintended rolling restart.
+  Removing the annotation does not itself trigger a roll because CNPG only
+  compares it when present on the Cluster; pods retain their last annotation
+  and are not recreated.
 - **Existing Operational constraints:** no real cert/private keys in output;
   probe Jobs must use never-true readinessGates, automount off, bounded
   deadline, explicit cleanup; validate with kubeconform/pluto/prom rules and
@@ -437,7 +458,9 @@ instead of broadening a rule).
 - Execute each phase's positive/negative probes and record the denial layer
   (ztunnel policy log vs Calico) rather than assuming.
 - After PR 3, inventory objects carrying the inherited ambient label and
-  record the future-Job caveat in the runbook.
+  record the future-Job caveat in the runbook. Remove the rollout-only
+  `restartedAt` annotation in PR 4 and verify ArgoCD sync does not recreate
+  CNPG pods.
 - If the audit in PR 4 discovers an unexpected CNPG caller (for example a
   future monitoring job or another workload), stop and amend this design
   instead of widening the allowlist.

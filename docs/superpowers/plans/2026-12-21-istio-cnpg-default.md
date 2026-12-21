@@ -18,9 +18,10 @@
 - **Identities:** Vikunja Deployment and bootstrap Job `cluster.local/ns/default/sa/vikunja`; CNPG `cluster.local/ns/default/sa/cnpg-default`; operator stays unmeshed. Existing Envoy/authz/Vikunja policies must not change.
 - **CNPG ServiceAccount migration is permanent:** `spec.serviceAccountName` is immutable once set (absent -> `cnpg-default` is allowed; unsetting it requires recreating the Cluster). CNPG 1.31 `createRoleBinding` ignores `AlreadyExists` and will not update existing subjects (upstream #11332); pre-add the new SA subject to `RoleBinding/default` and `RoleBinding/default-barman-cloud`, then remove the old `default` subject after verification. RoleBinding names derive from the cluster name (`specs.CreateRoleBinding`), so those two binding names stay correct after switching SAs. **Keep `ServiceAccount/cnpg-default` in Git forever once `spec.serviceAccountName` is set:** after PR 2 merges, PR 1 is only partially revertible (policies/bootstrap-Job changes may be reverted; the SA manifest must remain or ArgoCD prune breaks future CNPG pods). Never revert `serviceAccountName`.
 - **NetworkPolicy:** only source-specific ingress rules; no from-less rule/open `15008`, no egress rules. Sources: same-namespace Vikunja app labels and `app.kubernetes.io/component=vikunja-bootstrap` -> `5432,15008`; same-namespace `cnpg.io/cluster=default` -> `5432,8000,15008`; `monitoring` Prometheus `app.kubernetes.io/name=prometheus` -> `9187`; `cnpg-system` `app.kubernetes.io/name=cloudnative-pg` -> `8000`; `ipBlock 169.254.7.127/32` -> `8000`.
-- **AuthorizationPolicy:** `default/cnpg-default-allow` selects `cnpg.io/cluster: default`, ALLOW, exact rules: principal `cluster.local/ns/default/sa/vikunja` -> `5432`; principal `cluster.local/ns/default/sa/cnpg-default` -> `5432,8000`; `source.ipBlocks: 192.168.224.0/20` -> `8000,9187` (unmeshed operator/Prometheus; plaintext cannot match principals in ambient). Port `5432` must have no ipBlock rule. Do not add from-less rules. CNPG 1.31 controller source uses only status port `8000`, but CNPG's `networking.md`/sample network policy and the repo `weknora` policy mention `8000` + `5432`; verify the operator->`5432` assumption live while reconciling Database/managed-role objects before PR 3 and stop/amend if detected.
+- **AuthorizationPolicy:** `default/cnpg-default-allow` selects `cnpg.io/cluster: default`, ALLOW, exact rules: principal `cluster.local/ns/default/sa/vikunja` -> `5432`; principal `cluster.local/ns/default/sa/cnpg-default` -> `5432,8000`; `source.ipBlocks: 192.168.224.0/20` -> `8000,9187` (unmeshed operator/Prometheus; plaintext cannot match principals in ambient). Port `5432` is **principal-only** by decision and must have no ipBlock rule. Do not add from-less rules. CNPG 1.31 controller source uses only status port `8000`, but CNPG's `networking.md`/sample network policy and the repo `weknora` policy mention `8000` + `5432`; verify the operator->`5432` assumption live while restarting/reconciling the operator before PR 3 and stop/report if detected (do not broaden the policy without revising the design).
+- **Prometheus selector:** keep the repo convention `app.kubernetes.io/name: prometheus` in `monitoring` (matches both `prom-kp-prometheus` and `prometheus-ext`; only `prom-kp-prometheus` selects the Postgres PodMonitor today).
 - **Bootstrap Job:** pod template labels `app.kubernetes.io/component: vikunja-bootstrap` and `istio.io/dataplane-mode: ambient`; `serviceAccountName: vikunja`; `automountServiceAccountToken: false`. Existing script, SQL role, and `SSLMODE: disable` stay unchanged.
-- **CNPG rollout:** changing `spec.inheritedMetadata.labels` patches pod labels in place (verified CNPG 1.31 `ReconcileMetadata`); trigger recreation with a committed `metadata.annotations.kubectl.kubernetes.io/restartedAt` value in PR 3 (verified CNPG source: `ClusterRestartAnnotationName` / `checkClusterHasDifferentRestartAnnotation`). Under in-pod capture, breakage can start at label-patch time before pod recreation; size the maintenance window for the full rollout (label patch -> replica recreation -> primary recreation) and watch for a wedge. Expect replica(s) rolled first, primary last; `primaryUpdateMethod: restart` causes a brief primary outage. Take a fresh backup/announce maintenance before PR 2 and PR 3.
+- **CNPG rollout:** changing `spec.inheritedMetadata.labels` patches pod labels in place (verified CNPG 1.31 `ReconcileMetadata`); trigger recreation with a committed `metadata.annotations.kubectl.kubernetes.io/restartedAt` value in PR 3 (verified CNPG source: `ClusterRestartAnnotationName` / `checkClusterHasDifferentRestartAnnotation`). The annotation is rollout-only; remove it in PR 4 after PR 3 verification (removal does not trigger a rollout because CNPG checks it only when present on the Cluster, and pods retain their annotation). Under in-pod capture, breakage can start at label-patch time before pod recreation; size the maintenance window for the full rollout (label patch -> replica recreation -> primary recreation) and watch for a wedge. Expect replica(s) rolled first, primary last; `primaryUpdateMethod: restart` causes a brief primary outage. Take a fresh backup/announce maintenance before PR 2 and PR 3.
 - **Probe safety:** use the Job-owned helper from the `Temporary probe Job helper` section of `docs/superpowers/plans/2026-12-20-istio-ambient.md` (never bare Pods); never-true readinessGates, `automountServiceAccountToken: false`, bounded deadline, explicit cleanup. Probes reusing Vikunja/CNPG labels must be not-Ready so they never enter Service endpoints. Never print real certs, keys, tokens, or Secret values.
 - **Validation gates:** stage explicit files (`git add <path>...`) before running validators so new untracked files are included in `git ls-files`-based kubeconform/pluto checks. Run `sh .ci/validate.sh`, `sh .ci/validate-pluto.sh`, and `.ci/validate-prom-rules.sh` where relevant; run `.ci/validate-helm.sh` for `application.vikunja.yaml` changes (CI is authoritative; local Helm 3.14.3 has a known pre-existing failure on untouched `immich/application.immich.yaml`, so use `SKIP=helm-validate` only for that pre-existing local failure). Capture actual command output in PR descriptions. Inspect all pods/nodes, not samples; record ztunnel workload/identity/denial evidence, not just HTTP statuses.
 - **No real secrets:** obtain client cert paths via `mktemp -d` chmod 700 from `homelab-pki/pki-nick-desktop`, clean up afterward; never echo secret material.
@@ -405,7 +406,7 @@ Add to Cluster `metadata.annotations`, **preserving the existing** `argocd.argop
     argocd.argoproj.io/sync-options: Prune=confirm
     kubectl.kubernetes.io/restartedAt: "2026-12-21T06:00:00Z"
 ```
-(Use the actual UTC timestamp at PR creation; any unique value that differs from the existing pod annotation triggers the CNPG rolling restart; verified CNPG 1.31 source checks `kubectl.kubernetes.io/restartedAt` via `ClusterRestartAnnotationName` and `checkClusterHasDifferentRestartAnnotation`.) Add under Cluster `spec`:
+(Use the actual UTC timestamp at PR creation; any unique value that differs from the existing pod annotation triggers the CNPG rolling restart; verified CNPG 1.31 source checks `kubectl.kubernetes.io/restartedAt` via `ClusterRestartAnnotationName` and `checkClusterHasDifferentRestartAnnotation`. This annotation is rollout-only and will be removed in PR 4 after verification.) Add under Cluster `spec`:
 ```yaml
   # Patches pod labels via CNPG metadata reconciliation and recreates pods via
   # the restartedAt annotation so CNI captures them at creation.
@@ -482,26 +483,29 @@ kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -A
 Expected: replica returns Ready with `cnpg-default`/ambient label, ztunnel shows HBONE, replication resumes. For a planned failover check in a maintenance window, delete the primary pod after a fresh backup, wait for promotion/rejoin and app reconnection, and verify both pods again; record outcome. If any probe/failover fails, do not broaden policies: collect ztunnel/Calico/CNPG logs and stop.
 
 - [ ] **Step 7: Rollback for PR 3**
-CNPG does not remove labels from existing pods when `spec.inheritedMetadata` labels are deleted. Do not rely on a plain git revert alone: remove the ambient `inheritedMetadata` label and change `metadata.annotations.kubectl.kubernetes.io/restartedAt` to a new unique timestamp (or otherwise trigger a rolling update) so CNPG recreates pods without the ambient label; wait for old pods to disappear and verify new pods are non-ambient with SA `cnpg-default`. Keep PR 2; if rolling back PR 1, keep the `ServiceAccount/cnpg-default` manifest in Git and revert only policies/bootstrap-Job changes. After rollback verify app/replication/backup/metrics. Never remove `serviceAccountName: cnpg-default`.
+CNPG does not remove labels from existing pods when `spec.inheritedMetadata` labels are deleted. Do not rely on a plain git revert alone: remove the ambient `inheritedMetadata` label and trigger a new rolling restart (change `metadata.annotations.kubectl.kubernetes.io/restartedAt` to a new unique timestamp; if PR 4 already removed the annotation, add a new timestamp temporarily) so CNPG recreates pods without the ambient label; wait for old pods to disappear and verify new pods are non-ambient with SA `cnpg-default`. Remove any temporary restart annotation after rollback completes. Keep PR 2; if rolling back PR 1, keep the `ServiceAccount/cnpg-default` manifest in Git and revert only policies/bootstrap-Job changes. After rollback verify app/replication/backup/metrics. Never remove `serviceAccountName: cnpg-default`.
 
 **Completion gate:** PR 3 merged; both CNPG pods HBONE with `cnpg-default`; policy attached; app/replication/backup/metrics/operator/probes verified; no probe Jobs left; all pods/nodes checked.
 
 ---
 
-### Task 4: Audit live traffic and update runbook (PR 4)
+### Task 4: Audit, remove rollout-only restart annotation, and update runbook (PR 4)
 
 **Files:**
+- Modify: `cluster.default.yaml` (remove the rollout-only `kubectl.kubernetes.io/restartedAt` annotation added in PR 3; no other manifest changes unless audit finds an unexpected caller, in which case stop and report)
 - Modify: `docs/istio-ambient-runbook.md`
 
 **Interfaces:**
-- Consumes: live CNPG enrollment and policy state from PR 1–PR 3.
-- Produces: documented CNPG enrollment, policy table, observed traffic matrix, validation/rollback notes; no manifest changes unless the audit finds an unexpected caller (then stop and amend the design instead).
+- Consumes: live CNPG enrollment and policy state from PR 1–PR 3; rollout-only `restartedAt` annotation from PR 3.
+- Produces: documented CNPG enrollment, policy table, observed traffic matrix, validation/rollback notes; rollout-only annotation removed without pod recreation; no other manifest changes unless the audit finds an unexpected caller (then stop and amend the design instead).
 
-- [ ] **Step 1: Create branch from latest `origin/main` and run stack audit**
+- [ ] **Step 1: Create branch from latest `origin/main`, snapshot pod identities, and run stack audit**
 
 ```bash
 git fetch origin
-git switch -c docs/istio-cnpg-audit origin/main
+git switch -c chore/istio-cnpg-cleanup origin/main
+kubectl -n default get pods -l cnpg.io/cluster=default -o json | jq -r '.items[] | [.metadata.name,.metadata.uid,.metadata.creationTimestamp] | @tsv' | sort | tee /tmp/cnpg-pods-before-pr4.txt
+kubectl -n default get cluster default -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}{"\n"}'
 kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -Atc "select coalesce(client_addr::text,'local'), usename, datname, state, application_name from pg_stat_activity where client_addr is not null order by 1,2,3;"
 kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -Atc "select client_addr, application_name, state, sync_state from pg_stat_replication;"
 kubectl -n default get networkpolicy cnpg-default -o yaml
@@ -520,27 +524,52 @@ Expected observed callers, with evidence source per caller:
 - unmeshed Prometheus plaintext to `9187`: Prometheus query for the Postgres target `up == 1`; not visible in `pg_stat_activity`.
 - link-local kubelet probes to `8000`: pod readiness/Cluster status; not visible in `pg_stat_activity`.
 - Barman: plugin/operator logs and `ContinuousArchiving`/`LastBackupSucceeded` conditions.
-If any unexpected caller appears, stop and report rather than adding a broad rule.
+If any unexpected caller appears, stop and report rather than adding a broad rule. Save the current `restartedAt` annotation value; it is expected to be the value committed in PR 3.
 
-- [ ] **Step 2: Update `docs/istio-ambient-runbook.md`**
+- [ ] **Step 2: Remove the rollout-only `restartedAt` annotation from `cluster.default.yaml`**
+
+Delete only `kubectl.kubernetes.io/restartedAt` from the CNPG Cluster `metadata.annotations`; preserve `argocd.argoproj.io/sync-options: Prune=confirm` and all other fields. Validate and commit:
+```bash
+yq ea 'select(.kind=="Cluster" and .metadata.name=="default") | [.metadata.annotations["argocd.argoproj.io/sync-options"], (.metadata.annotations["kubectl.kubernetes.io/restartedAt"] // "")] | @tsv' cluster.default.yaml | tail -n1
+test -z "$(yq ea 'select(.kind=="Cluster" and .metadata.name=="default") | .metadata.annotations["kubectl.kubernetes.io/restartedAt"] // ""' cluster.default.yaml | tail -n1)"
+git add cluster.default.yaml
+git diff --cached --check
+sh .ci/validate.sh
+sh .ci/validate-pluto.sh
+git commit -m "chore(istio): remove CNPG rollout restart annotation"
+```
+Expected: `argocd.argoproj.io/sync-options` remains `Prune=confirm`; `restartedAt` absent; validators pass; staged diff clean.
+
+- [ ] **Step 3: Update `docs/istio-ambient-runbook.md`**
 
 Add a CNPG section covering:
 - enrolled workloads/identities (`default-1`/`default-2` SA `cnpg-default`, bootstrap Job SA `vikunja`, labels, no namespace enrollment, no operator/Prometheus enrollment);
 - policies/tables: `NetworkPolicy/cnpg-default` rules; `AuthorizationPolicy/cnpg-default-allow` exact rules and the plaintext `ipBlocks` explanation for ports `8000`/`9187`; existing two policies unchanged;
 - observed traffic matrix including Vikunja→`5432`, bootstrap Job→`5432`, CNPG self→`5432,8000`, operator→`8000`, Prometheus→`9187`, link-local probes→`8000`, S3 egress unmeshed; audit conclusion (no additional policy);
 - validation commands for CNPG HBONE/identity, replication, operator status, Prometheus, Barman backup, negative probes, and policy status;
-- rollback order: PR 3 -> partially revert PR 1 (PR 2 permanent due `serviceAccountName` immutability; keep `ServiceAccount/cnpg-default` in Git after PR 2; RoleBinding migration explanation); warning that removing sole ALLOW returns default-allow; label deletion requires a new rolling restart;
-- operational notes: primary restart on rollout, CNPG RoleBinding bug (#11332), label-patch-before-recreation breakage window plus primary-delete wedge intervention, `restartedAt` lifecycle, no egress restriction, no real secrets, inherited-label objects/future-Job caveat, Prometheus selector breadth, weknora remains unmeshed with a different policy model.
+- rollback order: PR 3 -> partially revert PR 1 (PR 2 permanent due `serviceAccountName` immutability; keep `ServiceAccount/cnpg-default` in Git after PR 2; RoleBinding migration explanation); warning that removing sole ALLOW returns default-allow; label deletion requires a new rolling restart, and PR 3 rollback after PR 4 must re-add a temporary new `restartedAt` value then remove it;
+- operational notes: primary restart on rollout, CNPG RoleBinding bug (#11332), label-patch-before-recreation breakage window plus primary-delete wedge intervention, rollout-only `restartedAt` annotation removed after verification (removal does not trigger a rollout; CNPG checks it only when present on the Cluster), no egress restriction, no real secrets, inherited-label objects/future-Job caveat, Prometheus selector breadth (repo `/name: prometheus` matches both Prometheus pods; only prom-kp selects the Postgres PodMonitor), weknora remains unmeshed with a different policy model.
 
-- [ ] **Step 3: Validate, commit, open PR 4, post-merge verify**
+- [ ] **Step 4: Validate docs, commit, push, open PR 4**
 
 ```bash
 git diff --check
 git add docs/istio-ambient-runbook.md
 git commit -m "docs(istio): record CNPG ambient enrollment and audit"
-git push -u origin docs/istio-cnpg-audit
-gh pr create --base main --head docs/istio-cnpg-audit --title "docs(istio): record CNPG ambient enrollment and audit" --body "Records the default CNPG cluster ambient enrollment, NetworkPolicy/AuthorizationPolicy, observed traffic matrix, validation, and rollback (including the immutable SA migration). Spec: docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md"
+git push -u origin chore/istio-cnpg-cleanup
+gh pr create --base main --head chore/istio-cnpg-cleanup --title "chore(istio): finish CNPG ambient cleanup and audit" --body "Removes the rollout-only kubectl.kubernetes.io/restartedAt annotation after PR 3 (no pod recreation expected) and records the default CNPG ambient enrollment, NetworkPolicy/AuthorizationPolicy, observed traffic matrix, validation, rollback, and the immutable SA migration. Spec: docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md"
 ```
-After merge, confirm runbook on `origin/main`, no unexpected callers, and still only the expected policies/workloads.
 
-**Completion gate:** PR 4 merged; runbook updated; audit shows only expected traffic/policies; no open follow-ups unless reported explicitly.
+- [ ] **Step 5: Post-merge verification of cleanup and runbook**
+
+Wait for ArgoCD root Synced/Healthy, then verify removal did **not** trigger a CNPG rollout:
+```bash
+kubectl -n default get cluster default -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}{"\n"}'
+kubectl -n default get pods -l cnpg.io/cluster=default -o json | jq -r '.items[] | [.metadata.name,.metadata.uid,.metadata.creationTimestamp] | @tsv' | sort > /tmp/cnpg-pods-after-pr4.txt
+diff -u /tmp/cnpg-pods-before-pr4.txt /tmp/cnpg-pods-after-pr4.txt
+kubectl -n default get cluster default -o jsonpath='{.status.phase}{"\t"}{.status.readyInstances}{"\n"}'
+kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -Atc "select client_addr, application_name, state from pg_stat_replication;"
+```
+Expected: Cluster `restartedAt` annotation empty/absent; pod name/UID/creationTimestamp diff empty (no pod recreated); Cluster healthy/readyInstances 2; replication active; Vikunja HTTP checks (`/api/v1/projects` 200 with client cert, certless 403 `UAEX`), Prometheus target up, Barman conditions/archiving healthy, operator logs no errors. Confirm runbook on `origin/main`, no unexpected callers, expected policies/workloads only. If any pod was recreated on annotation removal, stop and investigate before declaring success.
+
+**Completion gate:** PR 4 merged; rollout annotation removed with no pod recreation; runbook updated; audit shows only expected traffic/policies; no open follow-ups unless reported explicitly.
