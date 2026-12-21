@@ -1,5 +1,6 @@
 # Ingress policies for namespace weknora. Egress stays open, as in every
-# namespace of this repository.
+# namespace of this repository. Istio L4 ALLOW identity policies complement
+# these: weknora/istio-authorizationpolicies.yaml.
 #
 # Ambient-enrolled pods (pod label istio.io/dataplane-mode: ambient): frontend,
 # app, docreader and valkey. The CNPG Cluster stays unmeshed, so app -> postgres
