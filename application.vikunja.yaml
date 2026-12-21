@@ -58,7 +58,9 @@ spec:
           # identity for a later AuthorizationPolicy. The chart's SA creation
           # is disabled because the SA is defined in vikunja.yaml. Token
           # projection is off: nothing in the container calls the API. The
-          # bootstrap hook Job in additionalObjects below stays non-ambient.
+          # bootstrap hook Job in additionalObjects below is also enrolled in
+          # ambient (same SA `vikunja`, labelled
+          # app.kubernetes.io/component: vikunja-bootstrap).
           podLabels:
             istio.io/dataplane-mode: ambient
           serviceAccount:
@@ -204,7 +206,20 @@ spec:
               backoffLimit: 6
               ttlSecondsAfterFinished: 86400
               template:
+                metadata:
+                  # Ambient enrollment: ztunnel proxies the Job's Postgres
+                  # traffic on HBONE 15008 (allowed by the cnpg-default
+                  # NetworkPolicy and authenticated as SA vikunja by the
+                  # cnpg-default-allow AuthorizationPolicy). The component
+                  # label is also the NetworkPolicy's source selector for
+                  # this Job's 5432/15008 access.
+                  labels:
+                    app.kubernetes.io/component: vikunja-bootstrap
+                    istio.io/dataplane-mode: ambient
                 spec:
+                  # Reuse the Deployment's SA identity; no API token needed.
+                  automountServiceAccountToken: false
+                  serviceAccountName: vikunja
                   restartPolicy: OnFailure
                   securityContext:
                     runAsUser: 1000

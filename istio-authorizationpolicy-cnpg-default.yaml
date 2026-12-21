@@ -1,0 +1,39 @@
+# L4 allowlist for the CNPG default cluster. HBONE callers are authenticated
+# by SPIFFE principal. Non-mesh CNPG operator status (8000) and Prometheus
+# metrics (9187) are plaintext: ambient cannot match principals/namespaces
+# for them, so use the cluster PodCIDR ipBlock for those read-only ports only;
+# the source-specific CNPG NetworkPolicy restricts plaintext pods. Port 5432
+# intentionally has no ipBlock rule, so plaintext DB clients are rejected.
+# Inert until the CNPG pods are enrolled in ambient (no workload selected yet).
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: cnpg-default-allow
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: default
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/default/sa/vikunja
+    to:
+    - operation:
+        ports: ["5432"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/default/sa/cnpg-default
+    to:
+    - operation:
+        ports: ["5432", "8000"]
+  - from:
+    - source:
+        ipBlocks:
+        - 192.168.224.0/20
+    to:
+    - operation:
+        ports: ["8000", "9187"]
