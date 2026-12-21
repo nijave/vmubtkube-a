@@ -18,6 +18,8 @@ pull_request_rules:
       # VC-major (17-1.x) needs ALTER EXTENSION vchord UPDATE + REINDEX.
       - -title~=^.*tensorchord/cloudnative-vectorchord docker tag to v(1[89]|[2-9][0-9])-.*$
       - -title~=^.*tensorchord/cloudnative-vectorchord docker tag to v\d+-[1-9]\..*$
+      # Istio minor/major chart bumps need a human; patch bumps auto-queue.
+      - -label=istio-minor
     actions:
       queue:
         name: default
