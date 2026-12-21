@@ -1,0 +1,61 @@
+# Alerts for the WeKnora stack (namespace weknora, application.weknora.yaml).
+# WeKnora v0.9.1 has no native Prometheus /metrics endpoint, so availability,
+# crash loops, and PVC usage come from kube-state-metrics and kubelet volume
+# metrics. KSM series are aggregated with min/max by (...) to collapse
+# duplicate series from the two KSM replicas. VolSync backup freshness is
+# covered automatically by VolSyncVolumeOutOfSync in volsync-alerts.yaml.
+# Design: docs/superpowers/specs/2026-12-19-weknora-design.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: weknora
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: weknora
+      rules:
+        - alert: WeKnoraUnavailable
+          expr: min by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="weknora", deployment=~"weknora-app|weknora-frontend|weknora-docreader|valkey"}) < 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "WeKnora deployment {{ $labels.deployment }} has no available replicas"
+            description: >-
+              Deployment weknora/{{ $labels.deployment }} has {{ $value }}
+              available replicas for over 10m. Check pod status and logs:
+              kubectl -n weknora get pods && kubectl -n weknora logs
+              deploy/{{ $labels.deployment }} --all-containers.
+        - alert: WeKnoraRestartLooping
+          expr: max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="weknora", container=~"app|frontend|docreader|valkey|postgres"}[30m])) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "WeKnora stack container {{ $labels.container }} in pod {{ $labels.pod }} is restarting repeatedly"
+            description: >-
+              Container {{ $labels.container }} in weknora/{{ $labels.pod }}
+              restarted more than twice in 30m. Check OOM kills or config
+              errors: kubectl -n weknora describe pod {{ $labels.pod }} &&
+              kubectl -n weknora logs {{ $labels.pod }} -c
+              {{ $labels.container }} --previous.
+        - alert: WeKnoraPVCAlmostFull
+          expr: >-
+            max by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_used_bytes{namespace="weknora", persistentvolumeclaim=~"weknora-data-files|valkey|weknora-[0-9]+"}
+              /
+              kubelet_volume_stats_capacity_bytes{namespace="weknora", persistentvolumeclaim=~"weknora-data-files|valkey|weknora-[0-9]+"}
+            ) > 0.8
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "WeKnora PVC {{ $labels.persistentvolumeclaim }} is over 80% full"
+            description: >-
+              PVC weknora/{{ $labels.persistentvolumeclaim }} is
+              {{ $value | humanizePercentage }} full. Expand the claim:
+              weknora/storage.yaml for weknora-data-files,
+              weknora/application.weknora-valkey.yaml for valkey, or
+              spec.storage.size in weknora/cluster.weknora.yaml for a
+              weknora-<n> PostgreSQL volume.

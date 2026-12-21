@@ -70,4 +70,22 @@ directories:
       version: 1.5.1
     path: .
   path: vendored/bjw-s-common/base
+- contents:
+  - git:
+      commitTitle: 'fix(chat): anchor mention file browser above input and align popup
+        styles...'
+      sha: 71c32af9273482e0dad013d0e3bea2f4d719516c
+      tags:
+      - v0.9.1
+    path: .
+  path: vendored/weknora/base
+- contents:
+  - git:
+      commitTitle: 'fix(chat): anchor mention file browser above input and align popup
+        styles...'
+      sha: 71c32af9273482e0dad013d0e3bea2f4d719516c
+      tags:
+      - v0.9.1
+    path: .
+  path: vendored/weknora/frontend
 kind: LockConfig

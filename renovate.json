@@ -30,6 +30,7 @@
       "/^(fluentbit|immich|operators|papra|thanos|woodpecker)/.+\\.yaml$/",
       "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|paseo|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snappymail|snmp-exporter|sonarr|unpackerr|vpa)\\.yaml$/",
       "/^application\\.hyperdx\\.yaml$/",
+      "/^weknora/frontend\\.yaml$/",
       "/^vendored/contour/patch-.+\\.yaml$/"
     ]
   },
@@ -80,6 +81,17 @@
       "matchManagers": ["helm-values", "helmv3"],
       "matchFileNames": ["application.vikunja.yaml", "vendored/vikunja/**", "vendored/bjw-s-common/**"],
       "enabled": false
+    },
+    {
+      "description": "weknora: the app chart is vendored via vendir (git ref in vendir.yml) and the frontend image is tracked by the kubernetes manager; disable the auto helm managers on the Application valuesObject and the vendored chart so they do not raise spurious PRs editing vendir-managed Chart.yaml/values.yaml",
+      "matchManagers": ["helm-values", "helmv3"],
+      "matchFileNames": ["weknora/application.weknora-app.yaml", "vendored/weknora/**"],
+      "enabled": false
+    },
+    {
+      "description": "Group WeKnora chart vendir ref and frontend image bumps together",
+      "matchPackageNames": ["Tencent/WeKnora", "wechatopenai/weknora-ui"],
+      "groupName": "weknora"
     },
     {
       "description": "CNPG operator — vendored whole-release via vendir (not per-image)",

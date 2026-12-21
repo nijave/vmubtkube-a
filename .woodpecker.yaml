@@ -21,9 +21,11 @@
 # (.tmp/prom-objects.json). validate-pluto is
 # independent (it shells out to kubectl only, no schemas). vendir-sync waits for
 # the steps that read vendored/ (it rewrites those files in the shared
-# workspace); mirror-images and vendir-push both wait for vendir-sync
-# (mirror-images git-diffs the same workspace; vendir-push, PR-only, pushes
-# vendir-sync's commit back to the PR branch with the deploy key).
+# workspace); mirror-images, vendir-push, and weknora-static-checks wait for
+# vendir-sync (mirror-images git-diffs the same workspace; vendir-push,
+# PR-only, pushes vendir-sync's commit back to the PR branch with the deploy
+# key; weknora-static-checks reads the freshly synced vendored frontend
+# template).
 # verify-images is independent (no depends_on): it only git-diffs the
 # workspace and probes upstream registries with regctl, touching nothing the
 # other steps produce or consume.
@@ -209,6 +211,16 @@ steps:
       - wget -q -t 3 -T 30 -O /usr/local/bin/vendir "https://github.com/carvel-dev/vendir/releases/download/$VENDIR_VERSION/vendir-linux-amd64"
       - chmod +x /usr/local/bin/vendir
       - sh .ci/vendir-sync.sh
+
+  weknora-static-checks:
+    # renovate: datasource=docker depName=alpine/k8s
+    image: alpine/k8s:1.38.0
+    # After vendir-sync: on a Renovate bump the drift check must read the
+    # freshly synced vendored/weknora/frontend/nginx.conf.
+    depends_on: [vendir-sync]
+    commands:
+      - sh .ci/test/weknora-frontend-template.sh
+      - sh .ci/test/weknora-extension-versions.sh
 
   vendir-push:
     # renovate: datasource=docker depName=alpine/k8s

@@ -287,4 +287,51 @@ grep -q "ERROR: git diff against does-not-exist failed" "$TMP/out" \
   || fail "broken diff base error not reported"
 ok "broken diff base -> loud failure"
 
+# 9. CNPG imageName scalar and nested image.reference -> checked; an unrelated
+#    top-level reference field is not an image ref
+mkdir -p "$TMP/r9"
+make_repo "$TMP/r9"
+commit_at "$TMP/r9" app.yaml <<'EOF'
+kind: Cluster
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-minimal-trixie
+  postgresql:
+    extensions:
+      - name: pg_search
+        image:
+          reference: docker.io/paradedb/paradedb-extension:0.28.1-18-trixie
+      - name: vector
+        image:
+          reference: ghcr.io/cloudnative-pg/pgvector:0.9.0-18-trixie
+---
+kind: Database
+spec:
+  reference: example.com/not-an-image:1.0
+EOF
+commit_at "$TMP/r9" app.yaml <<'EOF'
+kind: Cluster
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  postgresql:
+    extensions:
+      - name: pg_search
+        image:
+          reference: docker.io/paradedb/paradedb-extension:0.28.2-18-trixie
+      - name: vector
+        image:
+          reference: ghcr.io/cloudnative-pg/pgvector:1.0.0-18-trixie
+---
+kind: Database
+spec:
+  reference: example.com/not-an-image:2.0
+EOF
+allow "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie" \
+  "docker.io/paradedb/paradedb-extension:0.28.2-18-trixie" \
+  "ghcr.io/cloudnative-pg/pgvector:1.0.0-18-trixie"
+run_verify "$TMP/r9"
+calls_is "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie" \
+  "docker.io/paradedb/paradedb-extension:0.28.2-18-trixie" \
+  "ghcr.io/cloudnative-pg/pgvector:1.0.0-18-trixie"
+ok "imageName scalar and image.reference map -> refs checked; top-level reference ignored"
+
 echo "all verify-images tests passed"

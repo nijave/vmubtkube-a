@@ -1,0 +1,61 @@
+# Valkey 9.2.2 for WeKnora, via the upstream valkey chart.
+# Design: docs/superpowers/specs/2026-12-19-weknora-design.md
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: weknora-valkey
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: weknora
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - PruneLast=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    retry:
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m0s
+      limit: 2
+  source:
+    repoURL: https://valkey.io/valkey-helm/
+    chart: valkey
+    # Leave image.tag unset so the chart tracks its appVersion (Valkey 9.2.2).
+    targetRevision: 1.1.1
+    helm:
+      releaseName: valkey
+      valuesObject:
+        fullnameOverride: valkey
+        deploymentStrategy: Recreate
+        auth:
+          enabled: true
+          # mittwald-generated Secret in weknora/secrets.yaml; key is the
+          # username ("default").
+          usersExistingSecret: weknora-valkey-auth
+          aclUsers:
+            default:
+              permissions: "~* &* +@all"
+        persistence:
+          enabled: true
+          size: 2Gi
+          storageClass: zfs-generic-iscsi-csi
+          annotations:
+            argocd.argoproj.io/sync-options: Prune=confirm
+        extraConfig: |
+          appendonly yes
+          appendfsync everysec
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
