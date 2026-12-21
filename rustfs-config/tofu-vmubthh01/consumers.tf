@@ -25,12 +25,6 @@ locals {
   }
 }
 
-# Adopt the pre-existing manually created bucket into the consumer resource.
-import {
-  to = minio_s3_bucket.consumer["volsync-snappymail"]
-  id = "volsync-snappymail"
-}
-
 # force_destroy stays false: removing a consumer whose bucket still holds
 # objects fails the apply instead of deleting data.
 resource "minio_s3_bucket" "consumer" {
@@ -92,29 +86,4 @@ resource "kubernetes_secret_v1" "consumer" {
     AWS_REGION            = "us-east-1"
     BUCKET                = minio_s3_bucket.consumer[each.key].bucket
   }
-}
-
-moved {
-  from = minio_s3_bucket.bucket["volsync-papra"]
-  to   = minio_s3_bucket.consumer["volsync-papra"]
-}
-
-moved {
-  from = minio_s3_bucket.bucket["volsync-radarr"]
-  to   = minio_s3_bucket.consumer["volsync-radarr"]
-}
-
-moved {
-  from = minio_s3_bucket.bucket["volsync-vikunja"]
-  to   = minio_s3_bucket.consumer["volsync-vikunja"]
-}
-
-moved {
-  from = minio_s3_bucket.bucket["volsync-sonarr"]
-  to   = minio_s3_bucket.consumer["volsync-sonarr"]
-}
-
-moved {
-  from = minio_s3_bucket.bucket["volsync-sabnzbd"]
-  to   = minio_s3_bucket.consumer["volsync-sabnzbd"]
 }
