@@ -11,18 +11,9 @@ Synced/Healthy. No manifest changes came out of the audit.
 
 Use these defaults when adding or refactoring policy on this cluster:
 
-- **Prefer Istio `AuthorizationPolicy` over Calico `NetworkPolicy` whenever
-  the rule can be expressed and enforced by Istio.** For traffic between
-  ambient-enrolled workloads, make an Istio L4 `ALLOW` policy on the workload
-  port with source principals/namespaces the primary allowlist, backed by
-  ambient HBONE/SPIFFE identity. Do not add a new Calico `NetworkPolicy` just
-  to duplicate an application-level allow rule that Istio can enforce. Use
-  Calico `NetworkPolicy` only for legacy cases or where Istio and native
-  application features cannot express or enforce the requirement — for
-  example, link-local kubelet probe SNAT (`169.254.7.127/32`), the HBONE outer
-  port (`15008`), or unmeshed/plaintext boundary clients with no SPIFFE
-  identity. Keep the required probe and `15008` NetworkPolicy rules even when
-  an `AuthorizationPolicy` protects the inner workload port.
+- **Istio `AuthorizationPolicy` is the only access policy on a meshed
+  workload; Calico `NetworkPolicy` has narrow, defined roles.** See
+  "NetworkPolicy and AuthorizationPolicy pattern" at the end of this section.
 - **Prefer Istio for service-to-service communication, especially between
   services/microservices in the same application.** A service may support
   pod-to-pod communication for internal clustering through plaintext, an API
@@ -64,6 +55,78 @@ Use these defaults when adding or refactoring policy on this cluster:
   `envoy-allow-all` policy only keeps meshed callers working under the
   mesh-wide default deny) or a namespace-wide
   `PeerAuthentication: STRICT` where unmeshed external traffic must pass.
+
+### NetworkPolicy and AuthorizationPolicy pattern
+
+These are rules, not preferences. Apply them to every new or refactored
+policy on this cluster.
+
+1. **One policy layer per workload.** A workload is either meshed or it is
+   not.
+2. **Meshed workload** (ambient-enrolled, inbound captured by ztunnel): an
+   Istio `AuthorizationPolicy` with action `ALLOW`, source `principals`, and
+   destination `ports` is the only access policy. It gets no Kubernetes or
+   Calico `NetworkPolicy`. Why: NetworkPolicy is enforced on the host outside
+   the pod, so for meshed traffic Calico sees only the outer HBONE port
+   `15008` — never the workload port or the identity. A pod-label selector is
+   not an identity. And a rule that pairs the app port with `15008` lets
+   plaintext through to the app port if ztunnel capture is ever lost, so the
+   second layer fails open exactly where it was meant to help.
+3. **Mesh-wide default deny.** An `AuthorizationPolicy` with an empty spec in
+   the root namespace `istio-system` (`allow-nothing`) makes every enrolled
+   workload deny by default. A workload that is enrolled but matched by no
+   ALLOW policy is therefore closed, not open. Every enrolled workload needs
+   its own ALLOW policy before or with enrollment. Removing a workload's
+   ALLOW policy now denies its traffic instead of opening it.
+4. **NetworkPolicy remains only in these cases:**
+   - **(a) Unmeshed workload:** NetworkPolicy is its only layer; write it as
+     before.
+   - **(b) Transitional:** a meshed workload that still has an unmeshed caller
+     admitted through a PodCIDR-wide `ipBlocks` rule (`192.168.224.0/20`;
+     today Prometheus scrapes and the CNPG operator status API). The
+     NetworkPolicy source selector is the only thing narrowing that port to
+     the real caller, so keep the NetworkPolicy until the caller is enrolled
+     and the `ipBlock` is replaced by a principal. While such a
+     NetworkPolicy exists it must also allow TCP `15008` from the meshed
+     callers and `169.254.7.127/32` (the kubelet probe SNAT address), or
+     meshed traffic and probes break.
+   - **(c) Boundary workload** with the
+     `ambient.istio.io/bypass-inbound-capture: "true"` annotation (Contour
+     Envoy, the WeKnora frontend): plaintext inbound from clients outside
+     the mesh skips ztunnel, so Istio policy does not apply to it; a
+     NetworkPolicy is the only way to restrict its ports. Inbound HBONE from
+     meshed callers is still policy-checked by ztunnel, so these workloads
+     carry an allow-all `AuthorizationPolicy` (one empty rule) to stay
+     reachable under the mesh-wide default deny.
+5. **Order for moving a workload off NetworkPolicy:** enroll every caller,
+   then make the `AuthorizationPolicy` principal-only (no `ipBlocks`), then
+   delete the NetworkPolicy. Never delete the NetworkPolicy while an
+   `ipBlock` rule is the only Istio rule for a port.
+6. **Enrollment target is the namespace.** Label the Namespace
+   `istio.io/dataplane-mode: ambient`, with a pod-level
+   `istio.io/dataplane-mode: none` opt-out for the rare pod that must stay
+   out. With pod-level labels, a chart or template change can silently drop
+   the label and un-enroll a pod. Current state: pod-level labels everywhere
+   and no namespace is labeled. Switch a namespace only after every pod in it
+   has an ALLOW policy. `hostNetwork` pods are never captured by ambient.
+7. **When Istio is unhealthy:** if ztunnel is down on a node, the in-pod
+   redirect rules stay in place with nothing listening, so traffic to and
+   from enrolled pods on that node fails closed. On new nodes, istiod's node
+   untaint controller removes the `cni.istio.io/not-ready` taint only once
+   istio-cni and ztunnel are Ready on the node; the controller never adds the
+   taint, so nodes must register with it through kubelet configuration, which
+   is managed outside this repository. Residual accepted risk: loss of the
+   in-pod capture rules on an already-running pod after an unplanned node
+   reboot leaves that pod unmeshed until it is recreated; istio-cni runs with
+   `AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"` to repair this, and kured
+   drains nodes for planned reboots.
+
+| Workload | AuthorizationPolicy | NetworkPolicy |
+|---|---|---|
+| Meshed, only meshed callers | `ALLOW` with `principals` + `ports` | None |
+| Meshed, unmeshed `ipBlock` caller (rule 4b) | `ALLOW` with `principals` + `ports`, plus the transitional `ipBlock` rule | Kept until the caller is enrolled; must allow `15008` from meshed callers and `169.254.7.127/32` |
+| Boundary, `bypass-inbound-capture` (rule 4c) | Allow-all (one empty rule) | Restricts the plaintext ports |
+| Unmeshed | None | Only layer; write as before |
 
 ## 1. Enrolled workloads and identities
 
@@ -358,17 +421,19 @@ Full uninstall (only after every enrollment is reverted):
   non-mesh traffic from the external `envoy-lb` (protected by
   Contour/application TLS and client certificates, not Istio mTLS); the
   certless route should still return 403 with `x-envoy-response-flags: UAEX`.
-- **Keep required `15008` ports attached to the existing source-specific
-  rules** and **allow `169.254.7.127/32` before enrolling any new pod**;
-  never add a from-less/open `15008` rule, and never enroll a pod whose
-  NetworkPolicy lacks the link-local probe allowance (its HTTP probes will
-  fail).
+- **`15008` and `169.254.7.127/32` rules matter only where a NetworkPolicy
+  still exists** (transitional rule 4b in the pattern above). There, keep
+  `15008` on the source-specific rules — never a from-less/open `15008` rule
+  — and allow `169.254.7.127/32` for kubelet probes. A meshed workload with
+  no NetworkPolicy needs neither.
 - **Negative probes must record the denial layer** (ztunnel policy log vs any
   Calico evidence) rather than assuming which layer saw the HBONE flow.
-- **Prefer Istio policy and treat Calico as the legacy/gap fallback** (see
-  Policy selection guidance above): use Calico `NetworkPolicy` only for
-  non-meshed/plaintext traffic and gaps Istio cannot cover. For meshed HBONE it
-  only gates which labels may open `15008` and cannot enforce the inner port.
+- **Calico `NetworkPolicy` appears only in the pattern's NetworkPolicy
+  cases** (see "NetworkPolicy and AuthorizationPolicy pattern" above):
+  unmeshed workloads, transitional `ipBlock` callers, and
+  `bypass-inbound-capture` boundary workloads. For meshed HBONE traffic
+  Calico sees only the outer port `15008`; it cannot enforce the inner port
+  or the identity.
 - **Calico `workloadSourceSpoofing` is left at its default** (`Disabled`)
   because Istio 1.32.2 adds no `cni.projectcalico.org/allowedSourcePrefixes`
   annotation to any pod, so `Any` would exempt nothing while letting any pod
