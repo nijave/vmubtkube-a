@@ -53,6 +53,16 @@ spec:
           limits:
             cpu: 1000m
             memory: 1Gi
+        # Node untaint controller: istiod removes the cni.istio.io/not-ready
+        # taint from a node once istio-cni and ztunnel are both Ready there
+        # (PILOT_NODE_UNTAINT_CHECK_ZTUNNEL defaults to true in ambient), so
+        # workload pods cannot schedule onto a new node before ambient capture
+        # works. The controller only removes the taint; nodes must register
+        # with it (kubelet --register-with-taints=cni.istio.io/not-ready=:NoSchedule,
+        # set in the node bootstrap config outside this repository). Until
+        # they do, this is inert apart from granting istiod `patch` on nodes.
+        taint:
+          enabled: true
         # Tracing via the central OpenTelemetry collector in `monitoring`
         # (OTLP gRPC :4317). TLS verification of the collector cert happens in
         # the DestinationRule (istio-tracing.yaml), not here.
