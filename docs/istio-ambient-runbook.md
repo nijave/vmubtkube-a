@@ -7,6 +7,62 @@ section 3 ran read-only on 2026-12-21, after PR #1807 (Vikunja
 AuthorizationPolicy) merged and the ArgoCD root app `vmubtkube-a` was
 Synced/Healthy. No manifest changes came out of the audit.
 
+## Policy selection guidance
+
+Use these defaults when adding or refactoring policy on this cluster:
+
+- **Prefer Istio `AuthorizationPolicy` over Calico `NetworkPolicy` whenever
+  the rule can be expressed and enforced by Istio.** For traffic between
+  ambient-enrolled workloads, make an Istio L4 `ALLOW` policy on the workload
+  port with source principals/namespaces the primary allowlist, backed by
+  ambient HBONE/SPIFFE identity. Do not add a new Calico `NetworkPolicy` just
+  to duplicate an application-level allow rule that Istio can enforce. Use
+  Calico `NetworkPolicy` only for legacy cases or where Istio and native
+  application features cannot express or enforce the requirement — for
+  example, link-local kubelet probe SNAT (`169.254.7.127/32`), the HBONE outer
+  port (`15008`), or unmeshed/plaintext boundary clients with no SPIFFE
+  identity. Keep the required probe and `15008` NetworkPolicy rules even when
+  an `AuthorizationPolicy` protects the inner workload port.
+- **Prefer Istio for service-to-service communication, especially between
+  services/microservices in the same application.** A service may support
+  pod-to-pod communication for internal clustering through plaintext, an API
+  key, mTLS, TLS plus an API key, or similar modes. When the vendor does not
+  require application-level protection for in-cluster traffic, prefer leaving
+  the internal listener plaintext/no-auth and relying on Istio
+  `PeerAuthentication`/`AuthorizationPolicy` for transport identity and L4
+  access control, instead of configuring application TLS or credentials just
+  for internal hops. If the vendor specifies otherwise — for example, its
+  documentation says plaintext is only for development/testing, or production
+  requires mTLS or API keys — defer to the vendor's direction and add Istio
+  policy on top rather than weakening it.
+- **Use external-dns-managed hostnames for cluster-external or mixed
+  internal/external traffic.** Every externally reachable or mixed
+  internal/external service must be published through an external-dns managed
+  hostname: use the `k8s.somemissing.info` zone for "local" access (LAN,
+  client-access VPN, site-to-site VPN) and the `apps.somemissing.info` zone for
+  "internet" access. Do not expose these services through ad-hoc ClusterIPs,
+  pod IPs, or unmanaged hostnames.
+- **Internet-facing traffic uses the mTLS pattern by default.** Services on
+  `apps.somemissing.info` must use the established mTLS pattern (Contour
+  `HTTPProxy` `tls.clientValidation` against the homelab CA/CRL, plus
+  `python-envoy-authz` where needed) unless the service is explicitly
+  requested to be public or to not require mTLS. Because
+  `apps.somemissing.info` uses split-horizon DNS and the router also performs
+  NAT hairpin, every public hostname also needs a matching CNAME in
+  `~/Documents/workspace/code/configuration/dnsimple` to resolve from the
+  internet; the external-dns record alone is not sufficient.
+- **Use server TLS and authentication on both zones.** Every hostname in
+  `k8s.somemissing.info` or `apps.somemissing.info` must serve TLS using a
+  Let's Encrypt certificate managed by cert-manager, and must have
+  authentication enabled when supported by the software unless explicitly
+  requested to be public.
+- **Keep boundary constraints intact.** This preference applies to
+  service-to-service paths and does not change the external-ingress rules in
+  section 6: Envoy ingress must keep accepting non-mesh traffic from
+  `envoy-lb` under Contour/application TLS and client-certificate protection,
+  so do not add an `AuthorizationPolicy` to Envoy ingress or a namespace-wide
+  `PeerAuthentication: STRICT` where unmeshed external traffic must pass.
+
 ## 1. Enrolled workloads and identities
 
 Enrollment is pod-level only (`istio.io/dataplane-mode: ambient` on the pod
