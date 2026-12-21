@@ -125,6 +125,12 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: python-envoy-authz
+  namespace: projectcontour
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -142,8 +148,10 @@ spec:
     metadata:
       labels:
         app: python-envoy-authz
+        istio.io/dataplane-mode: ambient
     spec:
       automountServiceAccountToken: false
+      serviceAccountName: python-envoy-authz
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -497,8 +505,9 @@ spec:
 #   5000 gRPC ext_authz  only Contour's Envoy (the mTLS front door)
 #   5001 OP HTTPS        only Vikunja (federation client)
 #
-# Egress stays unrestricted. Kubelet probes still work: Calico always allows
-# traffic from a node to its own pods (same reliance as nats-networkpolicy.yaml).
+# Egress stays unrestricted. Ambient HBONE is tunneled over TCP 15008; add 15008
+# to each existing source-specific rule instead of opening it to all sources.
+# Kubelet probes are SNATed to 169.254.7.127, so allow that link-local address too.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -521,6 +530,8 @@ spec:
       ports:
         - protocol: TCP
           port: 5000
+        - protocol: TCP
+          port: 15008
     - from:
         - namespaceSelector:
             matchLabels:
@@ -532,3 +543,8 @@ spec:
       ports:
         - protocol: TCP
           port: 5001
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
