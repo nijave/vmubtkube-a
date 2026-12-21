@@ -83,3 +83,6 @@ consumers:
   cnpg-immich:
     namespace: immich
     access: readwrite
+  cnpg-woodpecker:
+    namespace: woodpecker
+    access: readwrite
