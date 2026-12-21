@@ -144,7 +144,13 @@ directories:
 
   # WeKnora chart source. The chart is not published to a Helm repository;
   # vendor helm/ from the release tag and pin the app version separately.
-  - path: vendored/weknora/base
+  # WeKnora is an upstream chart we patch locally (podLabels on app/docreader
+  # pod templates for Istio ambient enrollment). Like Vikunja above, it fetches
+  # into a plain upstream/ staging directory, and vendored/weknora/base is a
+  # plain, non-vendir directory of symlinks into upstream/ with locally patched
+  # copies of templates/app.yaml and templates/docreader.yaml — so vendir sync
+  # never wipes the local template overlays.
+  - path: vendored/weknora/upstream
     contents:
       - path: .
         git:
