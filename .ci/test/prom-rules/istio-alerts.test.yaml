@@ -1,0 +1,329 @@
+# Unit tests for istio-alerts.yaml's PrometheusRule "istio-alerts".
+# Run: sh .ci/validate-prom-rules.sh
+rule_files: [monitoring/istio-alerts.yaml]
+evaluation_interval: 1m
+# rate(...[1m]) rules need several samples inside their left-open 1m window,
+# so tests exercising them run at a 15s step (per-test interval overrides the
+# evaluation_interval); 5m-window rules keep the 1m step.
+tests:
+  # Healthy control plane plus modest waypoint traffic: all eight alerts stay
+  # quiet. Includes a high-rate reporter="destination" series, which the
+  # reporter=~"source|waypoint" filters must ignore.
+  - name: healthy control plane and modest waypoint traffic are quiet
+    interval: 15s
+    input_series:
+      - series: 'istio_build{component="pilot",job="istiod",version="1.32.0"}'
+        values: '1+0x120'
+      - series: 'pilot_duplicate_envoy_clusters{job="istiod"}'
+        values: '0+0x120'
+      - series: 'pilot_xds_push_errors{job="istiod"}'
+        values: '0+2x120'
+      - series: 'pilot_xds_pushes{job="istiod"}'
+        values: '0+2000x120'
+      - series: 'istio_requests_total{reporter="waypoint",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+6000x120'
+      - series: 'istio_requests_total{reporter="destination",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+600000x120'
+      - series: 'istio_request_duration_milliseconds_sum{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+50000x120'
+      - series: 'istio_request_duration_milliseconds_count{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+1000x120'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="100"}'
+        values: '0+50x120'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="500"}'
+        values: '0+90x120'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="1000"}'
+        values: '0+100x120'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="+Inf"}'
+        values: '0+100x120'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: IstioControlPlaneComponentDown, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioPilotDuplicateEntry, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioPilotHighPushErrorRate, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioHighTotalRequestRate, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioHigh4xxErrorRate, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioHighRequestLatency, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioLatency99Percentile, exp_alerts: []}
+
+  # absent() sees no pilot series at all: pending at once, firing after
+  # for: 1m. Per-target scrape failures are scrape-failure-alerts' job.
+  - name: no pilot series raises control plane down after 1m
+    interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - {eval_time: 0m, alertname: IstioControlPlaneComponentDown, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioControlPlaneComponentDown
+        exp_alerts:
+          - exp_labels: {severity: critical, component: pilot}
+            exp_annotations:
+              summary: "Istio control plane (istiod) has stopped reporting."
+              description: "No istio_build{component=\"pilot\"} series exists, so every istiod replica has disappeared from service discovery. Service discovery, configuration propagation and traffic management are affected. Check the istiod pods in namespace istio-system. absent() only fires when all replicas are gone; a single replica down or a failing scrape is covered by scrape-failure-alerts.yaml (up == 0)."
+
+  # for: 0m — the duplicate-cluster alert fires as soon as the counter shows
+  # any duplicate.
+  - name: duplicate envoy clusters fire immediately
+    interval: 1m
+    input_series:
+      - series: 'istio_build{component="pilot",job="istiod",version="1.32.0"}'
+        values: '1+0x60'
+      - series: 'pilot_duplicate_envoy_clusters{job="istiod"}'
+        values: '2+0x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IstioPilotDuplicateEntry
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Istio Pilot reports 2 duplicate Envoy cluster(s)."
+              description: "istiod has detected 2 duplicate Envoy clusters, usually caused by misconfigured DestinationRules or ServiceEntries. Check recent changes to those resources and the istiod logs."
+
+  - name: zero duplicate envoy clusters stays quiet
+    interval: 1m
+    input_series:
+      - series: 'istio_build{component="pilot",job="istiod",version="1.32.0"}'
+        values: '1+0x60'
+      - series: 'pilot_duplicate_envoy_clusters{job="istiod"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioPilotDuplicateEntry, exp_alerts: []}
+
+  # 10% of XDS pushes failing: pending at the first rate (1m), firing after
+  # for: 1m.
+  - name: high XDS push error rate fires after 1m
+    interval: 15s
+    input_series:
+      - series: 'istio_build{component="pilot",job="istiod",version="1.32.0"}'
+        values: '1+0x60'
+      - series: 'pilot_xds_push_errors{job="istiod"}'
+        values: '0+20x60'
+      - series: 'pilot_xds_pushes{job="istiod"}'
+        values: '0+200x60'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: IstioPilotHighPushErrorRate, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioPilotHighPushErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Istio Pilot XDS push error rate is 10.0% (> 5%)."
+              description: "More than 5% of istiod's XDS pushes are failing, so proxies may be running stale configuration. Check the istiod logs for push errors and any recently changed Istio config."
+
+  - name: healthy XDS push error rate stays quiet
+    interval: 15s
+    input_series:
+      - series: 'istio_build{component="pilot",job="istiod",version="1.32.0"}'
+        values: '1+0x60'
+      - series: 'pilot_xds_push_errors{job="istiod"}'
+        values: '0+2x60'
+      - series: 'pilot_xds_pushes{job="istiod"}'
+        values: '0+200x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioPilotHighPushErrorRate, exp_alerts: []}
+
+  # The "and denominator > 0" guard: with no pushes at all the ratio is +Inf,
+  # but the guard keeps the alert quiet.
+  - name: zero XDS pushes keeps push error rate quiet
+    interval: 15s
+    input_series:
+      - series: 'istio_build{component="pilot",job="istiod",version="1.32.0"}'
+        values: '1+0x60'
+      - series: 'pilot_xds_push_errors{job="istiod"}'
+        values: '0+20x60'
+      - series: 'pilot_xds_pushes{job="istiod"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioPilotHighPushErrorRate, exp_alerts: []}
+
+  # 10000 req/s from a waypoint: pending at the first rate (1m), firing after
+  # for: 2m.
+  - name: high waypoint request rate fires after 2m
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="waypoint",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+600000x60'
+    alert_rule_test:
+      - {eval_time: 2m, alertname: IstioHighTotalRequestRate, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioHighTotalRequestRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Mesh request rate is 10000.00 req/s (> 1000)."
+              description: "The mesh is serving more than 1000 requests per second, as reported by source proxies and waypoints. Unexpected if nothing should generate that load; find the talkative source with istio_requests_total."
+
+  - name: low waypoint request rate stays quiet
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="waypoint",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+6000x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioHighTotalRequestRate, exp_alerts: []}
+
+  # 1 in 6 responses is a 404: 16.7% > 5%, firing after for: 1m.
+  - name: high 4xx rate fires after 1m
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="waypoint",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+50000x60'
+      - series: 'istio_requests_total{reporter="waypoint",response_code="404",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+10000x60'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: IstioHigh4xxErrorRate, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioHigh4xxErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Mesh 4xx rate is 16.7% (> 5%)."
+              description: "More than 5% of mesh requests return HTTP 4xx, as reported by source proxies and waypoints. Usually client-side: bad requests, expired auth, rate limiting or scanners. Group istio_requests_total by response_code to find the source."
+
+  - name: low 4xx rate stays quiet
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="waypoint",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+50000x60'
+      - series: 'istio_requests_total{reporter="waypoint",response_code="404",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+1000x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioHigh4xxErrorRate, exp_alerts: []}
+
+  # Same shape as the 4xx rule with a 503.
+  - name: high 5xx rate fires after 1m
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="waypoint",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+50000x60'
+      - series: 'istio_requests_total{reporter="waypoint",response_code="503",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+10000x60'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioHigh5xxErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Mesh 5xx rate is 16.7% (> 5%)."
+              description: "More than 5% of mesh requests return HTTP 5xx, as reported by source proxies and waypoints. Server-side errors: check the destination workloads behind the failing routes."
+
+  - name: low 5xx rate stays quiet
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="waypoint",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+50000x60'
+      - series: 'istio_requests_total{reporter="waypoint",response_code="503",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+1000x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
+
+  # 500ms average latency: pending at the first rate (1m), firing after
+  # for: 1m.
+  - name: high average latency fires after 1m
+    interval: 15s
+    input_series:
+      - series: 'istio_request_duration_milliseconds_sum{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+500000x60'
+      - series: 'istio_request_duration_milliseconds_count{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+1000x60'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: IstioHighRequestLatency, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioHighRequestLatency
+        exp_alerts:
+          - exp_labels: {severity: warning, reporter: waypoint, destination_canonical_service: httpbin, destination_workload_namespace: default}
+            exp_annotations:
+              summary: "Average latency to httpbin (default) is 500ms (> 100ms)."
+              description: "Requests to this destination average over 100ms, as reported by source proxies and waypoints. Check the destination workload's health and the path between source and destination."
+
+  - name: fast average latency stays quiet
+    interval: 15s
+    input_series:
+      - series: 'istio_request_duration_milliseconds_sum{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+50000x60'
+      - series: 'istio_request_duration_milliseconds_count{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+1000x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioHighRequestLatency, exp_alerts: []}
+
+  # The "and count rate > 0" guard: a sum series with no matching request
+  # count is +Inf average latency but must stay quiet.
+  - name: zero request count keeps latency quiet
+    interval: 15s
+    input_series:
+      - series: 'istio_request_duration_milliseconds_sum{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+500000x60'
+      - series: 'istio_request_duration_milliseconds_count{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioHighRequestLatency, exp_alerts: []}
+
+  # p99 of the bucket rates lands at 5000ms: firing after for: 1m.
+  - name: p99 latency above 1s fires after 1m
+    interval: 15s
+    input_series:
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="100"}'
+        values: '0+10x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="500"}'
+        values: '0+30x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="1000"}'
+        values: '0+50x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="5000"}'
+        values: '0+99x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="+Inf"}'
+        values: '0+100x60'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: IstioLatency99Percentile, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioLatency99Percentile
+        exp_alerts:
+          - exp_labels: {severity: warning, destination_canonical_service: httpbin, destination_workload_namespace: default}
+            exp_annotations:
+              summary: "p99 latency to httpbin (default) is 5000ms (> 1000ms)."
+              description: "The 99th percentile of request latency to this destination exceeds one second, as reported by source proxies and waypoints. A small tail of very slow requests can dominate the p99; check the destination workload and route/timeout config."
+
+  - name: p99 latency below 1s stays quiet
+    interval: 15s
+    input_series:
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="100"}'
+        values: '0+50x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="500"}'
+        values: '0+90x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="1000"}'
+        values: '0+100x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="+Inf"}'
+        values: '0+100x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioLatency99Percentile, exp_alerts: []}
+
+  # Ambient mesh: waypoints report reporter="waypoint" and sidecars/sources
+  # report reporter="source". A reporter="destination"-only series must not
+  # trigger the request-rate or latency rules, which filter
+  # reporter=~"source|waypoint".
+  - name: destination-only reporter does not trigger request or latency alerts
+    interval: 15s
+    input_series:
+      - series: 'istio_requests_total{reporter="destination",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+600000x60'
+      - series: 'istio_request_duration_milliseconds_sum{reporter="destination",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+500000x60'
+      - series: 'istio_request_duration_milliseconds_count{reporter="destination",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
+        values: '0+1000x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="destination",destination_canonical_service="httpbin",destination_workload_namespace="default",le="100"}'
+        values: '0+10x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="destination",destination_canonical_service="httpbin",destination_workload_namespace="default",le="500"}'
+        values: '0+30x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="destination",destination_canonical_service="httpbin",destination_workload_namespace="default",le="1000"}'
+        values: '0+50x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="destination",destination_canonical_service="httpbin",destination_workload_namespace="default",le="5000"}'
+        values: '0+99x60'
+      - series: 'istio_request_duration_milliseconds_bucket{reporter="destination",destination_canonical_service="httpbin",destination_workload_namespace="default",le="+Inf"}'
+        values: '0+100x60'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: IstioHighTotalRequestRate, exp_alerts: []}
+      - {eval_time: 5m, alertname: IstioHigh4xxErrorRate, exp_alerts: []}
+      - {eval_time: 5m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
+      - {eval_time: 5m, alertname: IstioHighRequestLatency, exp_alerts: []}
+      - {eval_time: 5m, alertname: IstioLatency99Percentile, exp_alerts: []}
