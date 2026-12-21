@@ -59,7 +59,7 @@ jq -n --arg name "$name" --arg ns "$ns" --argjson labels "$labels_json" --arg sa
          volumes:$volumes,
          containers:[{name:"probe", image:$image, command:["sh","-c",$cmd], volumeMounts:$mounts}]}}}}' \
   | kubectl -n "$ns" apply -f -
-for i in $(seq 1 60); do
+for i in $(seq 1 150); do
   succeeded=$(kubectl -n "$ns" get job "$name" -o jsonpath='{.status.succeeded}' 2>/dev/null || true)
   failed=$(kubectl -n "$ns" get job "$name" -o jsonpath='{.status.failed}' 2>/dev/null || true)
   if [ "${succeeded:-0}" -ge 1 ] || [ "${failed:-0}" -ge 1 ]; then break; fi
@@ -509,7 +509,7 @@ kubectl kustomize vendored/contour | rg -n 'python-envoy-authz|vikunja\.default|
 curl -sk -o /dev/null -w '%{http_code}\n' --max-time 10 https://vikunja.apps.somemissing.info/
 # Expected: 401 (existing Contour ext_authz path unchanged).
 ```
-If CNI chain smoke fails, stop and revert PR 1; do not proceed to Task 2.
+If CNI chain smoke fails, stop and revert PR 1; do not proceed to Task 2. Before treating smoke failures as CNI failures, verify the smoke pods are Running (not ImagePullBackOff/ErrImagePull for the busybox mirror tag); a missing mirror tag is not a CNI fault.
 
 - [ ] **Step 11: Rollback reference (only if needed)**
 
@@ -609,7 +609,7 @@ kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-po
 PF_PID=$!
 sleep 1
 curl -fsS http://127.0.0.1:15000/config_dump | jq -r '.workloads[] | select(.namespace == "projectcontour" and .serviceAccount == "envoy") | [.name, .serviceAccount, .protocol] | @tsv'
-# Expected: 5 envoy rows, all protocol HBONE.
+# Expected: 5 envoy rows, all protocol HBONE. One ztunnel dump serializes the cluster-wide workload store; if rows are missing, repeat on the ztunnel pod on each node hosting an Envoy pod before concluding enrollment failed.
 curl -fsS http://127.0.0.1:15000/config_dump | jq -r '.workloads[] | select(.namespace == "projectcontour" and .serviceAccount == "python-envoy-authz" and .protocol == "HBONE") | .name'
 # Expected: no output (authz is still unmeshed).
 kill "$PF_PID"; wait "$PF_PID" 2>/dev/null || true
@@ -770,8 +770,10 @@ curl -fsS http://127.0.0.1:15000/config_dump | jq -r '.workloads[] | select(.nam
 curl -fsS http://127.0.0.1:15000/config_dump | jq -r '.workloads[] | select(.namespace == "projectcontour" and .serviceAccount == "python-envoy-authz" and .protocol == "HBONE") | .name'
 # Expected: no output (authz still unmeshed).
 kill "$PF_PID"; wait "$PF_PID" 2>/dev/null || true
-kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'src.identity="spiffe://cluster.local/ns/projectcontour/sa/envoy"|dst.identity="spiffe://cluster.local/ns/default/sa/vikunja"|dst.hbone_addr="[^"]*:3456"'
+kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'src[.]identity="spiffe://cluster[.]local/ns/projectcontour/sa/envoy"|dst[.]identity="spiffe://cluster[.]local/ns/default/sa/vikunja"' | grep -E 'dst[.]hbone_addr=[^ ]*:3456'
 # Expected: Envoy -> Vikunja access-log lines with identities and port 3456.
+# ztunnel logfmt quotes identity fields and leaves dst.hbone_addr unquoted; these
+# patterns match one real line and prove the identity/port, not just HTTP reachability.
 ```
 Also verify with a valid homelab client certificate that Vikunja loads over Contour and that OIDC login/federation works (authz is still unmeshed, so authz→Vikunja and Vikunja→authz are plaintext and Calico permits `3456`/`5001`). Verify Postgres connectivity with an authenticated, DB-backed Vikunja API call (e.g. `/api/v1/projects` with a user token); `/api/v1/info` alone is not proof of Postgres connectivity (`verify-full` TLS). Other routes such as `sleep.apps.somemissing.info` with a valid client certificate should remain healthy, and `kubectl -n istio-system get ds ztunnel` should stay 8/8 Ready.
 
@@ -868,6 +870,13 @@ curl -sk --cert "$CLIENT_CERT" --key "$CLIENT_KEY" -o /dev/null -w '%{http_code}
 # Expected: normal HTTP response unchanged; verify OIDC login and DB-backed API also still work.
 kubectl -n projectcontour get pods -l app=python-envoy-authz -o wide
 # Expected: authz pods still Running/Ready, unmeshed.
+ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
+kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+PF_PID=$!
+sleep 1
+curl -fsS http://127.0.0.1:15000/config_dump | jq -r '.workloads[] | select(.namespace == "projectcontour" and .serviceAccount == "python-envoy-authz" and .protocol == "HBONE") | .name'
+# Expected: no output (authz still unmeshed; pre-staged policy is inert).
+kill "$PF_PID"; wait "$PF_PID" 2>/dev/null || true
 ```
 Repeat the caller inventory before enrolling authz; if any unexpected caller uses authz `:5000` or `:5001`, stop and resolve it before Task 5:
 ```bash
@@ -1031,8 +1040,8 @@ Positive authz→Vikunja identity test (both are now ambient; no Vikunja policy 
 ```
 Prove HBONE identity/ports from ztunnel logs (not just HTTP reachability):
 ```bash
-kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'src.identity="spiffe://cluster.local/ns/projectcontour/sa/(envoy|python-envoy-authz)"|dst.identity="spiffe://cluster.local/ns/(projectcontour/sa/python-envoy-authz|default/sa/vikunja)"|dst.hbone_addr="[^"]*:(5000|5001|3456)"'
-# Expected: access-log lines for Envoy -> authz:5000, Vikunja -> authz:5001, and authz -> Vikunja:3456 with expected identities/directions.
+kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'src[.]identity="spiffe://cluster[.]local/ns/projectcontour/sa/(envoy|python-envoy-authz)"|dst[.]identity="spiffe://cluster[.]local/ns/(projectcontour/sa/python-envoy-authz|default/sa/vikunja)"' | grep -E 'dst[.]hbone_addr=[^ ]*:(5000|5001|3456)'
+# Expected: access-log lines for Envoy -> authz:5000, Vikunja -> authz:5001, and authz -> Vikunja:3456 with expected identities/directions (identities quoted, dst.hbone_addr unquoted in ztunnel logfmt).
 ```
 Positive probe check after policy activation:
 ```bash
@@ -1081,6 +1090,8 @@ chmod 600 /tmp/istio-authz-ca.crt
 # Confirm destination ztunnel deny evidence for the negative probes; record identities/ports, not certificates.
 kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'allow policies exist, but none allowed' || true
 # Expected: destination-ztunnel policy-denial lines; inspect/record actual identities and ports.
+# Record which layer denied each probe (ztunnel policy logs and any Calico evidence); do not claim
+# Calico enforces the inner port for HBONE traffic unless the observed evidence confirms it.
 
 # Cleanup the temporary public CA secret and local copy.
 kubectl -n default delete secret istio-probe-authz-ca --ignore-not-found
@@ -1185,8 +1196,8 @@ curl -sk --cert "$CLIENT_CERT" --key "$CLIENT_KEY" -o /dev/null -w '%{http_code}
 # Expected: normal HTTP response, proving Envoy -> Vikunja still works.
 /tmp/istio-probe-job.sh vikunja-authz-allow projectcontour 'app=python-envoy-authz,istio.io/dataplane-mode=ambient' python-envoy-authz registry.apps.nickv.me/library/busybox:1.38.0 'wget -T 10 -qO- http://vikunja.default.svc.cluster.local/api/v1/info'
 # Expected: Job succeeded and returns Vikunja info JSON.
-kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'src.identity="spiffe://cluster.local/ns/projectcontour/sa/(envoy|python-envoy-authz)"|dst.identity="spiffe://cluster.local/ns/default/sa/vikunja"|dst.hbone_addr="[^"]*:3456"'
-# Expected: Envoy and authz identities to Vikunja identity on port 3456; record actual lines/direction.
+kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'src[.]identity="spiffe://cluster[.]local/ns/projectcontour/sa/(envoy|python-envoy-authz)"|dst[.]identity="spiffe://cluster[.]local/ns/default/sa/vikunja"' | grep -E 'dst[.]hbone_addr=[^ ]*:3456'
+# Expected: Envoy and authz identities to Vikunja identity on port 3456; record actual lines/direction (identities quoted, dst.hbone_addr unquoted).
 ```
 Also verify with a valid homelab client certificate that OIDC login/federation works and an authenticated, DB-backed Vikunja API call (e.g. `/api/v1/projects` with a user token) succeeds; `/api/v1/info` alone is not proof of Postgres connectivity (`verify-full` TLS). Confirm Vikunja and authz pods remain Ready, `kubectl get httpproxy -A` shows all Valid True, and other Contour routes remain healthy.
 
@@ -1208,6 +1219,8 @@ Run Job-owned ambient/plaintext probes with Calico-admitted labels but the wrong
 
 kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=5m --tail=500 | grep -E 'allow policies exist, but none allowed' || true
 # Expected: destination-ztunnel policy-denial lines; inspect/record actual identities/ports.
+# Record which layer denied each probe (ztunnel policy logs and any Calico evidence); do not claim
+# Calico enforces the inner port for HBONE traffic unless observed evidence confirms it.
 kubectl -n projectcontour get ds envoy
 kubectl -n projectcontour get pods -l app=python-envoy-authz --no-headers | wc -l
 kubectl -n default get pods -l app.kubernetes.io/name=vikunja --no-headers | wc -l
@@ -1268,7 +1281,7 @@ Include these sections and exact facts:
 3. **Traffic matrix and audit result** — record the actual observed matrix (including `python-envoy-authz` → projectcontour OTel collector `4317`), plus whether any additional Vikunja-stack AuthorizationPolicy is needed; Postgres/CNPG remains out-of-mesh (future enrollment would need an allow rule from `default/vikunja` on `5432`, plus CNPG self-replication/metrics rules).
 4. **Validation commands** — the positive and negative checks from Tasks 5 and 6 (Job-owned probes, never-true readinessGates, automount off, ztunnel workload identity/access-log and deny-log evidence, not just HTTP statuses), and how to check `istio.io/dataplane-mode=ambient` pods and AuthorizationPolicies.
 5. **Rollback order** — strict reverse order PR 6 → PR 5 → PR 4 → PR 3 → PR 2 → PR 1. Reverting a sole ALLOW policy restores default-allow (security relaxation), not deny. For enrollment rollbacks (PR 5 authz, PR 3 Vikunja, PR 2 Envoy), remove ambient labels/annotations and SA references first and wait for workload rollouts before removing `15008`/link-local NetworkPolicy rules; delete dedicated SAs after rollout. Full uninstall: unenroll all pods, remove apps (disable root auto-sync first for emergency manual teardown), delete orphaned `ValidatingWebhookConfiguration/istiod-default-validator` before istiod/namespace/CRDs, recover any stale per-node CNI entry before removing `/opt/cni/bin/istio-cni`, then manually delete the orphaned Istio CRDs; base app has no prune/no finalizer. Verify fresh pods on every node after rollback.
-6. **Operational notes** — do not add `AuthorizationPolicy` to Envoy ingress or set namespace-wide STRICT; keep required `15008` ports attached to existing source selectors and allow `169.254.7.127/32` for probes before enrolling any new pod; Calico `workloadSourceSpoofing` is left at its default in this work because no chart adds the annotation, and if RPF drops are ever observed add the Felix gate and narrow PodCIDR annotation together plus an admission restriction; Envoy carries the Alpha `ambient.istio.io/bypass-inbound-capture: "true"` annotation (external inbound bypasses ztunnel; outbound still depends on ztunnel and DaemonSet availability alerting is a follow-up); ztunnel limits remain low for now; Gateway API/waypoint deferred.
+6. **Operational notes** — do not add `AuthorizationPolicy` to Envoy ingress or set namespace-wide STRICT; keep required `15008` ports attached to existing source selectors and allow `169.254.7.127/32` for probes before enrolling any new pod; for negative probes record whether denial came from ztunnel policy logs (and any Calico evidence) rather than assuming which layer saw HBONE, and treat Calico as defense-in-depth for non-meshed/plaintext traffic unless evidence confirms its role for HBONE; Calico `workloadSourceSpoofing` is left at its default in this work because no chart adds the annotation, and if RPF drops are ever observed add the Felix gate and narrow PodCIDR annotation together plus an admission restriction; Envoy carries the Alpha `ambient.istio.io/bypass-inbound-capture: "true"` annotation (external inbound bypasses ztunnel; outbound still depends on ztunnel and DaemonSet availability alerting is a follow-up); ztunnel limits remain low for now; Gateway API/waypoint deferred.
 
 - [ ] **Step 4: Stage, diff-check, commit, and open PR 7**
 

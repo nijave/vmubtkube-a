@@ -177,8 +177,10 @@ Contour Envoy.
   - Kubernetes NetworkPolicy still applies. HBONE arrives at TCP `15008`
     with the source pod's IP preserved by in-pod redirection; add `15008` to
     each existing source-specific ingress rule rather than creating an
-    open `15008` rule, so Calico remains defense-in-depth. Kubelet probes
-    are SNATed to `169.254.7.127/32`, which must be allowed.
+    open `15008` rule, so Calico remains defense-in-depth for non-meshed
+    traffic. Verify in PR 5/PR 6 that observed traffic and negative denials
+    match this model rather than assuming which layer blocked an HBONE flow.
+    Kubelet probes are SNATed to `169.254.7.127/32`, which must be allowed.
   - For Calico, the CNI chart README mentions `workloadSourceSpoofing: Any`,
     but Calico only applies spoofing to pods carrying the
     `cni.projectcalico.org/allowedSourcePrefixes` annotation. Istio 1.32.2
@@ -334,13 +336,16 @@ ambient outbound.
     plaintext and Calico still enforces `5001`);
   - Envoy's connection to Contour xDS on `8001` and tracing to the
     projectcontour collector continue without errors.
-- Explicit ztunnel evidence: inspect ztunnel admin `config_dump` on the node
-  hosting each Envoy pod (port-forward to port `15000`, selecting only
-  `workloads[]` rows; never print the whole dump because it includes
-  certificates) and confirm the local Envoy workload is present with
-  `protocol: HBONE` and `serviceAccount: envoy`. Confirm authz/Vikunja are not
-  present as HBONE workloads. Do not infer HBONE to authz from a `401` in this
-  PR.
+- Explicit ztunnel evidence: inspect one ztunnel pod's admin `config_dump`
+  (port-forward to port `15000`, selecting only `workloads[]` rows; never
+  print the whole dump because it includes certificates). The ztunnel
+  workload store holds XDS workloads cluster-wide, so this one dump should
+  list all enrolled workloads; confirm all 5 Envoy pods are present with
+  `protocol: HBONE` and `serviceAccount: envoy`, and confirm authz/Vikunja
+  are not present as HBONE workloads. If a single dump does not show all
+  workloads, repeat on the ztunnel pod on each node hosting an Envoy pod
+  before concluding enrollment failed. Do not infer HBONE to authz from a
+  `401` in this PR.
 - Envoy pods have `ambient.istio.io/bypass-inbound-capture: "true"` on the
   pod template and live pods; external client-cert traffic through
   `envoy-lb` still works (outside Istio mTLS), while Envoy outbound to
@@ -528,7 +533,11 @@ with no window where one peer rule is missing.
     the ALLOW policy for missing identity.
   - Confirm ztunnel policy-denied evidence in logs where available; do not
     rely on a client-side TCP connect timeout because ambient outbound accepts
-    local TCP before the upstream policy check. If any negative probe
+    local TCP before the upstream policy check. Record which layer denied
+    each negative probe (ztunnel policy log text and, if available, Calico
+    policy counters/observations) rather than assuming which layer saw
+    HBONE; treat Calico as defense-in-depth for non-meshed/plaintext traffic
+    unless PR 5/PR 6 evidence confirms its role for HBONE. If any negative probe
     unexpectedly succeeds, stop and investigate before proceeding; do not
     remove the policy as a mitigation because removing the sole ALLOW policy
     restores default-allow.
