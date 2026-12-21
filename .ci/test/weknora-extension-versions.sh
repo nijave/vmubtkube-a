@@ -1,9 +1,8 @@
 #!/bin/sh
 # Fail when the WeKnora CNPG Cluster's versions disagree:
 # - A Database-managed extension version differs from the version in its
-#   image-volume tag. Renovate bumps only the image reference; this keeps the
-#   PR red until the Database version follows, so CNPG runs
-#   ALTER EXTENSION ... UPDATE against the new library.
+#   image-volume tag. Renovate tracks both, but this guard catches drift so
+#   CNPG runs ALTER EXTENSION ... UPDATE against the new library.
 # - An extension image is built for a different PostgreSQL major than
 #   imageName (the -NN- in its tag). Renovate treats that part of the tag as a
 #   compatibility suffix and never changes it, so a PG-major bump of imageName

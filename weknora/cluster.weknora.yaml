@@ -104,9 +104,11 @@ spec:
       ensure: present
     - name: pg_search
       ensure: present
-      version: "0.28.2"
+      # renovate: datasource=docker depName=docker.io/paradedb/paradedb-extension
+      version: "0.28.3"
     - name: vector
       ensure: present
+      # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/pgvector
       version: "1.0.0"
 ---
 apiVersion: barmancloud.cnpg.io/v1
