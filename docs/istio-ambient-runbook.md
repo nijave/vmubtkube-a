@@ -313,8 +313,12 @@ Full uninstall (only after every enrollment is reverted):
 - **Envoy carries the Alpha `ambient.istio.io/bypass-inbound-capture: "true"`
   annotation**: external inbound bypasses ztunnel entirely, while outbound
   still depends on ztunnel (Envoy stays Ready if ztunnel fails but its
-  outbound calls fail). Ztunnel DaemonSet availability alerting is a recorded
-  follow-up.
+  outbound calls fail). Ztunnel availability is alerted by
+  `IstioZtunnelDaemonSetNotReady` (fewer Ready ztunnel pods than desired —
+  warning after 2m) and `IstioZtunnelDown` (no
+  `istio_build{component="ztunnel"}` metrics at all — critical after 1m) in
+  `istio-alerts.yaml`; Envoy's inbound bypass means either alert can fire
+  while Envoy itself stays Ready.
 - **ztunnel resource limits remain low**: requests `50m`/`128Mi`, limits
   `500m`/`512Mi`; watch for saturation during large transfers and adjust in a
   follow-up if needed (do not remove the DaemonSets; ambient requires CNI +

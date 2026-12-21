@@ -28,6 +28,15 @@
 #   - Omitted IstioLowTotalRequestRate: upstream's < 100 req/s global floor
 #     would fire permanently in this homelab once any waypoint exists. Add a
 #     tuned baseline rule later if wanted.
+#   - Added local ztunnel availability rules, IstioZtunnelDaemonSetNotReady and
+#     IstioZtunnelDown (not upstream rules). Envoy's external inbound traffic
+#     bypasses ztunnel via the
+#     ambient.istio.io/bypass-inbound-capture annotation, so Envoy stays Ready
+#     while broken ztunnel pods break outbound HBONE calls to
+#     python-envoy-authz and Vikunja. DaemonSet readiness catches per-node
+#     ztunnel loss. kube-state-metrics runs two replicas, so its series are
+#     duplicated and the rule aggregates with min by (namespace, daemonset);
+#     absent() on istio_build{component="ztunnel"} catches total loss.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -149,3 +158,41 @@ spec:
               exceeds one second, as reported by source proxies and waypoints.
               A small tail of very slow requests can dominate the p99; check
               the destination workload and route/timeout config.
+        - alert: IstioZtunnelDaemonSetNotReady
+          expr: >-
+            (
+              min by (namespace, daemonset) (
+                kube_daemonset_status_desired_number_scheduled{namespace="istio-system", daemonset="ztunnel"}
+              )
+              -
+              min by (namespace, daemonset) (
+                kube_daemonset_status_number_ready{namespace="istio-system", daemonset="ztunnel"}
+              )
+            ) > 0
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ztunnel DaemonSet has {{ $value | printf \"%.0f\" }} pod(s) not Ready."
+            description: >-
+              The istio-system/ztunnel DaemonSet has {{ $value }} pod(s) fewer
+              Ready than desired, so those nodes cannot carry ambient HBONE
+              traffic. Envoy stays Ready because its external inbound traffic
+              bypasses ztunnel (ambient.istio.io/bypass-inbound-capture),
+              while its outbound HBONE calls to python-envoy-authz and Vikunja
+              fail. Check kubectl -n istio-system get ds ztunnel and the logs
+              of the not-ready pod(s).
+        - alert: IstioZtunnelDown
+          expr: absent(istio_build{component="ztunnel"})
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Istio ztunnel has stopped reporting metrics."
+            description: >-
+              No istio_build{component="ztunnel"} series exists, so every
+              ztunnel pod has disappeared from service discovery or cannot be
+              scraped. Ambient HBONE traffic fails and outbound mesh calls
+              from Envoy to python-envoy-authz and Vikunja break, while Envoy
+              can remain Ready on its inbound bypass. Check
+              kubectl -n istio-system get ds ztunnel and the ztunnel pods.
