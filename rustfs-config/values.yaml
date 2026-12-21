@@ -77,3 +77,6 @@ consumers:
     namespace: default
     access: readwrite
     resticSource: mumble-data
+  cnpg-default:
+    namespace: default
+    access: readwrite
