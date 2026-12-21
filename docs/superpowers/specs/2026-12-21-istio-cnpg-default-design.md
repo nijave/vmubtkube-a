@@ -86,10 +86,13 @@ keeping the CNPG operator and Prometheus unmeshed.
   unsupervised`, `primaryUpdateMethod: restart`, and `enableSuperuserAccess:
   true`. Pods use ServiceAccount `default` because the operator's default SA
   name is the cluster name (`default`); `automountServiceAccountToken: false`
-  and explicit projected `kube-api-access` are set by the operator. CNPG API
-  server/status traffic uses port `8000` (HTTPS; health/status endpoints
-  unauthenticated, sensitive endpoints require the operator's client
-  certificate); metrics use `9187` (HTTP); PostgreSQL uses `5432`.
+  and explicit projected `kube-api-access` are set on the live pods. Live
+  probes are all HTTPS GET on port `8000` (`startupz`/`readyz`/`healthz`);
+  the barman plugin's startup probe is `/manager healthcheck unix` (exec, no
+  network port). CNPG API server/status traffic uses port `8000` (HTTPS;
+  health/status endpoints unauthenticated, sensitive endpoints require the
+  operator's client certificate); metrics use `9187` (HTTP); PostgreSQL uses
+  `5432`.
 - CNPG-generated `RoleBinding/default` and `RoleBinding/default-barman-cloud`
   currently bind the `default` ServiceAccount to Roles that can read CNPG
   secrets (database/TLS/Barman credentials), list/watch cluster objects, and
@@ -122,15 +125,27 @@ keeping the CNPG operator and Prometheus unmeshed.
   - CNPG 1.31's `createRoleBinding` is create-only and ignores
     `AlreadyExists`; it does not update an existing RoleBinding's subjects
     when the cluster's ServiceAccount changes (upstream issue #11332 closed
-    stale, code unchanged). The Barman plugin's `EnsureRoleBinding` is
-    additive and preserves other subjects. Existing role bindings must be
-    migrated explicitly.
+    stale, code unchanged; verified in `internal/controller/cluster_create.go`).
+    RoleBinding names come from the cluster ObjectMeta name
+    (`pkg/specs/rolebinding.go` uses `objectMeta.Name`), so `default` and
+    `default-barman-cloud` remain the correct binding names after switching
+    ServiceAccounts; no new `cnpg-default` RoleBindings are created. The
+    Barman plugin's `EnsureRoleBinding` is additive and preserves other
+    subjects. Existing role bindings must be migrated explicitly.
   - A CNPG 1.31 instance's liveness isolation check probes peer instances on
     their status port `8000`, so CNPG pods need pod-to-pod port `8000` as well
-    as PostgreSQL `5432`. The CNPG operator's controller uses the status port
-    `8000`; it does not connect to PostgreSQL `5432` (the networking doc's
-    generic "8000 and 5432" note overstates the controller requirement; the
-    Cilium example and controller source use `8000` only).
+    as PostgreSQL `5432`. CNPG 1.31 controller source uses only status port
+    `8000` (`pkg/management/postgres/webserver/client/remote`); no operator
+    code opens a PostgreSQL SQL connection (`databaserole_password.go` only
+    formats a `.pgpass` port). `docs/src/security.md` says the operator needs
+    port `8000`, but `docs/src/networking.md` and
+    `docs/src/samples/networkpolicy-example.yaml` still say the operator can
+    reach pods on `8000` and `5432`, and `weknora/networkpolicies.yaml` grants
+    `cnpg-system` both ports. Treat operator→`5432` as a must-verify-live
+    assumption before PR 3: poll `pg_stat_activity` while reconciling
+    Database/managed-role objects and stop/amend the design if any
+    operator-pod connection to `5432` appears. Do not add an operator
+    `ipBlock` rule on `5432` by default.
   - The barman-cloud plugin sidecar archives WAL to S3 over outbound HTTPS;
     that is an unmeshed external destination and needs no CNPG ingress rule.
     Its Kubernetes secret/ObjectStore reads use the pod's ServiceAccount, so
@@ -236,7 +251,12 @@ keeping the CNPG operator and Prometheus unmeshed.
    restores default-allow (security relaxation), not deny. Reverting PR 1
    removes the CNPG NetworkPolicy/AuthorizationPolicy and returns the
    bootstrap Job to its prior non-ambient config; CNPG remains on
-   `cnpg-default` but unmeshed.
+   `cnpg-default` but unmeshed. **After PR 2 merges, PR 1 is only partially
+   revertible:** `ServiceAccount/cnpg-default` is declared in PR 1 but is now
+   required by the permanent `spec.serviceAccountName`; keep the SA manifest
+   in Git and let ArgoCD keep the SA while reverting only the policies and
+   bootstrap-Job changes. A full Git revert of PR 1 after PR 2 would prune
+   the SA and break future CNPG pod creation.
 
 ## Rollout phases (one PR per phase)
 
@@ -257,8 +277,11 @@ SA; AuthorizationPolicy exists and is accepted/inert (CNPG unmeshed);
 NetworkPolicy blocks an unauthorized plaintext probe while allowing expected
 sources.
 
-**Rollback:** revert PR 1 (after PR 3 if enrolled); this removes policies and
-returns the bootstrap Job to non-ambient; PR 2 stays.
+**Rollback:** if PR 2 has not been applied, reverting PR 1 removes the SA,
+policies, and bootstrap-Job enrollment. If PR 2 has been applied, revert
+only the NetworkPolicy, AuthorizationPolicy, and bootstrap-Job changes while
+keeping the `ServiceAccount/cnpg-default` manifest in Git; never prune that SA
+while `spec.serviceAccountName: cnpg-default` is set.
 
 ### PR 2 — Migrate CNPG to dedicated ServiceAccount
 
@@ -296,6 +319,8 @@ operator status work; Prometheus target `up == 1`; Barman WAL archive/backup
 works; bootstrap Job hook succeeds; negative Job probes prove plaintext
 Vikunja/CNPG-labeled source is denied on 5432 and wrong-SA HBONE source is
 denied; ztunnel logs show allowed HBONE identities and policy rejections.
+Inventory inherited-label objects; verify pod `creationTimestamp`s immediately
+post-sync and record whether a primary-delete intervention was needed.
 Replica restart/rejoin test passes; cleanup probes.
 
 **Rollback:** PR 3 cannot be rolled back by deleting the inherited ambient
@@ -303,7 +328,8 @@ label alone because CNPG does not remove labels from existing pods. Remove
 the ambient `inheritedMetadata` label and trigger a new CNPG rolling restart
 (change/commit a new `restartedAt` annotation value) so pods are recreated
 without the ambient label; verify app/replication/backup/metrics; keep PR 2;
-then revert PR 1 if desired. Do not remove `serviceAccountName`.
+then partially revert PR 1 if desired, keeping the `ServiceAccount/cnpg-default`
+manifest. Do not remove `serviceAccountName`.
 
 ### PR 4 — Audit and update runbook
 
@@ -334,23 +360,46 @@ instead of broadening a rule).
   backup / run in a maintenance window; verify replication, app reconnection,
   and backups afterwards. Do not roll both changes simultaneously if
   troubleshooting.
-- **Mixed enrollment window (PR 3):** CNPG patches `inheritedMetadata` labels
-  onto existing pods before recreating them; old pods briefly carry the label
-  without in-pod CNI capture. The rolling restart (triggered by
-  `restartedAt`) replaces replica then primary; verify all old pods are gone,
-  new pods have CNI capture, ztunnel shows HBONE for both, and no traffic is
-  left on the old pod identity. For rollback, deleting the label does not
-  remove it from existing pods; trigger another rolling restart and verify
-  new pods are unlabelled.
+- **Mixed enrollment window (PR 3):** CNPG's metadata reconciler patches
+  `inheritedMetadata` labels onto existing pods in place before recreating
+  them (`pkg/reconciler/instance/metadata.go`, verified in CNPG 1.31 source).
+  Under in-pod CNI capture, a pod carrying the label is immediately treated as
+  an HBONE destination even though the old pod has no in-pod capture or 15008
+  listener. Breakage can therefore start at label-patch time, before the
+  primary restart: new DB connections fail, and a recreated replica may not
+  become Ready while the still-uncaptured-but-labelled primary cannot accept
+  streaming over HBONE, which can stall the rollout indefinitely. Reserve a
+  maintenance window sized for the whole sequence (label patch through both
+  recreated pods), watch pod `creationTimestamp`s immediately after merge to
+  confirm recreation actually started, and if the replica is recreated but
+  never Ready while the primary is not being restarted, break the wedge by
+  deleting the primary pod to force its recreation. Verify all old pods are
+  gone, new pods have CNI capture, ztunnel shows HBONE for both, and no
+  traffic is left on the old pod identity. For rollback, deleting the label
+  does not remove it from existing pods; trigger another rolling restart and
+  verify new pods are unlabelled.
 - **Plaintext operator/Prometheus allowlist:** ambient ALLOW policies cannot
   authenticate plaintext, so rules on `8000` (operator) and `9187` (Prometheus)
   use `source.ipBlocks: 192.168.224.0/20`. NetworkPolicy restricts plaintext
   sources to `cnpg-system` pods labeled `app.kubernetes.io/name:
-  cloudnative-pg` (operator) and `monitoring` Prometheus pods; keep both
-  layers consistent. Do not add a from-less `8000`/`9187` rule. Verify
-  operator status and Prometheus `up` after enrollment; if another caller
-  needs access, stop and update the design instead of broadening the rule ad
-  hoc.
+  cloudnative-pg` (operator) and `monitoring` Prometheus pods. The
+  `app.kubernetes.io/name: prometheus` selector intentionally matches the
+  repo convention and admits both `prom-kp-prometheus` and `prometheus-ext`
+  pods in `monitoring`; only `prom-kp-prometheus` selects the Postgres
+  PodMonitor today (`prometheus-ext` does not), and the PodCIDR ipBlock is
+  shared. Keep both layers consistent. Do not add a from-less `8000`/`9187`
+  rule. Before PR 3, verify the operator→`5432` assumption (source says
+  status port 8000 only, but CNPG networking docs/sample and weknora policy
+  mention 5432); after enrollment verify operator status and Prometheus `up`
+  and stop/amend the design if a connection appears rather than broadening
+  a rule ad hoc.
+- **Inherited label scope (PR 3/4):** `inheritedMetadata` applies to objects
+  generated for the Cluster. Services/PVCs/PDBs only carry inert labels, but
+  any future operator-generated Job pod that inherits both
+  `cnpg.io/cluster: default` and the ambient label would be CNI-captured at
+  creation and selected by `cnpg-default-allow` without a matching rule.
+  Inventory objects carrying the ambient label after enrollment and document
+  this caveat in the runbook next to the authz rule.
 - **Bootstrap Job and hook ordering:** adding `serviceAccountName: vikunja` to
   the ArgoCD Sync hook requires SA `default/vikunja` to exist (created by root
   `vikunja.yaml`); verify on live cluster after sync and watch the hook log.
@@ -373,14 +422,22 @@ instead of broadening a rule).
   deadline, explicit cleanup; validate with kubeconform/pluto/prom rules and
   manifest assertions; local Helm 3.14.3 has a known pre-existing failure on
   untouched `immich/application.immich.yaml` (CI is authoritative).
+- **WeKnora remains unmeshed:** `weknora` keeps its CNPG cluster out of the
+  mesh with a different policy model; do not "align" the two clusters without
+  a separate design. Task 4 records this distinction in the runbook.
 
 ## What's left to the builder
 
 - Confirm the CNPG SA migration one-time RoleBinding patch ordering with the
   live cluster before merging PR 2, and execute it without printing Secret
-  values.
+  values. Keep `ServiceAccount/cnpg-default` in Git after PR 2 merges.
+- Before PR 3, verify the operator→`5432` assumption with a live reconcile /
+  `pg_stat_activity` check (or confirm from the deployed 1.31.0 source); stop
+  and amend the design if an operator connection to `5432` appears.
 - Execute each phase's positive/negative probes and record the denial layer
   (ztunnel policy log vs Calico) rather than assuming.
+- After PR 3, inventory objects carrying the inherited ambient label and
+  record the future-Job caveat in the runbook.
 - If the audit in PR 4 discovers an unexpected CNPG caller (for example a
   future monitoring job or another workload), stop and amend this design
   instead of widening the allowlist.

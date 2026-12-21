@@ -16,21 +16,21 @@
 - **Git hygiene:** preserve unrelated working-tree changes; use an isolated worktree/branch; stage explicit paths only; never use blanket `git add`; never push to `main`.
 - **Scope:** enroll only CNPG pods `default-1`/`default-2` and the Vikunja bootstrap Job; do not label namespace `default` or enroll `cnpg-controller-manager`, `barman-cloud`, `prometheus-*`, or other CNPG clusters. No waypoints, Gateway API, sidecars, or `PeerAuthentication`.
 - **Identities:** Vikunja Deployment and bootstrap Job `cluster.local/ns/default/sa/vikunja`; CNPG `cluster.local/ns/default/sa/cnpg-default`; operator stays unmeshed. Existing Envoy/authz/Vikunja policies must not change.
-- **CNPG ServiceAccount migration is permanent:** `spec.serviceAccountName` is immutable once set (absent -> `cnpg-default` is allowed; unsetting it requires recreating the Cluster). CNPG 1.31 `createRoleBinding` ignores `AlreadyExists` and will not update existing subjects (upstream #11332); pre-add the new SA subject to `RoleBinding/default` and `RoleBinding/default-barman-cloud`, then remove the old `default` subject after verification. Never revert `serviceAccountName`; rollback only PR 3 and (if needed) PR 1.
+- **CNPG ServiceAccount migration is permanent:** `spec.serviceAccountName` is immutable once set (absent -> `cnpg-default` is allowed; unsetting it requires recreating the Cluster). CNPG 1.31 `createRoleBinding` ignores `AlreadyExists` and will not update existing subjects (upstream #11332); pre-add the new SA subject to `RoleBinding/default` and `RoleBinding/default-barman-cloud`, then remove the old `default` subject after verification. RoleBinding names derive from the cluster name (`specs.CreateRoleBinding`), so those two binding names stay correct after switching SAs. **Keep `ServiceAccount/cnpg-default` in Git forever once `spec.serviceAccountName` is set:** after PR 2 merges, PR 1 is only partially revertible (policies/bootstrap-Job changes may be reverted; the SA manifest must remain or ArgoCD prune breaks future CNPG pods). Never revert `serviceAccountName`.
 - **NetworkPolicy:** only source-specific ingress rules; no from-less rule/open `15008`, no egress rules. Sources: same-namespace Vikunja app labels and `app.kubernetes.io/component=vikunja-bootstrap` -> `5432,15008`; same-namespace `cnpg.io/cluster=default` -> `5432,8000,15008`; `monitoring` Prometheus `app.kubernetes.io/name=prometheus` -> `9187`; `cnpg-system` `app.kubernetes.io/name=cloudnative-pg` -> `8000`; `ipBlock 169.254.7.127/32` -> `8000`.
-- **AuthorizationPolicy:** `default/cnpg-default-allow` selects `cnpg.io/cluster: default`, ALLOW, exact rules: principal `cluster.local/ns/default/sa/vikunja` -> `5432`; principal `cluster.local/ns/default/sa/cnpg-default` -> `5432,8000`; `source.ipBlocks: 192.168.224.0/20` -> `8000,9187` (unmeshed operator/Prometheus; plaintext cannot match principals in ambient). Port `5432` must have no ipBlock rule. Do not add from-less rules.
+- **AuthorizationPolicy:** `default/cnpg-default-allow` selects `cnpg.io/cluster: default`, ALLOW, exact rules: principal `cluster.local/ns/default/sa/vikunja` -> `5432`; principal `cluster.local/ns/default/sa/cnpg-default` -> `5432,8000`; `source.ipBlocks: 192.168.224.0/20` -> `8000,9187` (unmeshed operator/Prometheus; plaintext cannot match principals in ambient). Port `5432` must have no ipBlock rule. Do not add from-less rules. CNPG 1.31 controller source uses only status port `8000`, but CNPG's `networking.md`/sample network policy and the repo `weknora` policy mention `8000` + `5432`; verify the operator->`5432` assumption live while reconciling Database/managed-role objects before PR 3 and stop/amend if detected.
 - **Bootstrap Job:** pod template labels `app.kubernetes.io/component: vikunja-bootstrap` and `istio.io/dataplane-mode: ambient`; `serviceAccountName: vikunja`; `automountServiceAccountToken: false`. Existing script, SQL role, and `SSLMODE: disable` stay unchanged.
-- **CNPG rollout:** changing `spec.inheritedMetadata.labels` patches pod labels in place; trigger recreation with a committed `metadata.annotations.kubectl.kubernetes.io/restartedAt` value in PR 3. Expect replica(s) rolled first, primary last; existing `primaryUpdateMethod: restart` causes a brief primary outage. Take a fresh backup/announce maintenance before PR 2 and PR 3.
+- **CNPG rollout:** changing `spec.inheritedMetadata.labels` patches pod labels in place (verified CNPG 1.31 `ReconcileMetadata`); trigger recreation with a committed `metadata.annotations.kubectl.kubernetes.io/restartedAt` value in PR 3 (verified CNPG source: `ClusterRestartAnnotationName` / `checkClusterHasDifferentRestartAnnotation`). Under in-pod capture, breakage can start at label-patch time before pod recreation; size the maintenance window for the full rollout (label patch -> replica recreation -> primary recreation) and watch for a wedge. Expect replica(s) rolled first, primary last; `primaryUpdateMethod: restart` causes a brief primary outage. Take a fresh backup/announce maintenance before PR 2 and PR 3.
 - **Probe safety:** use the Job-owned helper from the `Temporary probe Job helper` section of `docs/superpowers/plans/2026-12-20-istio-ambient.md` (never bare Pods); never-true readinessGates, `automountServiceAccountToken: false`, bounded deadline, explicit cleanup. Probes reusing Vikunja/CNPG labels must be not-Ready so they never enter Service endpoints. Never print real certs, keys, tokens, or Secret values.
-- **Validation gates:** stage explicit files before running validators. Run `sh .ci/validate.sh`, `sh .ci/validate-pluto.sh`, and `.ci/validate-prom-rules.sh` where relevant; run `.ci/validate-helm.sh` for `application.vikunja.yaml` changes (CI is authoritative; local Helm 3.14.3 has a known pre-existing failure on untouched `immich/application.immich.yaml`, so use `SKIP=helm-validate` only for that pre-existing local failure). Capture actual command output in PR descriptions. Inspect all pods/nodes, not samples; record ztunnel workload/identity/denial evidence, not just HTTP statuses.
+- **Validation gates:** stage explicit files (`git add <path>...`) before running validators so new untracked files are included in `git ls-files`-based kubeconform/pluto checks. Run `sh .ci/validate.sh`, `sh .ci/validate-pluto.sh`, and `.ci/validate-prom-rules.sh` where relevant; run `.ci/validate-helm.sh` for `application.vikunja.yaml` changes (CI is authoritative; local Helm 3.14.3 has a known pre-existing failure on untouched `immich/application.immich.yaml`, so use `SKIP=helm-validate` only for that pre-existing local failure). Capture actual command output in PR descriptions. Inspect all pods/nodes, not samples; record ztunnel workload/identity/denial evidence, not just HTTP statuses.
 - **No real secrets:** obtain client cert paths via `mktemp -d` chmod 700 from `homelab-pki/pki-nick-desktop`, clean up afterward; never echo secret material.
 
 ## Review Focus
 
-1. **CNPG Shared ServiceAccount / RoleBinding migration fails closed or leaves default SA privileged:** CNPG's `createRoleBinding` bug leaves `default` subject bound and denies the new SA API access. Pinned in Task 2 by pre-add verification before merge, rollout SA/RBAC checks, `kubectl auth can-i` for both SAs, live secret reads, and cleanup assertions.
-2. **Authz ALLOW policy denies plaintext operator/Prometheus or opens DB port to plaintext:** ambient rejects non-mesh plaintext when only principals are used on `5432`, while an ipBlock on `5432` would let any PodCIDR plaintext through if NetworkPolicy drifted. Pinned in Task 1/3 by exact rule assertions, operator status/Prometheus `up`, and negative plaintext/HBONE wrong-SA `5432` probes.
-3. **CNPG NetworkPolicy misses 15008, peer port 8000, or link-local probes:** replication, peer isolation checks, or kubelet probes fail, or `15008` is opened broadly. Pinned in Task 1/3 by exact NetworkPolicy assertions, pod readiness/Cluster Ready state, active streaming replication, and all-pod checks.
-4. **CNPG rollback or rolling update leaves mixed plaintext/HBONE state:** `inheritedMetadata` patching before pod recreation and `serviceAccountName` immutability can leave an old SA/RBAC or half-enrolled pods. Pinned in Task 2/3 by pod recreation/SA checks, old-pod absence, ztunnel HBONE dump for both pods, and replica/primary restart tests; rollback instructions keep the SA and unenroll only ambient labels/policies.
+1. **CNPG Shared ServiceAccount / RoleBinding migration fails closed or leaves default SA privileged:** CNPG's `createRoleBinding` bug leaves `default` subject bound and denies the new SA API access; reverting PR 1 after PR 2 would also prune the permanent SA. Pinned in Task 2 by pre-add verification before merge, rollout SA/RBAC checks, `kubectl auth can-i` for both SAs, live secret reads, cleanup assertions, and explicit rollback instructions retaining the SA manifest.
+2. **Authz ALLOW policy denies plaintext operator/Prometheus or opens DB port to plaintext:** ambient rejects non-mesh plaintext when only principals are used on `5432`, while an ipBlock on `5432` would let any PodCIDR plaintext through if NetworkPolicy drifted. Pinned in Task 1/3 by exact rule assertions, operator status/Prometheus `up`, pre-PR3 operator->`5432` verification, and negative plaintext/HBONE wrong-SA `5432` probes.
+3. **CNPG NetworkPolicy misses 15008, peer port 8000, or link-local probes:** replication, peer isolation checks, or kubelet probes fail, or `15008` is opened broadly. Pinned in Task 1/3 by exact NetworkPolicy assertions, baseline probe-port check, pod readiness/Cluster Ready state, active streaming replication, and all-pod checks.
+4. **CNPG rollback or rolling update leaves mixed plaintext/HBONE state or wedges:** `inheritedMetadata` patches old pods in place before recreation, creating an HBONE-destination/no-listener window and a possible stalled rollout; `serviceAccountName` immutability and label non-removal also affect rollback. Pinned in Task 2/3 by pod recreation/SA checks, old-pod absence, ztunnel HBONE dump for both pods, immediate rollout monitoring with primary-delete wedge intervention, replica/primary restart tests, and rollback instructions that retain the SA and trigger recreation after label removal.
 5. **Barman/backup or bootstrap hook breaks under HBONE:** plugin sidecar loses SA permissions, S3 egress or bootstrap Job hook fails, or hook Pod has wrong identity. Pinned in Task 1 by SA/label assertions and live hook Job, and in Task 3 by Barman WAL-archive logs/conditions, backup status, and hook/probe connectivity.
 
 ---
@@ -57,10 +57,12 @@ kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -A
 kubectl -n default get pods -l cnpg.io/cluster=default -o wide --show-labels
 kubectl -n default get sa cnpg-default 2>&1 || true
 kubectl -n default get rolebinding default default-barman-cloud -o json | jq -r '.items[]? | [.metadata.name, ([.subjects[] | .kind + ":" + .namespace + "/" + .name] | join(","))] | @tsv'
+kubectl get ippool default-ipv4-ippool -o jsonpath='{.spec.cidr}{"\n"}'
+kubectl -n default get pod default-1 -o json | jq -r '{sa:.spec.serviceAccountName,automount:.spec.automountServiceAccountToken,projectedToken:(.spec.volumes[]|select(.name=="kube-api-access")|.projected.sources[]|select(has("serviceAccountToken"))!=null),probes:{readiness:.spec.containers[0].readinessProbe,liveness:.spec.containers[0].livenessProbe,startup:.spec.containers[0].startupProbe},pluginInitProbe:(.spec.initContainers[]|select(.name=="plugin-barman-cloud")|.startupProbe)}'
 kubectl get pods -A -l istio.io/dataplane-mode=ambient -o wide
-kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name] | @tsv'
+kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, ([.status.conditions[]? | .type+"="+.status] | join(","))] | @tsv'
 ```
-Expected: only `default-2` streaming replication and `vikunja` DB connections; CNPG pods use SA `default` and have no ambient label; `cnpg-default` SA does not exist; ambient pods are only the prior 8 (Envoy/authz/Vikunja; ignore any unrelated newly deployed workloads). Save `client_addr` baseline in the PR description.
+Expected: only `default-2` streaming replication and `vikunja` DB connections; CNPG pods use SA `default`, pod-level `automount=false`, and have a projected `kube-api-access` token volume; CNPG network probes are all HTTPS GET port `8000` (plugin startup probe is exec/unix); IPPool CIDR is `192.168.224.0/20`; `cnpg-default` SA does not exist; ambient pods include the prior Envoy/authz/Vikunja workloads plus any unrelated new deployments (record baseline, do not disturb); existing AuthorizationPolicies show `ZtunnelAccepted=True` (precedent for accepting a pre-staged policy). Stop if any baseline assumption differs and report instead of proceeding. Save `client_addr` and ambient-pod baseline in the PR description.
 
 - [ ] **Step 2: Add dedicated SA and NetworkPolicy to `cluster.default.yaml`**
 
@@ -197,12 +199,9 @@ spec:
 
 - [ ] **Step 4: Enroll the Vikunja bootstrap hook Job**
 
-In `application.vikunja.yaml`, update the `additionalObjects` bootstrap Job template only: add pod template labels and SA settings, and update the surrounding comment that says it stays non-ambient. The Job spec section becomes:
+In `application.vikunja.yaml`, make an **additive** update to the `additionalObjects` bootstrap Job template: add the two pod template labels and the two pod-spec fields below to the existing template (preserve the existing `template.spec.securityContext`, initContainers, containers, env, script, volumes, and hook annotations). Update the surrounding comments that say it stays non-ambient. The changed portions are:
 
 ```yaml
-            spec:
-              backoffLimit: 6
-              ttlSecondsAfterFinished: 86400
               template:
                 metadata:
                   labels:
@@ -211,13 +210,17 @@ In `application.vikunja.yaml`, update the `additionalObjects` bootstrap Job temp
                 spec:
                   automountServiceAccountToken: false
                   serviceAccountName: vikunja
-                  restartPolicy: OnFailure
+                  # existing securityContext, restartPolicy, initContainers,
+                  # containers, env, and volumes remain unchanged
 ```
 
-Do not alter the Job's containers, env, script, volumes, or hook annotations. Update the top comment in the vikunja values to say the bootstrap hook Job now enrolls with SA `vikunja` and the `app.kubernetes.io/component: vikunja-bootstrap` label.
+Do not replace the spec or drop `securityContext`; add only the labels, `automountServiceAccountToken`, and `serviceAccountName`. Update the top comment in the vikunja values to say the bootstrap hook Job now enrolls with SA `vikunja` and the `app.kubernetes.io/component: vikunja-bootstrap` label.
 
-- [ ] **Step 5: Assert manifests and validate**
+- [ ] **Step 5: Stage explicit files, assert manifests, and validate**
+Stage the three explicit files BEFORE kubeconform/pluto so the new untracked AuthorizationPolicy is included in the `git ls-files`-based checks:
 ```bash
+git add cluster.default.yaml istio-authorizationpolicy-cnpg-default.yaml application.vikunja.yaml
+git diff --cached --check
 yq ea 'select(.kind=="ServiceAccount" and .metadata.name=="cnpg-default") | [.automountServiceAccountToken, .metadata.namespace] | @tsv' cluster.default.yaml
 yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | .spec | @json' cluster.default.yaml
 yq ea 'select(.kind=="AuthorizationPolicy" and .metadata.name=="cnpg-default-allow") | .spec | @json' istio-authorizationpolicy-cnpg-default.yaml
@@ -231,12 +234,11 @@ sh .ci/validate-pluto.sh
 # is the only failure, record the output and rely on CI validate-helm.
 sh .ci/validate-helm.sh
 ```
-Expected: SA `false default`; NetworkPolicy has all source-specific rules and no from-less rule; AuthorizationPolicy exact 3 rules and 2 principals; Job labels include both ambient and bootstrap component; Job SA `vikunja`, automount `false`; validate.sh and validate-pluto exit 0; validate-helm passes, or its only failure is the pre-existing immich/Helm 3.14.3 case (record actual output and use `SKIP=helm-validate` for the local commit hook in that case).
+Expected: staged diff check clean; SA `false default`; NetworkPolicy has all source-specific rules and no from-less rule; AuthorizationPolicy exact 3 rules and 2 principals; Job labels include both ambient and bootstrap component; Job SA `vikunja`, automount `false`; Job template securityContext/containers/script unchanged; validate.sh and validate-pluto exit 0; validate-helm passes, or its only failure is the pre-existing immich/Helm 3.14.3 case (record actual output and use `SKIP=helm-validate` for the local commit hook in that case).
 
 - [ ] **Step 6: Commit, push, open PR 1**
 
 ```bash
-git add cluster.default.yaml istio-authorizationpolicy-cnpg-default.yaml application.vikunja.yaml
 git diff --cached --check
 git commit -m "feat(istio): pre-stage CNPG network and authorization policy"
 git push -u origin feat/istio-cnpg-prestage
@@ -259,12 +261,12 @@ kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -A
 kubectl -n default get cluster default -o jsonpath='{.status.phase}{"\t"}{.status.readyInstances}{"\n"}'
 kubectl -n cnpg-system logs deploy/cnpg-controller-manager --since=10m | tail -40
 ```
-Also verify Vikunja HTTP via client certificate (extract public client cert/key to a temporary `mktemp -d` chmod 700, never print content): `/api/v1/projects` returns 200; certless returns 403 with `x-envoy-response-flags: UAEX`; Prometheus target for `default` Postgres is up; Barman WAL archive logs have no new errors; CNPG pods still use SA `default` and have no ambient label; the pre-staged AuthorizationPolicy is present/accepted and inert (CNPG unmeshed). Run one Job-owned negative probe using the previous plan's helper:
-- non-ambient Job with no matching CNPG NetworkPolicy labels attempting TCP `default-rw.default.svc.cluster.local:5432` (`registry.apps.nickv.me/library/busybox:1.38.0`, `nc -w 5 default-rw.default.svc.cluster.local 5432`); expected failed/timeout due NetworkPolicy; inspect Calico/ztunnel logs; delete the Job afterward.
+Also verify Vikunja HTTP via client certificate (extract public client cert/key to a temporary `mktemp -d` chmod 700, never print content): `/api/v1/projects` returns 200; certless returns 403 with `x-envoy-response-flags: UAEX`; Prometheus target for `default` Postgres is up; Barman WAL archive logs have no new errors; CNPG pods still use SA `default` and have no ambient label; the pre-staged AuthorizationPolicy exists with `ZtunnelAccepted=True` (accepted/inert; `kubectl -n default get authorizationpolicy cnpg-default-allow -o yaml | yq '.status.conditions'`) and CNPG remains unmeshed. Run one Job-owned negative probe using the previous plan's helper:
+- non-ambient Job with no matching CNPG NetworkPolicy labels attempting TCP `default-rw.default.svc.cluster.local:5432` (`registry.apps.nickv.me/library/busybox:1.38.0`, `nc -w 5 default-rw.default.svc.cluster.local 5432`); expected failed/timeout due NetworkPolicy; inspect Calico policy logs/counters for the source pod (plaintext destination is unmeshed, so ztunnel is not the enforcement layer here); delete the Job afterward.
 - Re-run the `pg_stat_activity` query and save actual observed callers for PR 2/4. Report any unexpected caller and stop.
 
 - [ ] **Step 8: Rollback (only if needed before PR 3)**
-Revert PR 1 via Git; delete the CNPG NetworkPolicy/AuthorizationPolicy via sync; confirm bootstrap Job returns to its prior non-ambient default-SA spec; CNPG remains unmeshed on its existing SA. Do not touch PR 2 once applied.
+If PR 2 has not been applied, revert PR 1 via Git; delete the CNPG NetworkPolicy/AuthorizationPolicy via sync; confirm bootstrap Job returns to its prior non-ambient default-SA spec; CNPG remains unmeshed on its existing SA. If PR 2 has already been applied, never remove `ServiceAccount/cnpg-default` from Git: revert only the NetworkPolicy, AuthorizationPolicy, and bootstrap-Job changes, keeping the SA manifest; confirm CNPG remains healthy on `cnpg-default` and unmeshed. Do not touch PR 2.
 
 **Completion gate:** PR 1 merged; ArgoCD Synced; SA/NetworkPolicy/AuthorizationPolicy present; bootstrap Job hook succeeded with new labels/SA; CNPG plaintext traffic still healthy; negative probe denied by NetworkPolicy; no probe Jobs remain.
 
@@ -286,8 +288,10 @@ git fetch origin
 git switch -c feat/istio-cnpg-sa origin/main
 kubectl -n default get sa cnpg-default -o name
 kubectl -n default get cluster default -o jsonpath='{.spec.serviceAccountName}{"\n"}'
+kubectl -n default get pods -l cnpg.io/cluster=default -o json | jq -r '.items[] | [.metadata.name,.spec.serviceAccountName,.spec.automountServiceAccountToken,([.spec.volumes[]|select(.name=="kube-api-access")|.projected.sources[]?|select(has("serviceAccountToken"))]|length>0)] | @tsv'
+kubectl -n default get rolebinding default default-barman-cloud -o json | jq -r '.items[] | [.metadata.name, ([.subjects[] | .kind + ":" + .namespace + "/" + .name] | join(","))] | @tsv'
 ```
-Expected: SA exists; cluster has no `serviceAccountName` yet.
+Expected: SA exists; cluster has no `serviceAccountName` yet; both CNPG pods currently have pod-level `automount=false` and a projected service-account token volume; both operator-generated RoleBindings are named `default` and `default-barman-cloud` (cluster-name-derived, not SA-derived). Stop and report if `automount` is not false or projected token is absent, because changing SA could remove API tokens.
 
 - [ ] **Step 2: Edit `cluster.default.yaml` and validate**
 
@@ -309,7 +313,7 @@ sh .ci/validate.sh
 sh .ci/validate-pluto.sh
 git diff --check
 ```
-Expected: server dry-run prints `cluster.postgresql.cnpg.io/default` (only warning about no sync replication); yq `cnpg-default`; validators pass; diff clean.
+Expected: server dry-run prints `cluster.postgresql.cnpg.io/default` and the standard webhook warning `Warning: This cluster has no synchronous replication configured. A primary failure can cause data loss...` (pre-existing cluster config; not caused by this change); yq `cnpg-default`; validators pass; diff clean.
 
 - [ ] **Step 3: Open PR 2 and run CI before touching live RBAC**
 
@@ -356,7 +360,7 @@ kubectl auth can-i get secret/postgres-vikunja-user -n default --as=system:servi
 kubectl auth can-i get secret/s3-cnpg-default -n default --as=system:serviceaccount:default:cnpg-default
 kubectl auth can-i get secret/s3-cnpg-default -n default --as=system:serviceaccount:default:default
 ```
-Expected: both RoleBindings list only `ServiceAccount:default/cnpg-default`; `can-i` returns `yes` for `cnpg-default` and `no` for `default` on both secrets. Recheck app/replication/metrics and Barman archive after cleanup; record results in PR 2.
+Expected: both RoleBindings list only `ServiceAccount:default/cnpg-default`; `can-i` returns `yes` for `cnpg-default` and `no` for `default` on both secrets. Recheck app/replication/metrics and Barman archive after cleanup; record results in PR 2. Confirm `ServiceAccount/cnpg-default` remains in Git and cluster; after this point PR 1 rollback must keep the SA manifest.
 
 **Completion gate:** PR 2 merged; both CNPG pods on `cnpg-default` (still non-ambient); RoleBindings only bind `cnpg-default`; operator/Prometheus/backup/app/replication healthy; `serviceAccountName` immutability documented.
 
@@ -379,18 +383,29 @@ git switch -c feat/istio-cnpg-ambient origin/main
 kubectl -n default get pods -l cnpg.io/cluster=default -o custom-columns='NAME:.metadata.name,SA:.spec.serviceAccountName,AMBIENT:.metadata.labels.istio\.io/dataplane-mode,READY:.status.containerStatuses[*].ready,CREATED:.metadata.creationTimestamp'
 kubectl -n default get authorizationpolicy cnpg-default-allow -o jsonpath='{.status.conditions[?(@.type=="ZtunnelAccepted")].status}{"\n"}'
 kubectl -n default get cluster default -o jsonpath='{.status.phase}{"\t"}{.status.readyInstances}{"\n"}'
+kubectl -n cnpg-system get pods -l app.kubernetes.io/name=cloudnative-pg -o wide
 ```
-Expected: both pods SA `cnpg-default`, no ambient label; policy accepted or present; cluster healthy. Confirm a recent backup/WAL archive before changing pods; record current primary.
+Expected: both pods SA `cnpg-default`, no ambient label; policy `ZtunnelAccepted=True`; cluster healthy. Confirm a recent backup/WAL archive before changing pods; record current primary.
+
+Before changing the Cluster, verify the operator->`5432` assumption from the CNPG 1.31 source/docs conflict: restart the operator in the maintenance window while polling `pg_stat_activity` for unexpected clients:
+```bash
+kubectl -n cnpg-system rollout restart deployment/cnpg-controller-manager
+for i in $(seq 1 120); do
+  kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -Atc "select coalesce(client_addr::text,'local'), usename, datname, state, application_name from pg_stat_activity where client_addr is not null order by 1,2,3;" | sort -u
+  sleep 0.5
+done | sort -u | tee /tmp/cnpg-pg-clients-pr3.txt
+```
+Expected: only `default-2` streaming replication and `vikunja` connections (no operator pod IP or other client). If any unexpected client appears, stop and amend the design/ask before PR 3 (do not add an operator `ipBlock` on `5432` ad hoc).
 
 - [ ] **Step 2: Edit `cluster.default.yaml`**
 
-Add to Cluster `metadata.annotations`:
+Add to Cluster `metadata.annotations`, **preserving the existing** `argocd.argoproj.io/sync-options: Prune=confirm` annotation (do not treat it as new):
 ```yaml
   annotations:
     argocd.argoproj.io/sync-options: Prune=confirm
     kubectl.kubernetes.io/restartedAt: "2026-12-21T06:00:00Z"
 ```
-(Use the actual UTC timestamp at PR creation; any unique value that differs from the existing pod annotation triggers the CNPG rolling restart.) Add under Cluster `spec`:
+(Use the actual UTC timestamp at PR creation; any unique value that differs from the existing pod annotation triggers the CNPG rolling restart; verified CNPG 1.31 source checks `kubectl.kubernetes.io/restartedAt` via `ClusterRestartAnnotationName` and `checkClusterHasDifferentRestartAnnotation`.) Add under Cluster `spec`:
 ```yaml
   # Patches pod labels via CNPG metadata reconciliation and recreates pods via
   # the restartedAt annotation so CNI captures them at creation.
@@ -423,7 +438,7 @@ gh pr create --base main --head feat/istio-cnpg-ambient --title "feat(istio): en
 
 - [ ] **Step 5: Post-merge rollout and positive verification**
 
-Wait for ArgoCD root Synced/Healthy and CNPG rolling update to finish (replicas first, primary last; expect brief primary restart). Run:
+Wait for ArgoCD root Synced/Healthy and CNPG rolling update to finish. **Watch immediately after sync:** CNPG patches the ambient label onto existing pods before recreating them, so breakage can start at label-patch time (see Global Constraints). Confirm pod `creationTimestamp`s change immediately; if the replica is recreated but never becomes Ready while the primary is still the old pod, delete the primary pod to force recreation (rollout wedge intervention) and record timings. Expect replicas first, primary last; expect a brief primary restart. Run:
 
 ```bash
 kubectl -n default get pods -l cnpg.io/cluster=default -o wide --show-labels
@@ -435,7 +450,7 @@ kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -A
 kubectl -n cnpg-system logs deploy/cnpg-controller-manager --since=15m | tail -80
 kubectl -n default logs -l cnpg.io/cluster=default --all-containers --since=15m --tail=80 | grep -Ei 'error|fail|denied|archive' || true
 ```
-Inspect ztunnel config dump without printing certificates:
+Inspect ztunnel config dump without printing certificates (any one ztunnel pod serializes the cluster-wide workload store; if rows are missing, repeat on another ztunnel pod):
 ```bash
 zpod=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
 kubectl -n istio-system port-forward pod/$zpod 15000:15000 >/tmp/zt-cnpg-pf.log 2>&1 &
@@ -444,7 +459,7 @@ sleep 1
 curl -s http://127.0.0.1:15000/config_dump | jq -r '.workloads[] | select(.namespace=="default" and (.name=="default-1" or .name=="default-2")) | [.namespace,.name,.serviceAccount,.protocol] | @tsv'
 kill $ztpid
 ```
-Expected: both CNPG pods have SA `cnpg-default`, `ambient` label, Ready; ztunnel shows both `HBONE` with `serviceAccount=cnpg-default`; Cluster Ready/healthy/readyInstances 2; replication active (`streaming`); policy `ZtunnelAccepted=True`; operator logs no status errors; Barman/plugin logs show successful WAL archive/backup; Vikunja `/api/v1/info`, `/api/v1/projects`, `/api/v1/user` return 200 with client cert and certless returns 403 `UAEX`; Prometheus query for Postgres target `up == 1` (use port-forward on `prom-kp-prometheus`); all other ambient pods remain healthy. Vikunja app HTTP checks exercise the positive `default/sa/vikunja` → `5432` HBONE path; also confirm the bootstrap hook Job still completes if a subsequent ArgoCD sync runs it. Do not print secret values.
+Expected: both CNPG pods have SA `cnpg-default`, `ambient` label, Ready; ztunnel shows both `HBONE` with `serviceAccount=cnpg-default`; Cluster Ready/healthy/readyInstances 2; replication active (`streaming`); policy `ZtunnelAccepted=True`; operator logs no status errors; Barman/plugin logs and `ContinuousArchiving`/`LastBackupSucceeded` conditions show successful WAL archive/backup (explicit pass criterion; barman-cloud Operator Deployment must not show connection errors); Vikunja `/api/v1/info`, `/api/v1/projects`, `/api/v1/user` return 200 with client cert and certless returns 403 `UAEX`; Prometheus query for Postgres target `up == 1` (use port-forward on `prom-kp-prometheus`); all other ambient pods remain healthy. Positive evidence for `default/sa/vikunja` → `5432` HBONE is the app HTTP/DB checks plus ztunnel `info access connection complete` logs showing `src.identity="spiffe://cluster.local/ns/default/sa/vikunja"`, `dst.hbone_addr=...:5432`, and `direction=inbound/outbound` (record actual lines); also confirm the bootstrap hook Job still completes if a subsequent ArgoCD sync runs it. Inventory objects carrying the inherited ambient label (`kubectl -n default get all,pvc,pdb -l istio.io/dataplane-mode=ambient -o name`) and record the future-operator-generated-Job caveat. Do not print secret values.
 
 - [ ] **Step 6: Negative probes and replication/failover checks**
 
@@ -453,8 +468,8 @@ Use the Job-owned helper from `docs/superpowers/plans/2026-12-20-istio-ambient.m
    `NAME=cnpg-deny-plaintext-vikunja`, namespace `default`, labels `app.kubernetes.io/name=vikunja,app.kubernetes.io/instance=vikunja`, SA `default`. Expected: fails/connection reset; ztunnel deny log shows policy rejection and no identity on `:5432`.
 2. HBONE wrong identity with allowed labels:
    `NAME=cnpg-deny-hbone-defaultsa`, namespace `default`, labels `istio.io/dataplane-mode=ambient,app.kubernetes.io/name=vikunja,app.kubernetes.io/instance=vikunja`, SA `default`. Expected: fails; ztunnel deny log shows source identity `spiffe://cluster.local/ns/default/sa/default` rejected on `:5432` (principal mismatch), proving HBONE identity required.
-3. Reference positive probe: Job with labels `istio.io/dataplane-mode=ambient,app.kubernetes.io/name=vikunja,app.kubernetes.io/instance=vikunja`, SA `vikunja`, same command succeeds at TCP connect/psql (if using `nc`, allow timeout after connect); verify allowed path works with correct principal.
-Check probe Jobs are deleted afterward and production pods/Service endpoints unchanged. Also check ztunnel logs across all ztunnel pods (`kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=15m --tail=300 | grep -Ei 'allow policies exist|denied|error=|hbone'`) and record actual evidence.
+Positive path evidence is the Vikunja app HTTP/DB checks and the ztunnel completed-connection log with source identity `spiffe://cluster.local/ns/default/sa/vikunja` and `dst.hbone_addr=...:5432`; a separate busybox `nc` positive probe is not needed and its exit semantics are ambiguous.
+Check probe Jobs are deleted afterward and production pods/Service endpoints unchanged. Also check ztunnel logs across all ztunnel pods (`kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=15m --tail=300 | grep -Ei 'allow policies exist|denied|error=|hbone|5432'`) and record actual denial/allowed evidence.
 
 Replication/rejoin test:
 ```bash
@@ -467,7 +482,7 @@ kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -A
 Expected: replica returns Ready with `cnpg-default`/ambient label, ztunnel shows HBONE, replication resumes. For a planned failover check in a maintenance window, delete the primary pod after a fresh backup, wait for promotion/rejoin and app reconnection, and verify both pods again; record outcome. If any probe/failover fails, do not broaden policies: collect ztunnel/Calico/CNPG logs and stop.
 
 - [ ] **Step 7: Rollback for PR 3**
-CNPG does not remove labels from existing pods when `spec.inheritedMetadata` labels are deleted. Do not rely on a plain git revert alone: remove the ambient `inheritedMetadata` label and change `metadata.annotations.kubectl.kubernetes.io/restartedAt` to a new unique timestamp (or otherwise trigger a rolling update) so CNPG recreates pods without the ambient label; wait for old pods to disappear and verify new pods are non-ambient with SA `cnpg-default`. Keep PR 2 (and PR 1 unless rolling back PR 1); after rollback verify app/replication/backup/metrics. Never remove `serviceAccountName: cnpg-default`.
+CNPG does not remove labels from existing pods when `spec.inheritedMetadata` labels are deleted. Do not rely on a plain git revert alone: remove the ambient `inheritedMetadata` label and change `metadata.annotations.kubectl.kubernetes.io/restartedAt` to a new unique timestamp (or otherwise trigger a rolling update) so CNPG recreates pods without the ambient label; wait for old pods to disappear and verify new pods are non-ambient with SA `cnpg-default`. Keep PR 2; if rolling back PR 1, keep the `ServiceAccount/cnpg-default` manifest in Git and revert only policies/bootstrap-Job changes. After rollback verify app/replication/backup/metrics. Never remove `serviceAccountName: cnpg-default`.
 
 **Completion gate:** PR 3 merged; both CNPG pods HBONE with `cnpg-default`; policy attached; app/replication/backup/metrics/operator/probes verified; no probe Jobs left; all pods/nodes checked.
 
@@ -490,12 +505,22 @@ git switch -c docs/istio-cnpg-audit origin/main
 kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -Atc "select coalesce(client_addr::text,'local'), usename, datname, state, application_name from pg_stat_activity where client_addr is not null order by 1,2,3;"
 kubectl -n default exec default-1 -c postgres -- psql -U postgres -d postgres -Atc "select client_addr, application_name, state, sync_state from pg_stat_replication;"
 kubectl -n default get networkpolicy cnpg-default -o yaml
-kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name] | @tsv'
+kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, ([.status.conditions[]? | .type+"="+.status] | join(","))] | @tsv'
 kubectl get pods -A -l istio.io/dataplane-mode=ambient -o wide
 kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=30m --tail=500 | grep -Ei 'allow policies exist|denied|error=' || true
 kubectl -n default get pods -l cnpg.io/cluster=default -o custom-columns='NAME:.metadata.name,SA:.spec.serviceAccountName,AMBIENT:.metadata.labels.istio\.io/dataplane-mode'
+kubectl -n default get all,pvc,pdb -l istio.io/dataplane-mode=ambient -o name
+kubectl -n default get cluster default -o jsonpath='{.status.phase}{"\t"}{.status.readyInstances}{"\n"}'
+kubectl -n cnpg-system logs deploy/cnpg-controller-manager --since=30m | tail -80
 ```
-Expected observed callers: `default-2` streaming replica; `default/vikunja` app; CNPG pods to peer `8000`; unmeshed CNPG operator plaintext to `8000`; unmeshed Prometheus plaintext to `9187`; link-local kubelet probes to `8000`; no unexpected DB clients. If any unexpected caller appears, stop and report rather than adding a broad rule.
+Expected observed callers, with evidence source per caller:
+- `pg_stat_activity`: only `default-2` streaming replica and `default/vikunja` app idle connections; no unexpected DB clients.
+- CNPG self peer checks: pod readiness/Cluster status (operator logs no status errors; peer isolation check uses 8000).
+- unmeshed CNPG operator plaintext to `8000`: operator logs/Cluster conditions and absence of status errors; no operator `5432` client in `pg_stat_activity`.
+- unmeshed Prometheus plaintext to `9187`: Prometheus query for the Postgres target `up == 1`; not visible in `pg_stat_activity`.
+- link-local kubelet probes to `8000`: pod readiness/Cluster status; not visible in `pg_stat_activity`.
+- Barman: plugin/operator logs and `ContinuousArchiving`/`LastBackupSucceeded` conditions.
+If any unexpected caller appears, stop and report rather than adding a broad rule.
 
 - [ ] **Step 2: Update `docs/istio-ambient-runbook.md`**
 
@@ -504,8 +529,8 @@ Add a CNPG section covering:
 - policies/tables: `NetworkPolicy/cnpg-default` rules; `AuthorizationPolicy/cnpg-default-allow` exact rules and the plaintext `ipBlocks` explanation for ports `8000`/`9187`; existing two policies unchanged;
 - observed traffic matrix including Vikunja→`5432`, bootstrap Job→`5432`, CNPG self→`5432,8000`, operator→`8000`, Prometheus→`9187`, link-local probes→`8000`, S3 egress unmeshed; audit conclusion (no additional policy);
 - validation commands for CNPG HBONE/identity, replication, operator status, Prometheus, Barman backup, negative probes, and policy status;
-- rollback order: PR 3 -> PR 1 (PR 2 permanent due `serviceAccountName` immutability; RoleBinding migration explanation); warning that removing sole ALLOW returns default-allow;
-- operational notes: primary restart on rollout, CNPG RoleBinding bug (#11332), mixed-label window, `restartedAt`, no egress restriction, no real secrets.
+- rollback order: PR 3 -> partially revert PR 1 (PR 2 permanent due `serviceAccountName` immutability; keep `ServiceAccount/cnpg-default` in Git after PR 2; RoleBinding migration explanation); warning that removing sole ALLOW returns default-allow; label deletion requires a new rolling restart;
+- operational notes: primary restart on rollout, CNPG RoleBinding bug (#11332), label-patch-before-recreation breakage window plus primary-delete wedge intervention, `restartedAt` lifecycle, no egress restriction, no real secrets, inherited-label objects/future-Job caveat, Prometheus selector breadth, weknora remains unmeshed with a different policy model.
 
 - [ ] **Step 3: Validate, commit, open PR 4, post-merge verify**
 
