@@ -108,8 +108,7 @@ keeping the CNPG operator and Prometheus unmeshed.
   roles, PodMonitor, ObjectStore, and backup schedule; `application.vikunja.yaml`
   owns the chart values and the bootstrap hook Job in `additionalObjects`;
   root `vmubtkube-a` ArgoCD app applies root manifests. Existing ambient
-  policies are `AuthorizationPolicy/vikunja-allow` (`default`) and
-  `AuthorizationPolicy/python-envoy-authz-allow` (`projectcontour`).
+  policies (e.g. `AuthorizationPolicy/vikunja-allow` in `default`, `python-envoy-authz-allow` in `projectcontour`, plus policies for other enrolled workloads) remain unchanged.
 - CNPG CRD facts verified from the live 1.31.0 schema and source:
   - `spec.inheritedMetadata.labels` is merged onto generated objects,
     including instance pods; CNPG's metadata reconciler patches pod labels in
@@ -142,10 +141,12 @@ keeping the CNPG operator and Prometheus unmeshed.
     `docs/src/samples/networkpolicy-example.yaml` still say the operator can
     reach pods on `8000` and `5432`, and `weknora/networkpolicies.yaml` grants
     `cnpg-system` both ports. **Decision: keep port `5432` principal-only**;
-    treat operator→`5432` as a must-verify-live assumption before PR 3: poll
-    `pg_stat_activity` while restarting/reconciling the operator and
-    stop/report if any operator-pod connection to `5432` appears. Do not add
-    an operator `ipBlock` rule on `5432` without revising the design.
+    treat operator→`5432` as a must-verify-live assumption before PR 1 merges
+    (the NetworkPolicy's operator→`8000`-only restriction is live from PR 1;
+    repeat before PR 3 if operator/config changes): poll `pg_stat_activity`
+    while restarting/reconciling the operator and stop/report if any
+    operator-pod connection to `5432` appears. Do not add an operator
+    `ipBlock` rule on `5432` without revising the design.
   - The barman-cloud plugin sidecar archives WAL to S3 over outbound HTTPS;
     that is an unmeshed external destination and needs no CNPG ingress rule.
     Its Kubernetes secret/ObjectStore reads use the pod's ServiceAccount, so
@@ -353,7 +354,7 @@ desired, keeping the `ServiceAccount/cnpg-default` manifest. Do not remove
 
 **Verification:** actual live traffic matrix recorded; only expected callers
 observed; no extra AuthorizationPolicy needed; `kubectl get authorizationpolicy -A`
-shows existing two plus `cnpg-default-allow`; removal syncs to the live Cluster
+shows existing policies plus `cnpg-default-allow`; removal syncs to the live Cluster
 without recreating CNPG pods (verify pod names/UIDs/`creationTimestamp`s are
 unchanged and no rolling update occurs) and without another restart; app,
 replication, backup, metrics, and operator remain healthy; runbook updated.
@@ -401,11 +402,11 @@ replication, backup, metrics, and operator remain healthy; runbook updated.
   pods in `monitoring`; only `prom-kp-prometheus` selects the Postgres
   PodMonitor today (`prometheus-ext` does not), and the PodCIDR ipBlock is
   shared. Keep both layers consistent. Do not add a from-less `8000`/`9187`
-  rule. Before PR 3, verify the operator→`5432` assumption (source says
+  rule. Before PR 1 merges, verify the operator→`5432` assumption (source says
   status port 8000 only, but CNPG networking docs/sample and weknora policy
-  mention 5432); after enrollment verify operator status and Prometheus `up`
-  and stop/amend the design if a connection appears rather than broadening
-  a rule ad hoc.
+  mention 5432; repeat before PR 3 if operator/config changes); after
+  enrollment verify operator status and Prometheus `up` and stop/amend the
+  design if a connection appears rather than broadening a rule ad hoc.
 - **Inherited label scope (PR 3/4):** `inheritedMetadata` applies to objects
   generated for the Cluster. Services/PVCs/PDBs only carry inert labels, but
   any future operator-generated Job pod that inherits both
@@ -452,9 +453,10 @@ replication, backup, metrics, and operator remain healthy; runbook updated.
 - Confirm the CNPG SA migration one-time RoleBinding patch ordering with the
   live cluster before merging PR 2, and execute it without printing Secret
   values. Keep `ServiceAccount/cnpg-default` in Git after PR 2 merges.
-- Before PR 3, verify the operator→`5432` assumption with a live reconcile /
-  `pg_stat_activity` check (or confirm from the deployed 1.31.0 source); stop
-  and amend the design if an operator connection to `5432` appears.
+- Before PR 1 merges, verify the operator→`5432` assumption with a live
+  reconcile / `pg_stat_activity` check (or confirm from the deployed 1.31.0
+  source; repeat before PR 3 if operator/config changes); stop and amend the
+  design if an operator connection to `5432` appears.
 - Execute each phase's positive/negative probes and record the denial layer
   (ztunnel policy log vs Calico) rather than assuming.
 - After PR 3, inventory objects carrying the inherited ambient label and

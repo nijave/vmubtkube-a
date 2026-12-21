@@ -33,6 +33,17 @@ metadata:
 stringData:
   username: postgres
 ---
+# Dedicated identity for the CNPG default cluster workload (pre-staged; the
+# Cluster still uses its generated default SA until spec.serviceAccountName
+# is set). Not automounted: CNPG projects an explicit kube-api-access token
+# into the instance pods (instance manager and plugin call the API).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cnpg-default
+  namespace: default
+automountServiceAccountToken: false
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -175,3 +186,71 @@ spec:
     name: default
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io
+---
+# CNPG instance pods need both plaintext ports (current) and 15008 (after
+# ambient enrollment). Keep 15008 attached to source-specific selectors; no
+# from-less rules and no egress restriction. The operator uses only status
+# port 8000; Prometheus scrapes metrics 9187; kubelet probes are SNAT'd to
+# 169.254.7.127 and bypass Istio policy enforcement but still need this rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cnpg-default
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: default
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vikunja
+              app.kubernetes.io/instance: vikunja
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: vikunja-bootstrap
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 15008
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: default
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9187
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - protocol: TCP
+          port: 8000
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 8000
