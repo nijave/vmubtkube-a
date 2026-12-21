@@ -131,10 +131,15 @@ by the workload (`argocd-server-tls`), and `proxy_homeassistant.yaml` /
 
 Cluster-external or mixed internal/external traffic must use one of these
 external-dns-managed hostnames rather than an ad-hoc ClusterIP, pod IP, or
-unmanaged hostname. For cluster-internal service-to-service policy, prefer
-Istio `AuthorizationPolicy` over Calico `NetworkPolicy`; keep Calico only for
-legacy cases or gaps Istio and native application features cannot cover (for
-example probes and HBONE `15008` gating). See "Policy selection guidance" in
+unmanaged hostname. For cluster-internal service-to-service policy, each
+workload has one policy layer. A meshed workload is protected by an Istio
+`AuthorizationPolicy` with source principals and destination ports and
+carries no Calico `NetworkPolicy`; the mesh-wide default-deny policy in
+`istio-system` closes every enrolled workload without an ALLOW policy.
+Calico `NetworkPolicy` remains only for unmeshed workloads, transitional
+workloads that still admit an unmeshed caller through an `ipBlock` rule, and
+boundary workloads with the `bypass-inbound-capture` annotation. See
+"Policy selection guidance" in
 [`docs/istio-ambient-runbook.md`](docs/istio-ambient-runbook.md).
 
 The private `k8s` CA in `clusterissuer.yaml` is **not** for browser-facing
