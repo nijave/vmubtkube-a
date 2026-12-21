@@ -4,7 +4,8 @@
 # for them, so use the cluster PodCIDR ipBlock for those read-only ports only;
 # the source-specific CNPG NetworkPolicy restricts plaintext pods. Port 5432
 # intentionally has no ipBlock rule, so plaintext DB clients are rejected.
-# Inert until the CNPG pods are enrolled in ambient (no workload selected yet).
+# Inert while the CNPG pods are unmeshed: the selector already matches the
+# instance pods, but ztunnel enforces policy only for ambient-captured workloads.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

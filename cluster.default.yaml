@@ -35,8 +35,8 @@ stringData:
 ---
 # Dedicated identity for the CNPG default cluster workload (pre-staged; the
 # Cluster still uses its generated default SA until spec.serviceAccountName
-# is set). Tokens are not mounted: the postgres containers do not call the
-# Kubernetes API.
+# is set). Not automounted: CNPG projects an explicit kube-api-access token
+# into the instance pods (instance manager and plugin call the API).
 apiVersion: v1
 kind: ServiceAccount
 metadata:

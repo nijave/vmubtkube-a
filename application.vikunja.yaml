@@ -208,11 +208,11 @@ spec:
               template:
                 metadata:
                   # Ambient enrollment: ztunnel proxies the Job's Postgres
-                  # traffic on HBONE 15008 (allowed by the cnpg-default
-                  # NetworkPolicy and authenticated as SA vikunja by the
-                  # cnpg-default-allow AuthorizationPolicy). The component
-                  # label is also the NetworkPolicy's source selector for
-                  # this Job's 5432/15008 access.
+                  # traffic on HBONE 15008 once the CNPG pods enroll (PR 3);
+                  # until then the cnpg-default NetworkPolicy allows its
+                  # plaintext 5432 access. The component label is the
+                  # NetworkPolicy source selector; cnpg-default-allow
+                  # authenticates SA vikunja on 5432 after CNPG enrollment.
                   labels:
                     app.kubernetes.io/component: vikunja-bootstrap
                     istio.io/dataplane-mode: ambient
