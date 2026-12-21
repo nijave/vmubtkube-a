@@ -1,8 +1,10 @@
 # Local Helm chart rendered by Application application.rustfs-config.yaml
-# into namespace rustfs. One consumer list in values.yaml drives both the
-# vmubthh01 OpenTofu consumer configuration (templates/tofu-configmaps.yaml)
-# and the shared VolSync credential RBAC/SecretStores
-# (templates/volsync-creds.yaml); see README.md.
+# into namespace rustfs. One consumer list in values.yaml drives the
+# vmubthh01 OpenTofu consumer configuration (templates/tofu-configmaps.yaml),
+# the shared VolSync credential RBAC/SecretStores
+# (templates/volsync-creds.yaml), and per-consumer restic ExternalSecrets
+# (templates/volsync-restic-externalsecrets.yaml, consumers with a
+# `resticSource` set); see README.md.
 apiVersion: v2
 name: rustfs-config
 version: 0.1.0

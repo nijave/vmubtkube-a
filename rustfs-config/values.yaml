@@ -7,29 +7,41 @@
 #
 # The key is the rustfs user name (its access key) and the bucket name:
 #   volsync-papra = {
-#     namespace = "papra"     # where Secret s3-<key> is written
-#     access    = "readwrite" # or "readonly" (Tofu policy generation only;
-#                             # the chart RBAC uses namespace and key)
+#     namespace     = "papra"     # where Secret s3-<key> is written
+#     access        = "readwrite" # or "readonly" (Tofu policy generation only;
+#                                 # the chart RBAC uses namespace and key)
+#     resticSource  = "papra"     # optional; omit for non-VolSync consumers.
+#                                 # When set, the chart renders an ExternalSecret
+#                                 # volsync-restic-<resticSource> in the
+#                                 # consumer's namespace with the restic
+#                                 # repository/password/S3 credentials.
 #   }
 consumers:
   volsync-papra:
     namespace: papra
     access: readwrite
+    resticSource: papra
   volsync-paseo:
     namespace: default
     access: readwrite
+    resticSource: paseo-data
   volsync-radarr:
     namespace: media
     access: readwrite
+    resticSource: radarr-data
   volsync-sabnzbd:
     namespace: media
     access: readwrite
+    resticSource: sabnzbd-data
   volsync-snappymail:
     namespace: default
     access: readwrite
+    resticSource: snappymail-data
   volsync-sonarr:
     namespace: media
     access: readwrite
+    resticSource: sonarr-data
   volsync-vikunja:
     namespace: default
     access: readwrite
+    resticSource: vikunja-data

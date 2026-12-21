@@ -1,8 +1,9 @@
 # Buckets, policies, users and consumer credentials for the HA rustfs
 # (application.rustfs.yaml), rendered by the local Helm chart under
 # rustfs-config/: its values.yaml consumers list produces both the OpenTofu
-# reconciler config (ConfigMaps consumed by the apply Job) and the shared
-# VolSync RBAC/SecretStores.
+# reconciler config (ConfigMaps consumed by the apply Job), the shared
+# VolSync RBAC/SecretStores, and the per-consumer restic ExternalSecrets
+# (consumers with a `resticSource`).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

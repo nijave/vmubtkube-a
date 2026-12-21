@@ -122,54 +122,6 @@ spec:
     requests:
       storage: 5Gi
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: restic-repo-snappymail
-  namespace: default
-spec:
-  refreshInterval: 300s
-  secretStoreRef:
-    name: default
-    kind: ClusterSecretStore
-  target:
-    template:
-      type: Opaque
-      data:
-        RESTIC_REPOSITORY: s3:https://vmubthh01.s.nickv.me:/volsync-snappymail
-        RESTIC_PASSWORD: "{{ .password }}"
-        AWS_ACCESS_KEY_ID: "{{ .accessKey }}"
-        AWS_SECRET_ACCESS_KEY: "{{ .secretKey }}"
-  data:
-    - secretKey: password
-      remoteRef:
-        key: volsync-restic-password-1
-        conversionStrategy: Default
-        decodingStrategy: None
-        metadataPolicy: None
-    - secretKey: accessKey
-      sourceRef:
-        storeRef:
-          name: volsync-s3-creds
-          kind: SecretStore
-      remoteRef:
-        key: s3-volsync-snappymail
-        property: AWS_ACCESS_KEY_ID
-        conversionStrategy: Default
-        decodingStrategy: None
-        metadataPolicy: None
-    - secretKey: secretKey
-      sourceRef:
-        storeRef:
-          name: volsync-s3-creds
-          kind: SecretStore
-      remoteRef:
-        key: s3-volsync-snappymail
-        property: AWS_SECRET_ACCESS_KEY
-        conversionStrategy: Default
-        decodingStrategy: None
-        metadataPolicy: None
----
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:
@@ -181,7 +133,7 @@ spec:
     schedule: "*/30 * * * *"
   restic:
     pruneIntervalDays: 14
-    repository: restic-repo-snappymail
+    repository: volsync-restic-snappymail-data
     cacheCapacity: 1Gi
     # Match Alpine www-data (82:82) so restic can read 0700/0750 dirs created
     # by SnappyMail's setup.php and entrypoint.sh.
