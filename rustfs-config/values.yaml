@@ -73,3 +73,7 @@ consumers:
     namespace: immich
     access: readwrite
     resticSource: postgres-data
+  volsync-mumble:
+    namespace: default
+    access: readwrite
+    resticSource: mumble-data

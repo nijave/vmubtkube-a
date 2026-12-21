@@ -122,3 +122,8 @@ moved {
   from = minio_s3_bucket.bucket["volsync-postgres-immich"]
   to   = minio_s3_bucket.consumer["volsync-postgres-immich"]
 }
+
+moved {
+  from = minio_s3_bucket.bucket["volsync-mumble"]
+  to   = minio_s3_bucket.consumer["volsync-mumble"]
+}
