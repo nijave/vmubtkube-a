@@ -36,6 +36,12 @@ tests:
         values: '0+100x120'
       - series: 'istio_request_duration_milliseconds_bucket{reporter="waypoint",destination_canonical_service="httpbin",destination_workload_namespace="default",le="+Inf"}'
         values: '0+100x120'
+      - series: 'istio_build{component="ztunnel",job="ztunnel",version="1.32.0"}'
+        values: '1+0x120'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel"}'
+        values: '8+0x120'
+      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel"}'
+        values: '8+0x120'
     alert_rule_test:
       - {eval_time: 30m, alertname: IstioControlPlaneComponentDown, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioPilotDuplicateEntry, exp_alerts: []}
@@ -45,6 +51,8 @@ tests:
       - {eval_time: 30m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioHighRequestLatency, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioLatency99Percentile, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
+      - {eval_time: 30m, alertname: IstioZtunnelDown, exp_alerts: []}
 
   # absent() sees no pilot series at all: pending at once, firing after
   # for: 1m. Per-target scrape failures are scrape-failure-alerts' job.
@@ -327,3 +335,46 @@ tests:
       - {eval_time: 5m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
       - {eval_time: 5m, alertname: IstioHighRequestLatency, exp_alerts: []}
       - {eval_time: 5m, alertname: IstioLatency99Percentile, exp_alerts: []}
+
+  # One of eight ztunnel pods not Ready: the ztunnel DaemonSet alert is
+  # pending at the first evaluation (1m), firing after for: 2m. kube-state
+  # metrics runs two replicas, so its series arrive duplicated with distinct
+  # pod labels; min by (namespace, daemonset) collapses them, so the fired
+  # labels carry only namespace/daemonset.
+  - name: one ztunnel pod not ready fires after 2m
+    interval: 1m
+    input_series:
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",pod="ksm-0"}'
+        values: '8+0x60'
+      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel",pod="ksm-0"}'
+        values: '7+0x60'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",pod="ksm-1"}'
+        values: '8+0x60'
+      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel",pod="ksm-1"}'
+        values: '7+0x60'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioZtunnelDaemonSetNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: istio-system, daemonset: ztunnel}
+            exp_annotations:
+              summary: "ztunnel DaemonSet has 1 pod(s) not Ready."
+              description: "The istio-system/ztunnel DaemonSet has 1 pod(s) fewer Ready than desired, so those nodes cannot carry ambient HBONE traffic. Envoy stays Ready because its external inbound traffic bypasses ztunnel (ambient.istio.io/bypass-inbound-capture), while its outbound HBONE calls to python-envoy-authz and Vikunja fail. Check kubectl -n istio-system get ds ztunnel and the logs of the not-ready pod(s)."
+
+  # No ztunnel series at all: absent() pending at once, firing after for: 1m.
+  # Per-target scrape failures are scrape-failure-alerts' job.
+  - name: no ztunnel series raises ztunnel down after 1m
+    interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - {eval_time: 0m, alertname: IstioZtunnelDown, exp_alerts: []}
+      - eval_time: 5m
+        alertname: IstioZtunnelDown
+        exp_alerts:
+          - exp_labels: {severity: critical, component: ztunnel}
+            exp_annotations:
+              summary: "Istio ztunnel has stopped reporting metrics."
+              description: "No istio_build{component=\"ztunnel\"} series exists, so every ztunnel pod has disappeared from service discovery or cannot be scraped. Ambient HBONE traffic fails and outbound mesh calls from Envoy to python-envoy-authz and Vikunja break, while Envoy can remain Ready on its inbound bypass. Check kubectl -n istio-system get ds ztunnel and the ztunnel pods."
