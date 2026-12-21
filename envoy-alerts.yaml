@@ -1,0 +1,199 @@
+# Alerts for the Contour Envoy data plane, adapted from awesome-prometheus-alerts:
+# https://samber.github.io/awesome-prometheus-alerts/rules/proxies-load-balancers-and-service-meshes/envoy/
+# Evaluated by the kube-prometheus-stack Prometheus (ruleSelector matchLabels
+# release: prom). Metrics come from the companion envoy PodMonitor (port
+# metrics/8002, /stats/prometheus) with a metric allowlist; these rules assume
+# those metric families exist. All rules are scoped to job="envoy", which
+# scrapes the Contour Envoy DaemonSet; future Envoy-based Istio waypoints
+# would need their own scrape and job.
+#
+# Deviations from upstream:
+#   - Alerts use {{ $labels.pod }} instead of upstream's instance (PodMonitor
+#     target labels).
+#   - EnvoyClusterCircuitBreakerTripped combines the three open gauges with or
+#     and wraps them in max by (envoy_cluster_name, pod) so a cluster yields
+#     one alert even when several breaker types are open at once.
+#   - EnvoyHighClusterUpstream5xxErrorRate and
+#     EnvoyHighClusterUpstreamRequestTimeoutRate aggregate both sides with
+#     sum by (envoy_cluster_name, pod): envoy_cluster_upstream_rq_xx carries
+#     envoy_response_code_class but envoy_cluster_upstream_rq_completed does
+#     not, so the upstream per-series division matches no label sets.
+#   - The three rate alerts add a minimum completed-rate guard (> 0.1/s, about
+#     30 requests per 5m) so a single failed request in idle traffic does not
+#     alert.
+#   - The upstream rate alerts exclude the Contour control-plane and admin
+#     clusters (projectcontour_contour_8001, projectcontour_envoy-admin_9001):
+#     Envoy pod startup produces transient xDS connect failures and 5xx
+#     against contour_8001.
+#   - EnvoyHighDownstreamHttp5xxErrorRate only counts the ingress_http and
+#     ingress_https listeners, so admin/stats traffic on other connection
+#     managers cannot alert.
+#
+# Omitted upstream rules:
+#   - EnvoyServerNotLive and EnvoyHighMemoryUsage: per-pod liveness/scrape
+#     failures are covered by scrape-failure-alerts.yaml (up == 0), and a
+#     memory threshold that fits every workload does not exist.
+#   - EnvoyGlobalDownstreamConnectionsOverflowing and
+#     EnvoyDownstreamConnectionsOverflowing: no global or per-listener
+#     connection limits are configured, so overflows cannot happen at
+#     homelab traffic levels.
+#   - EnvoyHighDownstreamHttp4xxErrorRate and EnvoyHighClusterUpstream4xxErrorRate:
+#     4xx rates are client-driven (bots, scanners, auth failures) and would
+#     be permanent noise; tune a baseline later if wanted.
+#   - EnvoyHighClusterUpstreamConnectionFailures: an absolute >100 failures in
+#     5m threshold is traffic-dependent; the membership and no-healthy-upstream
+#     alerts cover the actionable failure modes.
+#   - EnvoyHighDownstreamRequestTimeoutRate: an absolute >5 timeouts in 5m
+#     count scales with traffic; the timeout-rate rule covers timeouts as a
+#     ratio instead.
+#   - EnvoyListenerSslConnectionErrors: mostly client-side TLS noise from
+#     scanners and misconfigured clients.
+#   - EnvoySslCertificateExpiringSoon: cert-manager owns certificate renewal
+#     and expiry; certificate expiry is covered by the cert-manager alerts.
+#   - EnvoyClusterHealthCheckFailures and
+#     EnvoyClusterOutlierDetectionEjectionsActive: Contour does not configure
+#     active health checks or outlier detection, so those metrics are absent.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: envoy-alerts
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: envoy
+      rules:
+        - alert: EnvoyClusterMembershipEmpty
+          expr: envoy_cluster_membership_healthy{job="envoy"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Envoy cluster {{ $labels.envoy_cluster_name }} on {{ $labels.pod }} has no healthy members."
+            description: >-
+              The cluster reports zero healthy endpoints, so Envoy cannot send
+              it any traffic and requests to it fail. Check the workloads
+              behind the service this cluster routes to (ready pods, Endpoints)
+              and any recent rollout or network change.
+        - alert: EnvoyClusterMembershipDegraded
+          expr: >-
+            envoy_cluster_membership_healthy{job="envoy"}
+            / envoy_cluster_membership_total{job="envoy"} * 100 < 75
+            and envoy_cluster_membership_total{job="envoy"} > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Only {{ $value | printf \"%.1f\" }}% of members in Envoy cluster {{ $labels.envoy_cluster_name }} on {{ $labels.pod }} are healthy (< 75%)."
+            description: >-
+              Fewer than 75% of the cluster's endpoints have been healthy for
+              5m, so capacity is reduced. The total > 0 guard keeps a cluster
+              with no members at all from dividing by zero; it is covered by
+              EnvoyClusterMembershipEmpty. Check for crashing or unready
+              backend pods and any recent rollout before the cluster empties
+              completely.
+        - alert: EnvoyNoHealthyUpstream
+          expr: increase(envoy_cluster_upstream_cx_none_healthy{job="envoy"}[5m]) > 3
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Envoy attempted {{ $value | printf \"%.0f\" }} upstream connections with no healthy upstream in cluster {{ $labels.envoy_cluster_name }} on {{ $labels.pod }} (5m)."
+            description: >-
+              Envoy tried to open more than three upstream connections in 5m
+              but found no healthy endpoint in the cluster. Requests fail
+              while this persists; check backend readiness and the membership
+              alerts for the same cluster.
+        - alert: EnvoyClusterCircuitBreakerTripped
+          expr: >-
+            max by (envoy_cluster_name, pod) (
+            envoy_cluster_circuit_breakers_default_cx_open{job="envoy"}
+            or envoy_cluster_circuit_breakers_default_rq_open{job="envoy"}
+            or envoy_cluster_circuit_breakers_default_cx_pool_open{job="envoy"}
+            ) == 1
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Envoy circuit breaker is open for cluster {{ $labels.envoy_cluster_name }} on {{ $labels.pod }}."
+            description: >-
+              A circuit breaker (max connections, max pending requests or max
+              connection pools) is open for this cluster, so Envoy is shedding
+              traffic and clients see errors or retries. Check backend
+              capacity and latency, and whether Contour's circuit-breaker
+              limits for the service are set too low for the traffic.
+        - alert: EnvoyHighClusterUpstream5xxErrorRate
+          expr: >-
+            sum by (envoy_cluster_name, pod) (
+            rate(envoy_cluster_upstream_rq_xx{job="envoy",envoy_response_code_class="5",envoy_cluster_name!~"projectcontour_contour_8001|projectcontour_envoy-admin_9001"}[5m]))
+            / sum by (envoy_cluster_name, pod) (
+            rate(envoy_cluster_upstream_rq_completed{job="envoy",envoy_cluster_name!~"projectcontour_contour_8001|projectcontour_envoy-admin_9001"}[5m])) * 100 > 5
+            and sum by (envoy_cluster_name, pod) (
+            rate(envoy_cluster_upstream_rq_completed{job="envoy",envoy_cluster_name!~"projectcontour_contour_8001|projectcontour_envoy-admin_9001"}[5m])) > 0.1
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Envoy upstream 5xx rate for cluster {{ $labels.envoy_cluster_name }} on {{ $labels.pod }} is {{ $value | printf \"%.1f\" }}% (> 5%)."
+            description: >-
+              More than 5% of the requests Envoy forwards to this cluster
+              return 5xx (5m rate, only counted above ~0.1 completed requests
+              per second so idle clusters do not alert). The Contour
+              control-plane and admin clusters are excluded because their
+              startup xDS traffic produces transient 5xx. Check the backend
+              pods behind the failing cluster: logs, readiness and recent
+              rollouts.
+        - alert: EnvoyHighClusterUpstreamRequestTimeoutRate
+          expr: >-
+            sum by (envoy_cluster_name, pod) (
+            rate(envoy_cluster_upstream_rq_timeout{job="envoy",envoy_cluster_name!~"projectcontour_contour_8001|projectcontour_envoy-admin_9001"}[5m]))
+            / sum by (envoy_cluster_name, pod) (
+            rate(envoy_cluster_upstream_rq_completed{job="envoy",envoy_cluster_name!~"projectcontour_contour_8001|projectcontour_envoy-admin_9001"}[5m])) * 100 > 5
+            and sum by (envoy_cluster_name, pod) (
+            rate(envoy_cluster_upstream_rq_completed{job="envoy",envoy_cluster_name!~"projectcontour_contour_8001|projectcontour_envoy-admin_9001"}[5m])) > 0.1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Envoy upstream request timeout rate for cluster {{ $labels.envoy_cluster_name }} on {{ $labels.pod }} is {{ $value | printf \"%.1f\" }}% (> 5%)."
+            description: >-
+              More than 5% of the requests Envoy forwards to this cluster time
+              out (5m rate, only counted above ~0.1 completed requests per
+              second so idle clusters do not alert). The Contour control-plane
+              and admin clusters are excluded. Usually a slow or overloaded
+              backend, or too-tight route timeouts; check backend latency and
+              the HTTPProxy timeout settings.
+        - alert: EnvoyHighDownstreamHttp5xxErrorRate
+          expr: >-
+            sum by (pod) (
+            rate(envoy_http_downstream_rq_xx{job="envoy",envoy_http_conn_manager_prefix=~"ingress_http|ingress_https",envoy_response_code_class="5"}[5m]))
+            / sum by (pod) (
+            rate(envoy_http_downstream_rq_completed{job="envoy",envoy_http_conn_manager_prefix=~"ingress_http|ingress_https"}[5m])) * 100 > 5
+            and sum by (pod) (
+            rate(envoy_http_downstream_rq_completed{job="envoy",envoy_http_conn_manager_prefix=~"ingress_http|ingress_https"}[5m])) > 0.1
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Envoy downstream 5xx rate on {{ $labels.pod }} is {{ $value | printf \"%.1f\" }}% (> 5%)."
+            description: >-
+              More than 5% of responses on the ingress_http and ingress_https
+              listeners are 5xx (5m rate, only counted above ~0.1 completed
+              responses per second so idle pods do not alert). Only the
+              ingress listeners count, so admin/stats traffic cannot trigger
+              this. Downstream 5xx includes errors Envoy generated itself
+              (e.g. no healthy upstream); correlate with the cluster alerts to
+              find the failing backend.
+        - alert: EnvoySslCertificateExpired
+          expr: envoy_server_days_until_first_cert_expiring{job="envoy"} < 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "TLS certificate loaded by Envoy on {{ $labels.pod }} has expired."
+            description: >-
+              The certificate Envoy serves on its ingress listeners has
+              expired, so TLS handshakes fail. Check the secret referenced by
+              the affected Host/TLSCertificate and cert-manager's renewal of
+              it; the cert-manager alerts cover renewal failures.
