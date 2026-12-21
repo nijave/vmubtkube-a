@@ -1,0 +1,196 @@
+# Ingress policies for namespace immich. Egress stays open, as in every
+# namespace of this repository. Istio L4 ALLOW identity policies complement
+# these: immich/istio-authorizationpolicies.yaml.
+#
+# Ambient-enrolled pods (pod label istio.io/dataplane-mode: ambient):
+# immich-server, immich-machine-learning, immich-valkey (chart pods via the
+# Application's shared controllers.main.pod.labels) and the CNPG instance pods
+# immich-1/immich-2 (Cluster spec.inheritedMetadata). The CNPG operator and
+# Prometheus remain unmeshed.
+#
+#   server           2283       Envoy in projectcontour (Immich HTTPProxy)
+#                    8081, 8082 Prometheus in monitoring (metrics-api/-ms)
+#   machine-learning 3003       server only
+#   valkey           6379       server only
+#   postgres         5432       server, and CNPG peers (replication)
+#                    8000       CNPG peers (peer isolation), CNPG operator
+#                               (status API), and kubelet probes
+#                    9187       Prometheus in monitoring
+#
+# Ambient pods receive HBONE traffic from ztunnel peers on TCP 15008, so each
+# source-specific rule for an enrolled backend also allows that port. The
+# unmeshed CNPG operator and Prometheus never use 15008. Kubelet probes to
+# enrolled pods are SNAT'd to the node link-local 169.254.7.127/32; the
+# ports-free probe rules below cover them (CNPG probes only status port 8000).
+# Calico always allows traffic from a node to its own pods (same reliance as
+# nats-networkpolicy.yaml). default-deny-ingress also isolates ephemeral
+# VolSync mover/backup Jobs, which accept no ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: immich
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: immich-server
+  namespace: immich
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: server
+      app.kubernetes.io/instance: immich
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: projectcontour
+          podSelector:
+            matchLabels:
+              app: envoy
+      ports:
+        - protocol: TCP
+          port: 2283
+        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8081
+        - protocol: TCP
+          port: 8082
+    # Kubelet probes hit the pod's own node via its link-local address; no
+    # port restriction so the probe can also reach ambient sidecar ports.
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: immich-machine-learning
+  namespace: immich
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: machine-learning
+      app.kubernetes.io/instance: immich
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: server
+              app.kubernetes.io/instance: immich
+      ports:
+        - protocol: TCP
+          port: 3003
+        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: immich-valkey
+  namespace: immich
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+      app.kubernetes.io/instance: immich
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: server
+              app.kubernetes.io/instance: immich
+      ports:
+        - protocol: TCP
+          port: 6379
+        # Ambient: ztunnel peers deliver HBONE-encapsulated traffic on 15008.
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: immich-postgres
+  namespace: immich
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: immich
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: server
+              app.kubernetes.io/instance: immich
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 15008
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: immich
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9187
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - protocol: TCP
+          port: 8000
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 8000

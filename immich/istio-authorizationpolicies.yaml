@@ -1,0 +1,121 @@
+# L4 ztunnel ALLOW policies for namespace immich, complementing
+# immich/networkpolicies.yaml: with ambient L7-unaware AuthorizationPolicies in
+# ALLOW mode, only matching traffic passes, so every allowed workload identity
+# needs an explicit rule. All four workloads are enrolled, so inter-workload
+# traffic is HBONE-authenticated: Envoy -> server, server -> machine-learning /
+# valkey / postgres, and postgres peer replication/isolation.
+#
+# The CNPG operator (postgres status 8000) and Prometheus (server metrics
+# 8081/8082, postgres metrics 9187) remain unmeshed; unmeshed plaintext cannot
+# match SPIFFE principals in ambient, so those read-only ports use the cluster
+# PodCIDR ipBlock instead, while the source-specific NetworkPolicy restricts
+# them to monitoring/prometheus and cnpg-system/cloudnative-pg pods. Ports 2283,
+# 3003, 6379 and 5432 intentionally have no ipBlock rule, so plaintext clients
+# are rejected. No PeerAuthentication or RequestAuthentication is added.
+#
+#   server           2283        <- principal cluster.local/ns/projectcontour/sa/envoy
+#                    8081, 8082 <- source ipBlock 192.168.224.0/20 (Prometheus)
+#   machine-learning 3003        <- principal cluster.local/ns/immich/sa/immich-server
+#   valkey           6379        <- principal cluster.local/ns/immich/sa/immich-server
+#   postgres         5432        <- principals .../sa/immich-server and .../sa/immich
+#                    8000        <- principal .../sa/immich + ipBlock 192.168.224.0/20
+#                    9187        <- source ipBlock 192.168.224.0/20 (Prometheus)
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: immich-server-allow
+  namespace: immich
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: server
+      app.kubernetes.io/instance: immich
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/projectcontour/sa/envoy
+    to:
+    - operation:
+        ports: ["2283"]
+  - from:
+    - source:
+        ipBlocks:
+        - 192.168.224.0/20
+    to:
+    - operation:
+        ports: ["8081", "8082"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: immich-machine-learning-allow
+  namespace: immich
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: machine-learning
+      app.kubernetes.io/instance: immich
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/immich/sa/immich-server
+    to:
+    - operation:
+        ports: ["3003"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: immich-valkey-allow
+  namespace: immich
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+      app.kubernetes.io/instance: immich
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/immich/sa/immich-server
+    to:
+    - operation:
+        ports: ["6379"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: immich-postgres-allow
+  namespace: immich
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: immich
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/immich/sa/immich-server
+    to:
+    - operation:
+        ports: ["5432"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/immich/sa/immich
+    to:
+    - operation:
+        ports: ["5432", "8000"]
+  - from:
+    - source:
+        ipBlocks:
+        - 192.168.224.0/20
+    to:
+    - operation:
+        ports: ["8000", "9187"]
