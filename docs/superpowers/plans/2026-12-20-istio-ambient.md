@@ -28,7 +28,7 @@
 ## Review Focus
 
 1. **Base CRDs pruned, cascaded, or webhook drift:** an `istio-base` app with prune enabled or the resources finalizer can delete all Istio CRDs on app/root deletion; missing webhook `ignoreDifferences` lets selfHeal revert istiod's patched `caBundle`/`failurePolicy`. Pinned in Task 1 by `yq` assertions on `prune: false`, absent base finalizers, `ignoreDifferences`, waves `-11/-10/-9/-8/-7`, CI render, live CRD/webhook checks, and a wait to confirm the apps stay Synced. Sync waves only order application; live checks confirm CRD establishment before enrollment.
-2. **Calico CNI chain/RPF breaks networking or ambient HBONE:** istio-cni edits `10-calico.conflist`; `workloadSourceSpoofing` only works for annotated pods and is left unchanged by default; pinned in Task 1 by all-node fresh-pod smoke, and in Tasks 3 and 5 by enrolled-pod annotation checks plus ztunnel workload/identity evidence (not just certless `401` reachability), adding the Felix gate and narrow annotation together only if RPF drops appear.
+2. **Calico CNI chain/RPF breaks networking or ambient HBONE:** istio-cni edits `10-calico.conflist`; `workloadSourceSpoofing` only works for annotated pods and is left unchanged by default; pinned in Task 1 by all-node fresh-pod smoke, and in Tasks 3 and 5 by enrolled-pod annotation checks plus ztunnel workload/identity evidence (not just certless `403` ext_authz reachability), adding the Felix gate and narrow annotation together only if RPF drops appear.
 3. **NetworkPolicy misses TCP 15008, opens 15008 too broadly, or misses link-local probe SNAT:** probes fail, ambient HBONE is blocked, or Calico defense-in-depth is weakened; pinned in Tasks 3 and 5 by `yq` assertions that `15008` is only on existing source-specific rules plus `169.254.7.127/32`, and by pod readiness/probe checks and Calico port-separation probes.
 4. **ALLOW policy applied early or with a missing peer rule:** an incomplete ALLOW denies valid Vikunja/Contour traffic; pinned in Task 4 by pre-staging both authz peer/port rules while authz is unmeshed and checking the policy is inert, and in Task 6 by asserting both Vikunja callers atomically after both callers are enrolled; positive/negative live tests run in Tasks 5 and 6.
 5. **Wrong ServiceAccount/label/principal or Service-vs-workload port:** policy silently fails open or denies the allowed caller; pinned in Tasks 2/3/5/6 by SA/label assertions, and in Tasks 5 and 6 by Job-owned allow/deny probes using Calico-admitted labels, never-true readiness gates, automount off, direct pod-IP port checks, same-protocol gRPC probes, and cross-port denial checks.
@@ -507,7 +507,7 @@ rg -n 'python-envoy-authz|vikunja\.default|VIKUNJA_AUTH_OPENID|VIKUNJA_API_BASE|
 kubectl kustomize vendored/contour | rg -n 'python-envoy-authz|vikunja\.default|VIKUNJA_AUTH_OPENID|VIKUNJA_API_BASE|3456|5000|5001'
 # Record actual callers; compare with the expected matrix in the design before enrollment.
 curl -sk -o /dev/null -w '%{http_code}\n' --max-time 10 https://vikunja.apps.somemissing.info/
-# Expected: 401 (existing Contour ext_authz path unchanged).
+# Expected: 403 with x-envoy-response-flags: UAEX (expected python-envoy-authz denial; body {"error": "Unauthorized"}).
 ```
 If CNI chain smoke fails, stop and revert PR 1; do not proceed to Task 2. Before treating smoke failures as CNI failures, verify the smoke pods are Running (not ImagePullBackOff/ErrImagePull for the busybox mirror tag); a missing mirror tag is not a CNI fault.
 
@@ -616,7 +616,7 @@ kill "$PF_PID"; wait "$PF_PID" 2>/dev/null || true
 kubectl get httpproxy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, ([.status.conditions[]? | select(.type == "Valid") | .status][0] // "Unknown")] | @tsv' | sort
 # Expected: all Valid True.
 curl -sk -o /dev/null -w '%{http_code}\n' --max-time 10 https://vikunja.apps.somemissing.info/
-# Expected: 401 (Envoy->authz is still unmeshed/plaintext here; this is reachability only).
+# Expected: 403 with x-envoy-response-flags: UAEX (expected ext_authz denial; Envoy->authz is still unmeshed/plaintext here; reachability only).
 # Set CLIENT_CERT/CLIENT_KEY to a valid homelab client certificate/key without printing them.
 curl -sk --cert "$CLIENT_CERT" --key "$CLIENT_KEY" -o /dev/null -w '%{http_code}\n' --max-time 15 https://sleep.apps.somemissing.info/
 # Expected: normal app HTTP status (e.g. 200, not 403/503/timeout), proving
@@ -751,7 +751,7 @@ kubectl -n default get pods -l app.kubernetes.io/name=vikunja -o json | jq -r '.
 kubectl -n projectcontour get pods -l app=envoy -o json | jq -r '.items[] | [.metadata.name, (.metadata.annotations["cni.projectcalico.org/allowedSourcePrefixes"] // "none")] | @tsv'
 # Expected initially: no allowedSourcePrefixes annotation.
 curl -sk -o /dev/null -w '%{http_code}\n' --max-time 10 https://vikunja.apps.somemissing.info/
-# Expected: 401 (Envoy->authz path works while authz is unmeshed, not 403/502).
+# Expected: 403 with x-envoy-response-flags: UAEX (expected ext_authz denial; Envoy->authz path works while authz is unmeshed, not 401/502/timeout).
 # Set CLIENT_CERT/CLIENT_KEY to a valid homelab client certificate/key without printing them.
 curl -sk --cert "$CLIENT_CERT" --key "$CLIENT_KEY" -o /dev/null -w '%{http_code}\n' --max-time 15 https://vikunja.apps.somemissing.info/api/v1/info
 # Expected: normal HTTP response (e.g. 200); this request goes Envoy -> Vikunja over ambient.
@@ -864,7 +864,7 @@ kubectl -n projectcontour get authorizationpolicy python-envoy-authz-allow -o ya
 kubectl -n projectcontour get pods -l app=python-envoy-authz -o json | jq -r '.items[] | [.metadata.name, (.spec.serviceAccountName // "default"), (.metadata.labels["istio.io/dataplane-mode"] // "none")] | @tsv'
 # Expected: both authz pods default SA, no ambient label; policy is inert.
 curl -sk -o /dev/null -w '%{http_code}\n' --max-time 10 https://vikunja.apps.somemissing.info/
-# Expected: 401 unchanged.
+# Expected: 403 with x-envoy-response-flags: UAEX unchanged.
 # Set CLIENT_CERT/CLIENT_KEY to a valid homelab client certificate/key without printing them.
 curl -sk --cert "$CLIENT_CERT" --key "$CLIENT_KEY" -o /dev/null -w '%{http_code}\n' --max-time 15 https://vikunja.apps.somemissing.info/api/v1/info
 # Expected: normal HTTP response unchanged; verify OIDC login and DB-backed API also still work.
@@ -1018,7 +1018,7 @@ kubectl -n projectcontour logs deployment/python-envoy-authz --all-pods=true --t
 kubectl -n projectcontour logs -l app=envoy --all-pods=true --all-containers=true --max-log-requests=10 --tail=50
 # Expected: no sustained errors on any authz or Envoy pod.
 curl -sk -o /dev/null -w '%{http_code}\n' --max-time 10 https://vikunja.apps.somemissing.info/
-# Expected: 401 from ext_authz (not 403/timeout); reachability only. Prove HBONE identity below.
+# Expected: 403 with x-envoy-response-flags: UAEX from ext_authz (not 401/502/timeout); reachability only. Prove HBONE identity below.
 AUTHZ_IP=$(kubectl -n projectcontour get pods -l app=python-envoy-authz -o jsonpath='{.items[0].status.podIP}')
 test -n "$AUTHZ_IP"
 PROBE_IMAGE=$(kubectl -n projectcontour get deploy python-envoy-authz -o jsonpath='{.spec.template.spec.containers[?(@.name=="python-envoy-authz")].image}')
@@ -1190,7 +1190,7 @@ kubectl -n default get authorizationpolicy vikunja-allow -o yaml
 kubectl -n default get pods -l app.kubernetes.io/name=vikunja -o wide
 # Expected: Vikunja pod Running/Ready.
 curl -sk -o /dev/null -w '%{http_code}\n' --max-time 10 https://vikunja.apps.somemissing.info/
-# Expected: 401 from ext_authz (not 403/timeout).
+# Expected: 403 with x-envoy-response-flags: UAEX from ext_authz (not 401/502/timeout).
 # Set CLIENT_CERT/CLIENT_KEY to a valid homelab client certificate/key without printing them.
 curl -sk --cert "$CLIENT_CERT" --key "$CLIENT_KEY" -o /dev/null -w '%{http_code}\n' --max-time 15 https://vikunja.apps.somemissing.info/api/v1/info
 # Expected: normal HTTP response, proving Envoy -> Vikunja still works.

@@ -280,8 +280,8 @@ green on CI before merge. No phase should be combined with another.
   unrestricted Service work on **all 8 nodes**, not just one worker; delete
   it afterward. Inspect CNI and ztunnel logs on every pod (not a sample).
 - Existing user traffic still works: a certless request to a Contour mTLS
-  route (e.g. `curl -sk -o /dev/null -w '%{http_code}' https://vikunja.apps.somemissing.info/`) still returns the expected `401` from
-  `python-envoy-authz`.
+  route (e.g. `curl -sk -o /dev/null -w '%{http_code}' https://vikunja.apps.somemissing.info/`) still returns the expected `403` ext_authz denial
+  (`x-envoy-response-flags: UAEX`, body `{"error": "Unauthorized"}`, authz logs `Denied`).
 - Pre-enforcement caller inventory run (repo including `vendored/` and rendered
   manifests) and compared with the matrix before any enrollment; record the
   actual callers.
@@ -326,9 +326,10 @@ ambient outbound.
 - No NetworkPolicy or ServiceAccount changes are made in this PR; existing
   Calico rules and both authz/service ports stay unchanged.
 - No `AuthorizationPolicy` exists yet; traffic still works:
-  - certless `https://vikunja.apps.somemissing.info/` returns `401`
-    (reachability; Envoy→authz is still unmeshed/plaintext in this PR, so do
-    not claim HBONE to authz yet);
+  - certless `https://vikunja.apps.somemissing.info/` returns `403` with
+    `x-envoy-response-flags: UAEX` (expected ext_authz denial; reachability
+    only; Envoy→authz is still unmeshed/plaintext in this PR, so do not claim
+    HBONE to authz yet);
   - a normal HTTPProxy route to an unmeshed backend still succeeds (Envoy→
     unmeshed path, including a backend with a Calico NetworkPolicy, e.g.
     `https://sleep.apps.somemissing.info/` with a valid client certificate);
@@ -345,7 +346,7 @@ ambient outbound.
   are not present as HBONE workloads. If a single dump does not show all
   workloads, repeat on the ztunnel pod on each node hosting an Envoy pod
   before concluding enrollment failed. Do not infer HBONE to authz from a
-  `401` in this PR.
+  `403` in this PR.
 - Envoy pods have `ambient.istio.io/bypass-inbound-capture: "true"` on the
   pod template and live pods; external client-cert traffic through
   `envoy-lb` still works (outside Istio mTLS), while Envoy outbound to
@@ -400,8 +401,9 @@ remains unmeshed. No `AuthorizationPolicy` is added in this PR (PR 6 adds
   confirm HBONE traffic is not dropped by RPF; if it is, add both the Felix
   gate and the narrow PodCIDR prefix as described in the Calico source
   spoofing note, and record the admission-restriction follow-up.
-- Envoy→Vikunja HTTPProxy path works: certless request returns `401` (from
-  ext_authz), not `403`/`502`; valid client-cert access still works. Explicit
+- Envoy→Vikunja HTTPProxy path works: certless request returns `403` with
+  `x-envoy-response-flags: UAEX` (expected ext_authz denial; not
+  `401`/`502`/timeout); valid client-cert access still works. Explicit
   ztunnel evidence: ztunnel config dump shows the Vikunja workload with
   `protocol: HBONE` and `serviceAccount: vikunja`, and access logs show
   Envoy `envoy` identity → Vikunja `vikunja` identity on port `3456`.
@@ -453,8 +455,9 @@ sources matching.
   validation passes; exact assertion of the two principal→port tuples (no
   broader rules).
 - Authz pods remain unenrolled (no ambient label, default SA); traffic is
-  unchanged: certless Vikunja route returns `401`, valid client-cert route
-  works, OIDC login works, authz probes pass. ztunnel must not show authz as
+  unchanged: certless Vikunja route returns `403` with
+  `x-envoy-response-flags: UAEX`, valid client-cert route works, OIDC login
+  works, authz probes pass. ztunnel must not show authz as
   an HBONE workload yet; the policy has no effect because the destination is
   not ambient.
 - Re-run the caller inventory before PR 5; no unexpected caller of authz
@@ -496,9 +499,9 @@ with no window where one peer rule is missing.
   gate and the narrow PodCIDR prefix as described in the Calico source
   spoofing note, and record the admission-restriction follow-up.
 - Positive ext_authz: certless request to
-  `https://vikunja.apps.somemissing.info/` returns `401` from
-  `python-envoy-authz` (not `403`/timeout); a valid client-cert request works
-  end to end. ztunnel evidence must show Envoy `envoy` identity → authz
+  `https://vikunja.apps.somemissing.info/` returns `403` with
+  `x-envoy-response-flags: UAEX` from `python-envoy-authz` (not
+  `401`/`502`/timeout); a valid client-cert request works end to end. ztunnel evidence must show Envoy `envoy` identity → authz
   `python-envoy-authz` identity over HBONE port `5000`.
 - Positive Envoy identity on `5000`: a Job-owned ambient probe in
   `projectcontour` with label `app=envoy`, SA `envoy`, automount off,
@@ -570,9 +573,10 @@ rules already admit their labels, so this policy is enforced immediately.
 - ArgoCD applies the `AuthorizationPolicy` in `default`; schema validation
   passes; exact assertion of both principal→port tuples and selector labels
   `app.kubernetes.io/name: vikunja`, `app.kubernetes.io/instance: vikunja`.
-- Positive Envoy→Vikunja HTTPProxy path: certless request returns `401` (from
-  ext_authz), not `403`/`502`; valid client-cert access still works; ztunnel
-  logs show Envoy identity → Vikunja identity on port `3456`.
+- Positive Envoy→Vikunja HTTPProxy path: certless request returns `403` with
+  `x-envoy-response-flags: UAEX` (expected ext_authz denial; not
+  `401`/`502`/timeout); valid client-cert access still works; ztunnel logs
+  show Envoy identity → Vikunja identity on port `3456`.
 - Positive authz→Vikunja: OIDC login/federation succeeds; from a short-lived
   Job-owned ambient probe with the `python-envoy-authz` SA and matching
   `app: python-envoy-authz` label (never-true readinessGate, automount off,
@@ -667,7 +671,7 @@ components without a separate design/pr.
   `envoy-lb` from outside the mesh, protected by Contour/application TLS and
   client-certificate validation rather than Istio mTLS. Never attach an
   `ALLOW` policy to Envoy or set namespace-wide STRICT; verify certless mTLS
-  route still returns `401`.
+  route still returns `403` ext_authz denial (`x-envoy-response-flags: UAEX`).
 - **Envoy ingress bypass / ztunnel dependency (PR 2):** Envoy enrolls with
   `ambient.istio.io/bypass-inbound-capture: "true"` (Alpha, boundary-ingress
   use case), so external inbound bypasses ztunnel while outbound to
