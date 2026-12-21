@@ -10,7 +10,7 @@ spec:
   primaryUpdateStrategy: unsupervised
 
   # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
   postgresql:
     parameters:
       shared_buffers: 128MB
