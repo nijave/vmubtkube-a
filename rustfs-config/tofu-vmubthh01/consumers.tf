@@ -127,3 +127,8 @@ moved {
   from = minio_s3_bucket.bucket["volsync-mumble"]
   to   = minio_s3_bucket.consumer["volsync-mumble"]
 }
+
+moved {
+  from = minio_s3_bucket.bucket["cnpg-default"]
+  to   = minio_s3_bucket.consumer["cnpg-default"]
+}
