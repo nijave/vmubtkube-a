@@ -1,0 +1,25 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: python-envoy-authz-allow
+  namespace: projectcontour
+spec:
+  selector:
+    matchLabels:
+      app: python-envoy-authz
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/projectcontour/sa/envoy
+    to:
+    - operation:
+        ports: ["5000"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/default/sa/vikunja
+    to:
+    - operation:
+        ports: ["5001"]
