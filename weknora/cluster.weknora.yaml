@@ -22,14 +22,14 @@ spec:
       - name: pg_search
         image:
           # renovate: datasource=docker depName=docker.io/paradedb/paradedb-extension
-          reference: docker.io/paradedb/paradedb-extension:0.28.2-18-trixie
+          reference: docker.io/paradedb/paradedb-extension:0.28.2-19-trixie
         extension_control_path: [share]
         dynamic_library_path: [lib]
         ld_library_path: [system]
       - name: vector
         image:
           # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/pgvector
-          reference: ghcr.io/cloudnative-pg/pgvector:1.0.0-18-trixie
+          reference: ghcr.io/cloudnative-pg/pgvector:1.0.0-19-trixie
 
   plugins:
   - enabled: true
@@ -37,7 +37,7 @@ spec:
     isWALArchiver: true
     parameters:
       barmanObjectName: weknora-s3
-      serverName: weknora-pg18
+      serverName: weknora-pg19
 
   enableSuperuserAccess: true
   superuserSecret:
