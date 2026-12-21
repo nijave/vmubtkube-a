@@ -49,9 +49,15 @@ kind: Cluster
 metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=confirm
+    kubectl.kubernetes.io/restartedAt: "2026-12-21T22:40:15Z"
   name: default
   namespace: default
 spec:
+  # Patches pod labels via CNPG metadata reconciliation and recreates pods via
+  # the restartedAt annotation so CNI captures them at creation.
+  inheritedMetadata:
+    labels:
+      istio.io/dataplane-mode: ambient
   # Dedicated workload identity for ambient AuthorizationPolicy. This field is
   # immutable once set (do not remove in rollback without recreating the
   # cluster). CNPG 1.31's createRoleBinding is create-only, so existing
