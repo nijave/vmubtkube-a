@@ -1,0 +1,213 @@
+# Thanos ALLOW AuthorizationPolicies (pre-staged, inert until ambient enrollment).
+# Mesh-wide default deny (AuthorizationPolicy/allow-nothing in istio-system) makes
+# every enrolled workload deny by default, so each Thanos workload needs its own
+# ALLOW policy before or with enrollment. Principal rules cover internal app ports
+# (10901, 11211); PodCIDR ipBlocks cover only plaintext boundary/metrics ports
+# (9090, 19291, 10902, 8080, 9150) from unmeshed callers; no ipBlock on 10901/11211
+# and no 15008 (Istio matches inner workload ports). See
+# docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern".
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-query-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: query-layer
+      app.kubernetes.io/instance: thanos-query
+      app.kubernetes.io/name: thanos-query
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "9090"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-receive-router-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: thanos-receive-router
+      app.kubernetes.io/instance: thanos-receive
+      app.kubernetes.io/name: thanos-receive
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "19291"
+              - "10902"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-store-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: object-store-gateway
+      app.kubernetes.io/instance: thanos-store
+      app.kubernetes.io/name: thanos-store
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/thanos/sa/thanos-query
+      to:
+        - operation:
+            ports:
+              - "10901"
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "10902"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-compact-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: database-compactor
+      app.kubernetes.io/instance: thanos-compact
+      app.kubernetes.io/name: thanos-compact
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "10902"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-receive-controller-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: thanos-receive-controller
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "8080"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-receive-ingestor-default-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: database-write-hashring
+      app.kubernetes.io/instance: thanos-receive-ingestor-default
+      app.kubernetes.io/name: thanos-receive
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/thanos/sa/thanos-query
+              - cluster.local/ns/thanos/sa/thanos-receive-router
+      to:
+        - operation:
+            ports:
+              - "10901"
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "10902"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-caching-bucket-memcached-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: caching-bucket
+      app.kubernetes.io/name: memcached
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/thanos/sa/thanos-store
+      to:
+        - operation:
+            ports:
+              - "11211"
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "9150"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: thanos-index-cache-memcached-allow
+  namespace: thanos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: index-cache
+      app.kubernetes.io/name: memcached
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/thanos/sa/thanos-store
+      to:
+        - operation:
+            ports:
+              - "11211"
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "9150"
