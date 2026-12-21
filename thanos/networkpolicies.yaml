@@ -1,0 +1,293 @@
+# Transitional gap-only NetworkPolicies for Thanos (pre-staged, inert until
+# ambient enrollment: every podSelector requires istio.io/dataplane-mode: ambient).
+# Per docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern":
+# thanos-query has NO NetworkPolicy — as a meshed workload it is governed by its
+# AuthorizationPolicy only; its PodCIDR-wide 9090 boundary rule cannot be narrowed
+# by a source selector, so a NetworkPolicy would violate the one-policy-layer rule.
+# The other seven remain transitional: their unmeshed Prometheus metrics scrape
+# ipBlock caller is narrowed by the monitoring selector (the router also needs its
+# PodCIDR remote-write path while its NetworkPolicy exists). Policies with meshed
+# callers allow HBONE outer 15008 from those callers plus 169.254.7.127/32 (kubelet
+# probe SNAT). Inner 10901/11211 stay in AuthorizationPolicy only; no egress rules.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-receive-router
+  namespace: thanos
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: thanos-receive-router
+      app.kubernetes.io/instance: thanos-receive
+      app.kubernetes.io/name: thanos-receive
+      istio.io/dataplane-mode: ambient
+  policyTypes:
+    - Ingress
+  ingress:
+    # Remote-write 19291 (Service ports 19291 and 80 -> 19291) from
+    # in-cluster Prometheus/otel-agent-trace-connector and external docker01.
+    # External traffic arrives SNATed to a node Calico IPIP tunnel address
+    # inside PodCIDR.
+    - from:
+        - ipBlock:
+            cidr: 192.168.224.0/20
+      ports:
+        - protocol: TCP
+          port: 19291
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 10902
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 10902
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-store
+  namespace: thanos
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: object-store-gateway
+      app.kubernetes.io/instance: thanos-store
+      app.kubernetes.io/name: thanos-store
+      istio.io/dataplane-mode: ambient
+  policyTypes:
+    - Ingress
+  ingress:
+    # HBONE outer port only; inner 10901 is enforced by AuthorizationPolicy.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: query-layer
+              app.kubernetes.io/instance: thanos-query
+              app.kubernetes.io/name: thanos-query
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 10902
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 10902
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-compact
+  namespace: thanos
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: database-compactor
+      app.kubernetes.io/instance: thanos-compact
+      app.kubernetes.io/name: thanos-compact
+      istio.io/dataplane-mode: ambient
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 10902
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 10902
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-receive-controller
+  namespace: thanos
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: thanos-receive-controller
+      istio.io/dataplane-mode: ambient
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-receive-ingestor-default
+  namespace: thanos
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: database-write-hashring
+      app.kubernetes.io/instance: thanos-receive-ingestor-default
+      app.kubernetes.io/name: thanos-receive
+      istio.io/dataplane-mode: ambient
+  policyTypes:
+    - Ingress
+  ingress:
+    # HBONE outer port only; inner 10901 is enforced by AuthorizationPolicy.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: query-layer
+              app.kubernetes.io/instance: thanos-query
+              app.kubernetes.io/name: thanos-query
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: thanos-receive-router
+              app.kubernetes.io/instance: thanos-receive
+              app.kubernetes.io/name: thanos-receive
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 10902
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 10902
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-caching-bucket-memcached
+  namespace: thanos
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: caching-bucket
+      app.kubernetes.io/name: memcached
+      istio.io/dataplane-mode: ambient
+  policyTypes:
+    - Ingress
+  ingress:
+    # HBONE outer port only; inner 11211 is enforced by AuthorizationPolicy.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: object-store-gateway
+              app.kubernetes.io/instance: thanos-store
+              app.kubernetes.io/name: thanos-store
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9150
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 11211
+        - protocol: TCP
+          port: 9150
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-index-cache-memcached
+  namespace: thanos
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: index-cache
+      app.kubernetes.io/name: memcached
+      istio.io/dataplane-mode: ambient
+  policyTypes:
+    - Ingress
+  ingress:
+    # HBONE outer port only; inner 11211 is enforced by AuthorizationPolicy.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: object-store-gateway
+              app.kubernetes.io/instance: thanos-store
+              app.kubernetes.io/name: thanos-store
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9150
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 11211
+        - protocol: TCP
+          port: 9150
