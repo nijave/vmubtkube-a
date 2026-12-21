@@ -53,6 +53,18 @@ spec:
           podSecurityContext:
             seccompProfile:
               type: RuntimeDefault
+          # Enroll the Vikunja Deployment pod in Istio ambient mode (ztunnel
+          # HBONE on 15008); the dedicated SA gives it a distinct workload
+          # identity for a later AuthorizationPolicy. The chart's SA creation
+          # is disabled because the SA is defined in vikunja.yaml. Token
+          # projection is off: nothing in the container calls the API. The
+          # bootstrap hook Job in additionalObjects below stays non-ambient.
+          podLabels:
+            istio.io/dataplane-mode: ambient
+          serviceAccount:
+            create: false
+            name: vikunja
+          automountServiceAccountToken: false
           # Exposed via the Contour HTTPProxy in
           # proxy_vikunja_apps_somemissing_info.yaml (mTLS client validation +
           # ext_authz via python-envoy-authz), which fronts the chart's
