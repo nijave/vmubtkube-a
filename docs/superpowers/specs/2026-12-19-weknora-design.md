@@ -4,13 +4,13 @@ Status: proposed, revised 2026-12-19 after implementation review and again after
 
 ## Purpose
 
-Deploy [WeKnora](https://github.com/Tencent/WeKnora) `v0.9.1` on `vmubtkube-a` in namespace `weknora` for LAN-only use at `https://weknora.k8s.somemissing.info`. Use upstream images with cluster-owned, single-instance CNPG PostgreSQL 18 and Valkey. Serve TLS from one WeKnora UI nginx container, enforce required network flows with Calico, and back up all durable state off-site. No HA.
+Deploy [WeKnora](https://github.com/Tencent/WeKnora) `v0.9.1` on `vmubtkube-a` in namespace `weknora` for LAN-only use at `https://weknora.k8s.somemissing.info`. Use upstream images with cluster-owned, single-instance CNPG PostgreSQL 19 and Valkey. Serve TLS from one WeKnora UI nginx container, enforce required network flows with Calico, and back up all durable state off-site. No HA.
 
 ## Scope
 
 - WeKnora chart `0.1.1`, appVersion `v0.9.1`, vendored from `Tencent/WeKnora` for app/docreader only. The chart frontend and bundled datastores stay off.
 - One `wechatopenai/weknora-ui:v0.9.1` container serves static assets, terminates HTTPS on `8443`, and proxies API/MCP/file routes to `app:8080`. The design has no TLS sidecar and no second nginx proxy hop.
-- CNPG PostgreSQL `18.7-minimal-trixie`, one instance and `20Gi`, with ParadeDB `pg_search` `0.28.2-18-trixie` and pgvector `1.0.0-18-trixie` image-volume extensions. Auto-migration remains enabled with a deliberately superuser application role: upstream migrations run `ALTER EXTENSION pg_search UPDATE`, which needs extension ownership, and only a superuser can create `pg_search` and so own it.
+- CNPG PostgreSQL `19.0-minimal-trixie`, one instance and `20Gi`, with ParadeDB `pg_search` `0.28.2-19-trixie` and pgvector `1.0.0-19-trixie` image-volume extensions. Auto-migration remains enabled with a deliberately superuser application role: upstream migrations run `ALTER EXTENSION pg_search UPDATE`, which needs extension ownership, and only a superuser can create `pg_search` and so own it.
 - Valkey chart `1.1.1`, Valkey `9.2.2`, one Deployment with a `2Gi` PVC, ACL authentication, Recreate strategy, and AOF enabled with `appendfsync everysec`.
 - WeKnora local files use pre-created `20Gi` RWO PVC `weknora-data-files` on `zfs-generic-iscsi-csi`.
 - `Service/weknora` is ClusterIP `443 → 8443` with `external-dns.kubernetes.io/hostname: weknora.k8s.somemissing.info`. No port 80, Ingress, HTTPProxy, or LoadBalancer.
@@ -57,7 +57,7 @@ Deploy [WeKnora](https://github.com/Tencent/WeKnora) `v0.9.1` on `vmubtkube-a` i
 | NetworkPolicies | Default-deny ingress; frontend `8443` from all sources; frontend→app `8080`; app→docreader `50051`; app→CNPG `5432`; monitoring Prometheus→CNPG `9187`; `cnpg-system`→CNPG `5432`/`8000`; app→Valkey `6379`. No frontend port 80 listener exists. Kubelet probes rely on the repo's existing Calico local-node behavior. |
 | Resources | No CPU limits. The WeKnora chart defaults set CPU limits on app (`1`) and docreader (`500m`), so the values remove them with `cpu: null`. App/docreader `100m`/`512Mi` requests and `2Gi` memory limits; frontend `50m`/`64Mi` and `256Mi`; CNPG `100m`/`512Mi` and `1Gi`; Valkey `50m`/`128Mi` and `512Mi`. |
 | Valkey | `fullnameOverride: valkey`, `deploymentStrategy: Recreate`, `usersExistingSecret: weknora-valkey-auth`, default ACL `~* &* +@all`, `extraConfig` containing `appendonly yes` and `appendfsync everysec`, and chart-managed PVC `valkey` with `Prune=confirm`. |
-| Backups | CNPG `ObjectStore/weknora-s3` → `s3://cnpg-weknora/`, daily `0 0 4 * * *`, plugin `barman-cloud.cloudnative-pg.io`, serverName `weknora-pg18`, retention `30d`. VolSync every 30 minutes for `weknora-data-files` and `valkey`, using Clone, UID/GID/fsGroup `1000`, `1Gi` cache, and `6h/5d/4w/3m` retention. |
+| Backups | CNPG `ObjectStore/weknora-s3` → `s3://cnpg-weknora/`, daily `0 0 4 * * *`, plugin `barman-cloud.cloudnative-pg.io`, serverName `weknora-pg19`, retention `30d`. VolSync every 30 minutes for `weknora-data-files` and `valkey`, using Clone, UID/GID/fsGroup `1000`, `1Gi` cache, and `6h/5d/4w/3m` retention. |
 | Buckets | `cnpg-weknora`, `volsync-weknora`, and `volsync-weknora-valkey` are consumers in `rustfs-config/values.yaml` (namespace `weknora`, readwrite); the chart renders their `s3-*` Secrets plumbing plus the restic ExternalSecrets `volsync-restic-weknora-data-files` and `volsync-restic-valkey`, which feed restic and barman. `force_destroy=false` stays unchanged. |
 | Monitoring | `PrometheusRule monitoring/weknora`: `WeKnoraUnavailable` (app, frontend, docreader, and Valkey Deployments), `WeKnoraRestartLooping`, and `WeKnoraPVCAlmostFull` (data files, Valkey, and the CNPG instance volume `weknora-<n>`), with dual-KSM dedupe and promtool tests. The repository has no cluster-wide PVC or CNPG alert, so the PVC rule is the only warning before PostgreSQL runs out of disk. CNPG PodMonitor carries `release: prom`. |
 | Update tracking | Group vendir `Tencent/WeKnora` with `wechatopenai/weknora-ui`; disable conflicting helm managers on vendored inputs and the Application. Track Valkey through argocd, frontend/nginx through kubernetes, and the CNPG and extension images through `# renovate:` annotations placed directly above `imageName:` and each `reference:` line. Renovate bumps image tags only; the extension-version check fails the pull request until the Database `version` follows. Extend image verification to cover `imageName` and `image.reference`, and probe rendered chart images. |
@@ -71,7 +71,7 @@ flowchart LR
   SVC -->|"8443"| UI["weknora-ui nginx: TLS + static SPA"]
   UI -->|"HTTP API/MCP/files :8080, X-Forwarded-Proto=https"| APP["weknora-app"]
   APP -->|"gRPC :50051"| DOC["weknora-docreader"]
-  APP -->|"postgres :5432"| PG[("CNPG PG18: pg_search + pgvector")]
+  APP -->|"postgres :5432"| PG[("CNPG PG19: pg_search + pgvector")]
   APP -->|"Valkey :6379"| VK[("Valkey 9.2.2 + AOF")]
   APP -->|"local files"| DATA[("weknora-data-files PVC")]
   PG -. "barman WAL + daily" .-> S3A[("cnpg-weknora")]
@@ -93,7 +93,7 @@ Upstream `v0.9.1` validates `paradedb/paradedb:v0.25.11-pg17`: PostgreSQL 17 wit
 
 ## Backups and restore
 
-- **PostgreSQL:** restore a new CNPG Cluster from the existing ObjectStore using barman recovery, then reconcile `Database/weknora`. During a restore drill, disable WAL archiving and scheduled backups so the test cluster cannot write to the production ObjectStore. A real restore archives under a new `serverName` (for example `weknora-pg18-r1`), because the plugin refuses to archive into a path that already holds another cluster's WAL.
+- **PostgreSQL:** restore a new CNPG Cluster from the existing ObjectStore using barman recovery, then reconcile `Database/weknora`. During a restore drill, disable WAL archiving and scheduled backups so the test cluster cannot write to the production ObjectStore. A real restore archives under a new `serverName` (for example `weknora-pg19-r1`), because the plugin refuses to archive into a path that already holds another cluster's WAL.
 - **PVCs:** restore each restic snapshot with a `ReplicationDestination` into a fresh PVC, stop writers, swap the claims, and restart. Valkey clones are crash-consistent; AOF reduces the window for lost queued work but does not make a live file copy transactionally consistent.
 - **Secrets:** restore needs no manual escrow step. Recreate `ExternalSecret/weknora-bitwarden-auth` and `ExternalSecret/weknora-secrets`; ESO retrieves the same Bitwarden values. Do not run the one-time `bws secret create` commands during restore.
 - **Ordering:** keep app/docreader/frontend stopped; restore CNPG and both PVCs; let ESO assemble secrets; start Valkey and CNPG; verify clean migration state and required extensions; then start the app and remaining workloads. Reissue the certificate from its manifest.
