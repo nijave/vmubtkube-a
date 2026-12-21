@@ -17,9 +17,6 @@
 #                  needed, because a put overwrites an object.
 #   sleep-web      the cluster web service: read-only sleep-results
 #
-# sleep-capture also lists and reads sleep-results: the box's dashboard serves
-# the night pages from there (spec sections 7.2 and 8). It writes nothing there.
-#
 # Only the root key deletes under raw/ of sleep-recordings: once the box has
 # deleted a recording, raw/ holds the only copy. No lifecycle rule expires
 # anything; the one rule per bucket aborts multipart uploads that never
@@ -41,8 +38,7 @@ locals {
 
   sleep_users = {
     sleep-capture = [
-      { Effect = "Allow", Action = local.sleep_list, Resource = [local.sleep_recordings, local.sleep_results] },
-      { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${local.sleep_results}/*"] },
+      { Effect = "Allow", Action = local.sleep_list, Resource = [local.sleep_recordings] },
       { Effect = "Allow", Action = concat(["s3:GetObject"], local.sleep_write), Resource = ["${local.sleep_recordings}/*"] },
       { Effect = "Allow", Action = ["s3:DeleteObject"], Resource = ["${local.sleep_recordings}/snapshots/*"] },
     ]
