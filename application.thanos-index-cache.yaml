@@ -57,3 +57,5 @@ spec:
             interval: 10s
             labels:
               release: prom
+        podLabels:
+          istio.io/dataplane-mode: ambient
