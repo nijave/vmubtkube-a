@@ -7,6 +7,12 @@ section 3 ran read-only on 2026-12-21, after PR #1807 (Vikunja
 AuthorizationPolicy) merged and the ArgoCD root app `vmubtkube-a` was
 Synced/Healthy. No manifest changes came out of the audit.
 
+This runbook originally documented the Vikunja stack; it now also covers the
+later ambient enrollments: the CNPG default cluster (section 7), Immich,
+WeKnora, and the Thanos stack (in progress). The inventory and policy lists
+in sections 1–2 were refreshed by the 2026-12-22 CNPG audit; section 3 keeps
+the original 2026-12-21 Vikunja-stack audit rows and adds the CNPG rows.
+
 ## Policy selection guidance
 
 Use these defaults when adding or refactoring policy on this cluster:
@@ -135,7 +141,26 @@ template). **No namespace is enrolled** (`projectcontour` and `default`
 namespace labels stay off), and there are **no waypoints and no Gateway API
 CRDs** — L4 ztunnel policy only.
 
-Live state at audit time (8 ambient pods total, no namespaces labeled):
+Live state at the 2026-12-22 CNPG audit (28 ambient-labeled pods = 27 Running
+plus the completed Vikunja bootstrap hook pod; no namespaces labeled):
+
+- `projectcontour`: 5 Envoy DaemonSet pods (SA `envoy`), 2
+  `python-envoy-authz` pods (SA `python-envoy-authz`).
+- `default`: Vikunja `vikunja-7494b945bf-k7n6m` (SA `vikunja`); the completed
+  `vikunja-bootstrap-user` hook Job pod (SA `vikunja`, ambient, component
+  `app.kubernetes.io/component: vikunja-bootstrap`); CNPG `default-1`
+  (primary, `192.168.232.172`) and `default-2` (replica, `192.168.231.198`),
+  both SA `cnpg-default`, automount false (section 7).
+- `immich`: 5 pods (`immich-1`, `immich-2` SA `immich`;
+  `immich-machine-learning`, `immich-server`, `immich-valkey`).
+- `weknora`: 4 pods (`valkey` SA `valkey`; `weknora-app`, `weknora-docreader`
+  SA `weknora`; `weknora-frontend` SA `weknora-frontend`).
+- `thanos`: 8 pods — query 2, receive-router 2, store 2, compact 1,
+  receive-controller 1. The Thanos receive-ingestors and memcached pods
+  remain unmeshed pending the Thanos tasks.
+
+Original Vikunja-stack audit table (2026-12-21; 8 ambient pods total at that
+time, no namespaces labeled):
 
 | Workload | Namespace / workload | Pods | ServiceAccount (SPIFFE identity) | Notes |
 |---|---|---|---|---|
@@ -146,10 +171,15 @@ Live state at audit time (8 ambient pods total, no namespaces labeled):
 All three workloads run with `automountServiceAccountToken: false` (Envoy's
 SA already had automount off before enrollment). Not enrolled:
 
-- `default/vikunja-bootstrap-user` Job — pod is `Completed`, uses the
-  `default` ServiceAccount, and talks only to Postgres. It needs no policy.
-- Contour controller, OTel collectors, CNPG Postgres (`default-1`,
-  `default-2`), and every other pod in the cluster.
+- Contour controller, OTel collectors, the CNPG operator (`cnpg-system`) and
+  barman-cloud plugin deployment, Prometheus (`monitoring`), the Thanos
+  receive-ingestors and memcached pods, and every other pod in the cluster.
+
+Two things changed since the original audit: the `vikunja-bootstrap-user`
+hook Job now runs as SA `vikunja`, ambient, with the
+`app.kubernetes.io/component: vikunja-bootstrap` label and automount false
+(section 7), and the CNPG Postgres pods (`default-1`, `default-2`) are
+enrolled with their own identity (section 7).
 
 Every enrolled workload also carries the standard app labels the
 AuthorizationPolicies select on: Vikunja has `app.kubernetes.io/name=vikunja` +
@@ -158,7 +188,26 @@ Envoy has `app=envoy`.
 
 ## 2. Policies and rollout order
 
-### AuthorizationPolicies (the only two in the cluster; both `ZtunnelAccepted=True`)
+### AuthorizationPolicies (21 live at the 2026-12-22 audit; all `ZtunnelAccepted=True`)
+
+The two policies below were the entire set at the original 2026-12-21
+Vikunja-stack audit. The live cluster now has 21 AuthorizationPolicies, all
+`ZtunnelAccepted=True`, grouped by namespace:
+
+- `default`: `cnpg-default-allow` (CNPG, section 7), `vikunja-allow`
+- `immich`: `immich-machine-learning-allow`, `immich-postgres-allow`,
+  `immich-server-allow`, `immich-valkey-allow`
+- `istio-system`: `allow-nothing` (mesh-wide default deny)
+- `projectcontour`: `envoy-allow-all` (boundary), `python-envoy-authz-allow`
+- `thanos`: `thanos-caching-bucket-memcached-allow`, `thanos-compact-allow`,
+  `thanos-index-cache-memcached-allow`, `thanos-query-allow`,
+  `thanos-receive-controller-allow`, `thanos-receive-ingestor-default-allow`,
+  `thanos-receive-router-allow`, `thanos-store-allow`. The `query`,
+  `receive-router`, `store`, `compact`, and `receive-controller` policies are
+  active on enrolled pods; the receive-ingestor and both memcached policies
+  are pre-staged and inert while those pods remain unmeshed.
+- `weknora`: `valkey-allow`, `weknora-app-allow`, `weknora-docreader-allow`,
+  `weknora-frontend-allow-all`
 
 | Policy | Namespace | Selector | Action | Rules |
 |---|---|---|---|---|
@@ -176,12 +225,22 @@ callers are ambient-meshed, Calico sees only the outer HBONE port `15008` for
 that traffic, and the AuthorizationPolicies in the table above are the only
 ingress policy for both workloads. Egress stays unrestricted for both.
 
+For currently enrolled workloads, the remaining live NetworkPolicies are the
+CNPG transitional policy (`default/cnpg-default`: outer-`15008`-only meshed
+rules plus the unmeshed operator `8000`, Prometheus `9187`, and link-local
+`8000` rules — section 7) and the other transitional/boundary/unmeshed-workload
+policies: `immich-postgres`, `immich-server`, `weknora-frontend`,
+`weknora-postgres`, and the seven transitional Thanos policies. Vikunja and
+`python-envoy-authz` have none. NetworkPolicies for currently unmeshed
+namespaces/apps (argocd, monitoring, nats, papra, rustfs, sleep-analyzer,
+woodpecker) are unchanged.
+
 `169.254.7.127/32` is Istio's link-local SNAT address for host-network/kubelet
 probe traffic, which bypasses ztunnel identity enforcement. A workload that
 still has a NetworkPolicy must allow that address before enrollment or its
 HTTP probes fail; a workload with no NetworkPolicy needs no allowance.
 
-### Safe enrollment/rollout order
+### Safe enrollment/rollout order (Vikunja stack, historical)
 
 1. **PR 1** — Istio control plane (base/istiod/cni/ztunnel apps), nothing enrolled.
 2. **PR 2** — enroll Envoy DaemonSet (ambient label + bypass-inbound-capture annotation).
@@ -190,6 +249,14 @@ HTTP probes fail; a workload with no NetworkPolicy needs no allowance.
 5. **PR 5** — enroll `python-envoy-authz` (dedicated SA, NetworkPolicy `15008` + link-local rule); policy activates immediately with both allowed sources already meshed.
 6. **PR 6** — add `AuthorizationPolicy/vikunja-allow` after both callers are enrolled.
 7. **PR 7** — audit + this runbook.
+
+The CNPG default cluster was enrolled later in four PRs: PR 1 pre-staged the
+`cnpg-default` ServiceAccount, NetworkPolicy, AuthorizationPolicy, and the
+enrolled bootstrap Job; PR 2 migrated CNPG to the dedicated ServiceAccount;
+PR 3 enrolled the CNPG pods with a controlled rolling restart; PR 4 narrowed
+the NetworkPolicy to the target shape, removed the rollout-only restart
+annotation, and recorded the audit. Details, validation, and rollback:
+section 7.
 
 This ordering avoids the interim gap where HBONE on `15008` would let an
 enrolled source reach the other authz port, because Calico cannot see inside
@@ -213,19 +280,30 @@ across root YAML, `vendored/`, and rendered `vendored/contour` +
 | 4 | Envoy (`projectcontour/sa/envoy`) | `python-envoy-authz` (`projectcontour/sa/python-envoy-authz`) | `5000` | HBONE | Allowed by `python-envoy-authz-allow`; ext_authz path (Job `grpc_health_probe` SERVING; real Envoy traffic works) |
 | 5 | Kubelet probes | Vikunja / authz | HTTP probe ports | Unmeshed (link-local) | SNATed to `169.254.7.127/32`, exempt from ambient identity enforcement; admitted by the NetworkPolicy link-local rules |
 | 6 | `python-envoy-authz` | `projectcontour/otel-collector-6c8b47d96d-wfzlg` | `4317` | Unmeshed passthrough | OTLP export; no source/destination SPIFFE identities, plaintext outbound, **no policy needed** |
-| 7 | Vikunja | CNPG `default-rw.default.svc.cluster.local:5432` (`default-1` pod) | `5432` | Unmeshed | `verify-full` TLS to Postgres; observed in ztunnel logs with no SPIFFE identities; no Istio policy today. **If Postgres is enrolled later** it needs an allow rule from `default/vikunja` on `5432`, plus CNPG self-replication and metrics rules |
+| 7 | Vikunja (`default/sa/vikunja`) | CNPG `default-rw.default.svc.cluster.local:5432` (`default-1` pod) | `5432` | HBONE | **Updated 2026-12-22: CNPG is now enrolled.** `verify-full` TLS to Postgres inside HBONE, allowed by the `cnpg-default-allow` principal `default/sa/vikunja`. (Historical 2026-12-21 row: unmeshed plaintext passthrough, no Istio policy — see the original audit below.) |
 | 8 | Envoy | Contour xDS / OTel collector / unmeshed backends & external endpoints (e.g. selfoss, sleep-web, renovate-release-api, external IPs) | `8001` / `4317` / app ports | Unmeshed passthrough | Destinations not enrolled, no policy; source IP preserved for non-mesh destinations |
+| 9 | Vikunja bootstrap Job (`default/sa/vikunja`, ambient, component `vikunja-bootstrap`) | CNPG `default-rw:5432` | `5432` | HBONE | Allowed by `cnpg-default-allow` principal `default/sa/vikunja`; hook Job runs each ArgoCD sync (section 7) |
+| 10 | CNPG self (`default/sa/cnpg-default`) | peer CNPG pods | `5432`, `8000` | HBONE | Streaming replication (`5432`) and instance-manager peer isolation checks (`8000`); allowed by `cnpg-default-allow` principal `default/sa/cnpg-default` (section 7) |
+| 11 | CNPG operator (`cnpg-system`, unmeshed) | CNPG pods | `8000` | Unmeshed (plaintext) | Status/health API; narrowed by the NetworkPolicy `cnpg-system` selector and allowed by the `cnpg-default-allow` `192.168.224.0/20` `ipBlock` rule (section 7) |
+| 12 | Prometheus (`monitoring`, unmeshed) | CNPG pods | `9187` | Unmeshed (plaintext) | Metrics scrape; narrowed by the NetworkPolicy `monitoring` selector and allowed by the `ipBlock` rule (section 7) |
+| 13 | Kubelet probes (link-local) | CNPG pods | `8000` | Unmeshed (link-local) | SNAT'd to `169.254.7.127/32`; NetworkPolicy link-local rule only (section 7) |
+| 14 | CNPG Barman plugin sidecar | S3 (`vmubthh01.s.nickv.me`) | `443` | Unmeshed (egress) | Outbound HTTPS; no egress policy (section 7) |
 
-**Audit conclusion:** no additional AuthorizationPolicy is needed for the
-current Vikunja stack. The repo/rendered inventory found only the expected
-callers (HTTPProxy ext_authz → `python-envoy-authz:5000`; Vikunja OIDC broker
-→ `https://python-envoy-authz.projectcontour:5001`; authz `VIKUNJA_API_BASE`
+**Audit conclusion:** the 2026-12-21 Vikunja-stack audit found no additional
+AuthorizationPolicy was needed for that stack. The repo/rendered inventory
+found only the expected callers (HTTPProxy ext_authz →
+`python-envoy-authz:5000`; Vikunja OIDC broker →
+`https://python-envoy-authz.projectcontour:5001`; authz `VIKUNJA_API_BASE`
 → `http://vikunja.default.svc.cluster.local:3456`; authz
 `OTEL_EXPORTER_OTLP_ENDPOINT` → `http://otel-collector.projectcontour:4317`;
 Vikunja NetworkPolicy ports `3456`/`15008`; upstream chart mentions `3456`;
 `kustomize vendored/contour` returned no matches) — **no unexpected caller**.
-Postgres/CNPG remains **out-of-mesh pending a separate design/PR**; do not
-enroll it in this work.
+At that time Postgres/CNPG remained out-of-mesh pending a separate design/PR.
+CNPG was subsequently enrolled; the 2026-12-22 audit extended the conclusion
+to the CNPG enrollment: only the expected callers — Vikunja, the bootstrap
+Job, CNPG self-replication and peer checks, the operator on `8000`, Prometheus
+on `9187`, and link-local probes — were observed; no additional
+AuthorizationPolicy is needed. Full evidence and matrix: section 7.
 
 Negative verification after PR 6 (all denied by the destination ztunnel
 policy, as expected): ambient probe with authz labels + `default` SA →
@@ -241,13 +319,18 @@ Inventory/state checks:
 
 ```bash
 kubectl get pods -A -l istio.io/dataplane-mode=ambient -o wide
-# Expected: exactly the 8 pods from section 1 (5 envoy, 2 authz, 1 vikunja); no namespaces labeled.
+# Expected: the current ambient-labeled pods from section 1 (28 at the
+# 2026-12-22 audit: 27 Running + the completed Vikunja bootstrap hook);
+# no namespaces labeled.
 kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, .spec.action] | @tsv'
-# Expected: default/vikunja-allow ALLOW; projectcontour/python-envoy-authz-allow ALLOW; both ZtunnelAccepted=True.
+# Expected: the 21 AuthorizationPolicies listed in section 2, all
+# ZtunnelAccepted=True (default: cnpg-default-allow, vikunja-allow; immich: 4;
+# istio-system: allow-nothing; projectcontour: 2; thanos: 8; weknora: 4).
 kubectl -n default get networkpolicy vikunja
 kubectl -n projectcontour get networkpolicy python-envoy-authz
 # Expected: NotFound for both — neither workload has a NetworkPolicy; the
-# AuthorizationPolicy is the only ingress policy for each.
+# AuthorizationPolicy is the only ingress policy for each. (CNPG does have the
+# transitional NetworkPolicy/cnpg-default — see section 7.)
 ```
 
 ztunnel workload identity via `config_dump` (never print or store the full
@@ -344,6 +427,12 @@ Rules of evidence:
   claim Calico inner-port enforcement only for non-meshed/plaintext traffic
   and only with evidence.
 
+CNPG-specific validation (ztunnel `config_dump` filtered for `default-1`/
+`default-2`, replication/caller checks, operator/Prometheus/Barman status,
+and CNPG negative probes) is in section 7; the same rules of evidence apply —
+filter the dump and never print or save the full output (it contains workload
+certificates).
+
 ## 5. Rollback order
 
 Strict reverse order, always: **PR 6 → PR 5 → PR 4 → PR 3 → PR 2 → PR 1.**
@@ -388,6 +477,23 @@ A single combined revert is insufficient on its own: labels, ServiceAccounts,
 and ALLOW policies would all change at once while old ambient pods may still
 be serving.
 
+CNPG default cluster (section 7): rollback order is PR 3 → partially PR 1;
+PR 2 is permanent. `spec.serviceAccountName` is immutable once set, so keep
+`ServiceAccount/cnpg-default` and its RoleBindings through any rollback (the
+PR 2 RoleBinding migration worked around CNPG's create-only
+`createRoleBinding` bug, upstream #11332). Under the mesh-wide default deny
+(`istio-system/allow-nothing`), complete the ambient-label removal and
+rolling restart so **all** CNPG pods are unmeshed **before** removing the
+`cnpg-default-allow` ALLOW policy — removing the sole ALLOW policy while the
+pods remain enrolled denies their captured inbound traffic (fail-closed);
+removing `allow-nothing` itself restores default-allow (a security
+relaxation). Deleting the inherited ambient label does not unlabel running
+pods, so label removal requires a new rolling restart; if PR 4 already
+removed the rollout-only `restartedAt` annotation, a PR 3 rollback must
+re-add a temporary new `restartedAt` value and remove it after the rollout.
+Preserve the `ServiceAccount/cnpg-default` manifest in Git; revert only the
+policies/bootstrap-Job changes of PR 1 if desired.
+
 Full uninstall (only after every enrollment is reverted):
 
 1. Disable the ArgoCD root app auto-sync/`selfHeal` first for an emergency
@@ -428,6 +534,12 @@ Full uninstall (only after every enrollment is reverted):
   no NetworkPolicy needs neither.
 - **Negative probes must record the denial layer** (ztunnel policy log vs any
   Calico evidence) rather than assuming which layer saw the HBONE flow.
+- **CNPG default cluster** is enrolled (section 7): its transitional
+  NetworkPolicy follows rule 4b — outer `15008`-only rules for the meshed
+  peers, inner ports only for the unmeshed operator/Prometheus/link-local
+  selectors, no inner-port + `15008` pairing — and
+  `workloadSourceSpoofing` remains unset/Disabled with no
+  `allowedSourcePrefixes` annotation on any pod.
 - **Calico `NetworkPolicy` appears only in the pattern's NetworkPolicy
   cases** (see "NetworkPolicy and AuthorizationPolicy pattern" above):
   unmeshed workloads, transitional `ipBlock` callers, and
@@ -460,6 +572,257 @@ Full uninstall (only after every enrollment is reverted):
 - **`grpc_health_probe` on `:5000` is same-protocol** (TLS gRPC) with
   production ext_authz traffic; HTTP probes against `:5000` would not be a
   valid policy test.
-- **No sidecar mode, no STRICT PeerAuthentication** in this design; the two
-  ALLOW policies already reject plaintext/no-identity traffic on protected
-  ports.
+- **No sidecar mode, no STRICT PeerAuthentication** in this design; each
+  enrolled workload's ALLOW policies already reject plaintext/no-identity
+  traffic on protected ports.
+
+## 7. CNPG default cluster enrollment
+
+Enrolled 2026-12-21 (PRs 1–3; design
+`docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md`), audited
+read-only on 2026-12-22T01:45Z, then PR 4 narrowed the NetworkPolicy to the
+target shape below and removed the rollout-only restart annotation. One
+policy layer per the pattern above: the AuthorizationPolicy is the only
+access policy on the meshed CNPG pods; the transitional NetworkPolicy exists
+only to narrow the unmeshed callers.
+
+### Enrolled workloads and identities
+
+- `default-1` (primary at audit time, `192.168.232.172`) and `default-2`
+  (replica, `192.168.231.198`), SA `cnpg-default` →
+  `cluster.local/ns/default/sa/cnpg-default`, ambient, automount false.
+- `default/vikunja-bootstrap-user` hook Job pod (completed): SA `vikunja`,
+  ambient, labeled `app.kubernetes.io/component: vikunja-bootstrap`,
+  automount false; reaches Postgres over HBONE as `default/sa/vikunja`.
+- Pod-level enrollment only: `spec.inheritedMetadata.labels:
+  istio.io/dataplane-mode: ambient` on the Cluster; no namespace label —
+  runbook rule 6 defers namespace enrollment until every pod in the
+  namespace has its own ALLOW policy.
+- Unmeshed: CNPG operator (`cnpg-system/cnpg-controller-manager`),
+  barman-cloud plugin deployment (`cnpg-system`), Prometheus (`monitoring`).
+
+### Policies
+
+`AuthorizationPolicy/default/cnpg-default-allow`
+(`istio-authorizationpolicy-cnpg-default.yaml`) selects
+`cnpg.io/cluster: default`, action `ALLOW`, `ZtunnelAccepted=True`, with
+exactly three rules:
+
+| Source | Destination ports |
+|---|---|
+| principal `cluster.local/ns/default/sa/vikunja` | `5432` |
+| principal `cluster.local/ns/default/sa/cnpg-default` | `5432`, `8000` |
+| `source.ipBlocks: 192.168.224.0/20` | `8000`, `9187` |
+
+The `ipBlock` rule is the documented exception for the unmeshed CNPG
+operator (status `8000`) and Prometheus (scrape `9187`): ztunnel cannot
+authenticate plaintext, so only the source address matches. Both ports are
+read-only, and the source-specific NetworkPolicy below narrows which pods
+may reach them. Port `5432` is principal-only with no `ipBlock` rule, so a
+plaintext DB client is rejected even with matching pod labels.
+
+`NetworkPolicy/cnpg-default` (`cluster.default.yaml`), target shape after
+PR 4 — transitional per pattern rule 4b, ingress only, no egress, no
+from-less rule:
+
+| From | Ports |
+|---|---|
+| same-namespace pods labeled `app.kubernetes.io/name: vikunja` + `app.kubernetes.io/instance: vikunja`, or `app.kubernetes.io/component: vikunja-bootstrap` | TCP `15008` only |
+| same-namespace pods labeled `cnpg.io/cluster: default` (CNPG self) | TCP `15008` only |
+| `monitoring` namespace + `app.kubernetes.io/name: prometheus` | TCP `9187` |
+| `cnpg-system` namespace + `app.kubernetes.io/name: cloudnative-pg` | TCP `8000` |
+| `ipBlock 169.254.7.127/32` (kubelet probe SNAT) | TCP `8000` |
+
+How this follows the pattern: the meshed CNPG pods have no rule pairing an
+inner port with `15008` — inner `5432`/`8000` for meshed callers are
+enforced solely by the AuthorizationPolicy principals — and the
+NetworkPolicy exists only to admit outer `15008` from the source-specific
+meshed peers and to narrow the unmeshed operator/Prometheus plaintext ports
+plus the link-local probe allowance. Calico sees only the outer `15008` for
+HBONE and cannot enforce the inner port or the identity: the denying layer
+for meshed traffic is the destination ztunnel policy log
+(`allow policies exist, but none allowed`). `workloadSourceSpoofing`
+remains Disabled with no `allowedSourcePrefixes` annotation on any pod; if
+RPF drops are observed, add `FelixConfiguration/default`
+`workloadSourceSpoofing: Any` and the narrow `192.168.224.0/20` annotation
+together, plus an admission-restriction follow-up. Existing policies are
+unchanged, including the mesh-wide `istio-system/allow-nothing` default deny
+and the boundary `projectcontour/envoy-allow-all`.
+
+### Observed traffic matrix (2026-12-22T01:45Z)
+
+| Source | Destination | Port | Meshed? | Enforcement / observation |
+|---|---|---|---|---|
+| Vikunja (`default/sa/vikunja`) | CNPG primary | `5432` | HBONE | `cnpg-default-allow` principal; four idle connections observed in `pg_stat_activity` |
+| Vikunja bootstrap Job (`default/sa/vikunja`) | CNPG | `5432` | HBONE | Same principal; hook succeeded |
+| CNPG self (`default/sa/cnpg-default`) | peer CNPG pods | `5432`, `8000` | HBONE | `default-2` streaming replication from `default-1`; peer isolation checks on `8000` |
+| CNPG operator (`cnpg-system`, unmeshed) | CNPG pods | `8000` | Plaintext | NetworkPolicy selector + `ipBlock` rule; no operator connection to `5432` observed |
+| Prometheus (`monitoring`, unmeshed) | CNPG pods | `9187` | Plaintext | NetworkPolicy selector + `ipBlock` rule; `up == 1` for both PodMonitor targets |
+| Kubelet probes (link-local) | CNPG pods | `8000` | Unmeshed | NetworkPolicy `169.254.7.127/32` rule only |
+| Barman plugin sidecar | S3 (`vmubthh01.s.nickv.me`) | `443` | Unmeshed (egress) | Outbound HTTPS; no egress policy |
+
+Audit conclusion: only the expected callers were observed — `pg_stat_activity`
+showed only `default-2` streaming replication and the four idle `vikunja`
+connections from `192.168.232.161`, with no unexpected DB clients and no
+operator connection to `5432`; no additional AuthorizationPolicy is needed.
+
+### Audit evidence (2026-12-22T01:45Z)
+
+- Pods: `default-1` (SA `cnpg-default`, ambient, automount false, Ready,
+  created `2026-12-21T23:04:52Z`, IP `192.168.232.172`, primary) and
+  `default-2` (SA `cnpg-default`, ambient, automount false, Ready, created
+  `2026-12-21T23:09:05Z`, IP `192.168.231.198`, replica streaming from
+  `default-1`).
+- Cluster healthy: `readyInstances 2`, `currentPrimary default-1`;
+  conditions `Initialized`, `ConsistentSystemID`, `Ready`,
+  `ContinuousArchiving`, `LastBackupSucceeded`, `ReplicasHealthy` all True;
+  latest backup `default-daily-backup-20261221050000` completed.
+- Callers on the primary (`pg_stat_activity`): only `default-2` streaming
+  replication and four idle `vikunja` connections from `192.168.232.161`.
+- Prometheus: `up == 1` for both `default/postgres` PodMonitor targets.
+- Vikunja HTTP through Envoy: `/api/v1/projects` → 200 with a valid client
+  certificate; certless `/api/v1/info` → 403 with
+  `x-envoy-response-flags: UAEX` (baseline evidence).
+- `default-rw` endpoint: only `default-1` (`192.168.232.172`).
+- Operator and CNPG instance/plugin logs: no errors; no unexpected ztunnel
+  denials for CNPG traffic.
+- Live policy state at audit time: `cnpg-default-allow` with the exact three
+  rules above, `ZtunnelAccepted=True`; the live NetworkPolicy still carried
+  the old inner-port-paired #1823 shape (`5432,15008` on the
+  Vikunja/bootstrap rule, `5432,8000,15008` on the CNPG-self rule); the
+  Cluster still carried `restartedAt: "2026-12-21T22:40:15Z"`. PR 4 narrows
+  the NetworkPolicy and removes the annotation.
+
+### Validation commands
+
+```bash
+# Identity / enrollment
+kubectl -n default get pods -l cnpg.io/cluster=default \
+  -o custom-columns='NAME:.metadata.name,SA:.spec.serviceAccountName,AMBIENT:.metadata.labels.istio\.io/dataplane-mode,AUTOMOUNT:.spec.automountServiceAccountToken'
+
+# ztunnel workload identity — filter the dump; NEVER print or save the full
+# output (it contains workload certificates)
+ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
+kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+curl -fsS http://127.0.0.1:15000/config_dump \
+  | jq -r '.workloads[] | select(.name == "default-1" or .name == "default-2") | [.name, .namespace, .serviceAccount, .protocol] | @tsv'
+kill %1
+# Expected: default-1/default-2, namespace default, SA cnpg-default, HBONE.
+
+# ztunnel access / deny evidence (identities only, never certificates)
+kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=30m --tail=500 \
+  | grep -E 'src[.]identity="spiffe://cluster[.]local/ns/default/sa/(vikunja|cnpg-default)"' \
+  | grep -E 'dst[.]hbone_addr=[^ ]*:(5432|8000)'
+kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=30m --tail=500 \
+  | grep -E 'allow policies exist, but none allowed' || true
+
+# Policy spec / status
+kubectl -n default get authorizationpolicy cnpg-default-allow -o yaml
+kubectl -n default get networkpolicy cnpg-default -o yaml
+
+# NetworkPolicy target-shape assertions (manifest or live object)
+yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | [.spec.ingress[] | select(.from[]?.podSelector.matchLabels["cnpg.io/cluster"] == "default") | .ports[].port] | join(",")' cluster.default.yaml   # 15008
+yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | [.spec.ingress[] | select(.from[]?.podSelector.matchLabels["app.kubernetes.io/name"] == "vikunja") | .ports[].port] | join(",")' cluster.default.yaml   # 15008
+# monitoring rule 9187; cnpg-system operator rule 8000; ipBlock
+# 169.254.7.127/32 rule 8000; no from-less ingress rule; policyTypes Ingress.
+
+# Replication and callers (resolve the primary dynamically across switchovers)
+primary=$(kubectl -n default get cluster default -o jsonpath='{.status.currentPrimary}')
+kubectl -n default exec "$primary" -c postgres -- psql -U postgres -d postgres -Atc \
+  "select client_addr, application_name, state, sync_state from pg_stat_replication;"
+# Streaming replication from the primary; replica rejoin/failover commands:
+# docs/superpowers/plans/2026-12-21-istio-cnpg-default.md (replication/rejoin)
+kubectl -n default exec "$primary" -c postgres -- psql -U postgres -d postgres -Atc \
+  "select coalesce(client_addr::text,'local'), usename, datname, state, application_name from pg_stat_activity where client_addr is not null;"
+
+# Operator status / cluster health / metrics / backups
+kubectl -n cnpg-system logs deploy/cnpg-controller-manager --since=30m | tail -80
+kubectl -n default get cluster default -o jsonpath='{.status.phase}{"\t"}{.status.readyInstances}{"\t"}{.status.currentPrimary}{"\n"}'
+# Prometheus: up{namespace="default"} == 1 for both default/postgres PodMonitor targets
+kubectl -n default get cluster default -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}{"\t"}{.status.conditions[?(@.type=="LastBackupSucceeded")].status}{"\n"}'
+```
+
+Vikunja HTTP through Envoy (as in the stack audit, section 3): a request to
+`/api/v1/projects` with a valid client certificate returns 200; a certless
+request returns 403 with `x-envoy-response-flags: UAEX`.
+
+Negative probes (must be denied; run both modes): a temporary Job pod with
+Vikunja labels and the `default` ServiceAccount —
+
+- **ambient HBONE with Vikunja labels + `default` SA**: expect the
+  destination ztunnel to log `allow policies exist, but none allowed` with
+  source identity `spiffe://cluster.local/ns/default/sa/default`;
+- **non-ambient plaintext with Vikunja labels + `default` SA**: expect the
+  Postgres SSLRequest to get `reply_bytes=0` (connection closed) or record
+  the actual ztunnel denial lines (plaintext carries no source identity).
+
+Use the reusable helper (`/tmp/istio-probe-job.sh`, "Temporary probe Job
+helper" in `docs/superpowers/plans/2026-12-20-istio-ambient.md`) with a
+never-true readinessGate (`test.somemissing.info/never-ready`), automount
+false, `backoffLimit: 0`, `activeDeadlineSeconds: 90`, and explicit
+foreground cleanup; afterwards confirm no probe Jobs remain
+(`kubectl get jobs -A | grep -E 'cnpg-deny|vikunja-deny' || true`). Note:
+busybox `nc` exit semantics are ambiguous — record the actual ztunnel denial
+lines rather than relying on the Job exit code alone. Replica rejoin
+(delete the replica pod; verify it rejoins Ready with SA `cnpg-default`,
+ambient, and replication resumes) and an optional planned failover belong in
+a maintenance window; commands are in the plan's replication/rejoin section.
+PR 4 post-merge proof that the annotation removal did not recreate pods:
+diff snapshots of pod name/UID/`creationTimestamp` taken before and after the
+ArgoCD sync (must be empty).
+
+### Rollback
+
+Order: PR 3 → partially PR 1; PR 2 is permanent.
+`spec.serviceAccountName` is immutable once set, so never remove it — keep
+`ServiceAccount/cnpg-default` and its RoleBindings in Git and on the cluster
+through any rollback (the PR 2 RoleBinding migration worked around CNPG's
+create-only `createRoleBinding` bug, upstream #11332). Under the mesh-wide
+default deny (`istio-system/allow-nothing`), complete the ambient-label
+removal and the rolling restart so **all** CNPG pods are unmeshed **before**
+removing the `cnpg-default-allow` ALLOW policy: removing the sole ALLOW
+policy while pods remain enrolled denies their captured inbound traffic
+(fail-closed); removing `allow-nothing` itself restores default-allow (a
+security relaxation). Deleting the inherited ambient label does not unlabel
+running pods — CNPG does not remove labels from existing pods — so label
+removal requires a new rolling restart. If PR 4 already removed the
+rollout-only `restartedAt` annotation, a PR 3 rollback must re-add a
+temporary new `restartedAt` value (a new unique timestamp) to trigger the
+restart, then remove the annotation after the rollout completes. Preserve
+the `ServiceAccount/cnpg-default` manifest; revert only the
+policies/bootstrap-Job changes of PR 1 if desired.
+
+### Operational notes
+
+- **Switchover on rollout**: `primaryUpdateMethod: switchover` means CNPG
+  promotes the recreated replica and switches over only once its streaming
+  replication is active; never delete the primary while no ready streaming
+  replica exists.
+- **Label-patch-before-recreation breakage window**: CNPG's metadata
+  reconciler patches the ambient label onto existing pods in place before
+  recreating them, so HBONE-capable callers can break against the
+  not-yet-captured pod mid-rollout. If a rollout wedges, roll back enrollment
+  first (label removal + fresh restart) rather than debugging in place.
+- **Rollout-only `restartedAt`**: removed after PR 3 verification. Removing
+  the annotation does not trigger a rollout — CNPG compares it only when
+  present on the Cluster, and pods retain their last annotation. Do not
+  commit a restart value, or ArgoCD selfHeal could revert a future manual
+  restart to the old timestamp.
+- **No egress restriction**: the CNPG NetworkPolicy is ingress-only; Barman
+  WAL archive/backup S3 traffic is unmeshed outbound HTTPS with no policy.
+- **No real certs/keys in output**: filter ztunnel dumps; record identities
+  and status codes only.
+- **Inherited-label objects / future-operator-Job caveat**:
+  `inheritedMetadata` applies to objects generated for the Cluster; any
+  future operator-generated Job pod inheriting both `cnpg.io/cluster: default`
+  and the ambient label would be CNI-captured at creation and selected by
+  `cnpg-default-allow` without a matching rule. Inventory objects carrying
+  the ambient label after enrollment and re-check after operator upgrades.
+- **Prometheus selector breadth**: the repo convention
+  `app.kubernetes.io/name: prometheus` matches both `prom-kp-prometheus` and
+  `prometheus-ext` in `monitoring`; only `prom-kp-prometheus` selects the
+  Postgres PodMonitor today, and the PodCIDR `ipBlock` is shared. Keep both
+  layers consistent; do not add a from-less `8000`/`9187` rule.
+- **WeKnora stays unmeshed**: the `weknora` CNPG cluster remains out of the
+  mesh with a different policy model; do not align the two clusters without
+  a separate design.

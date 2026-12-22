@@ -49,12 +49,12 @@ kind: Cluster
 metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=confirm
-    kubectl.kubernetes.io/restartedAt: "2026-12-21T22:40:15Z"
   name: default
   namespace: default
 spec:
-  # Patches pod labels via CNPG metadata reconciliation and recreates pods via
-  # the restartedAt annotation so CNI captures them at creation.
+  # Labels are patched onto pods via CNPG metadata reconciliation; pods were
+  # recreated using a rollout-only kubectl.kubernetes.io/restartedAt annotation
+  # (removed after verification) so CNI captured them at creation.
   inheritedMetadata:
     labels:
       istio.io/dataplane-mode: ambient
@@ -204,11 +204,16 @@ spec:
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io
 ---
-# CNPG instance pods need both plaintext ports (current) and 15008 (after
-# ambient enrollment). Keep 15008 attached to source-specific selectors; no
-# from-less rules and no egress restriction. The operator uses only status
-# port 8000; Prometheus scrapes metrics 9187; kubelet probes are SNAT'd to
-# 169.254.7.127 and bypass Istio policy enforcement but still need this rule.
+# Transitional CNPG NetworkPolicy (runbook pattern rule 4b): meshed peers —
+# same-namespace Vikunja app labels plus the vikunja-bootstrap component, and
+# CNPG self — are allowed only the HBONE outer port TCP 15008. The inner
+# 5432/8000 for those meshed callers are enforced by the cnpg-default-allow
+# AuthorizationPolicy principals and are never paired with 15008. Inner ports
+# appear only for the unmeshed callers being narrowed here: the cnpg-system
+# operator status port 8000, the monitoring Prometheus scrape 9187, and
+# kubelet probes SNAT'd to 169.254.7.127 (they bypass Istio policy
+# enforcement) reaching 8000. No from-less rules, no open 15008, no egress
+# restriction.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -231,18 +236,12 @@ spec:
               app.kubernetes.io/component: vikunja-bootstrap
       ports:
         - protocol: TCP
-          port: 5432
-        - protocol: TCP
           port: 15008
     - from:
         - podSelector:
             matchLabels:
               cnpg.io/cluster: default
       ports:
-        - protocol: TCP
-          port: 5432
-        - protocol: TCP
-          port: 8000
         - protocol: TCP
           port: 15008
     - from:
