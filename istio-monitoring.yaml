@@ -25,7 +25,10 @@
 # jobLabel copies app.kubernetes.io/name from each pod set onto the
 # target's `job` label (istiod / ztunnel / istio-cni), so dashboards and
 # alerts can key on the component name without parsing generated job
-# names.
+# names. istiod and ztunnel also copy the pod's `app` label via
+# podTargetLabels: the upstream Istio Grafana dashboards filter on
+# app="istiod" / app="ztunnel", which would otherwise be absent from the
+# scraped series.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -35,6 +38,8 @@ metadata:
     release: prom
 spec:
   jobLabel: app.kubernetes.io/name
+  podTargetLabels:
+    - app
   selector:
     matchLabels:
       app.kubernetes.io/name: istiod
@@ -52,6 +57,8 @@ metadata:
     release: prom
 spec:
   jobLabel: app.kubernetes.io/name
+  podTargetLabels:
+    - app
   selector:
     matchLabels:
       app.kubernetes.io/name: ztunnel
