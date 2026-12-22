@@ -68,9 +68,6 @@ spec:
             - name: dns-mysql
               url: 172.16.3.254
               module: mysql.apps.somemissing.info
-            - name: dns-web
-              url: 172.16.3.254
-              module: web.apps.somemissing.info
             # Email (IMAP, SMTP)
             - name: imap.somemissing.info
               url: imap.somemissing.info:143
@@ -114,9 +111,6 @@ spec:
             - name: somemissing.info
               url: https://somemissing.info
               module: http_2xx
-            - name: web.apps.somemissing.info
-              url: https://web.apps.somemissing.info
-              module: http_2xx
             # renovate-releases: one probe per Renovate-tracked self-built
             # image (see docs/renovate-private-registry-datasource-design.md
             # "Silent freeze"). Catches TLS/routing failures at the public
@@ -158,11 +152,6 @@ spec:
               prober: dns
               dns:
                 query_name: mysql.apps.somemissing.info
-                query_type: A
-            web.apps.somemissing.info:
-              prober: dns
-              dns:
-                query_name: web.apps.somemissing.info
                 query_type: A
             http_3xx:
               prober: http
