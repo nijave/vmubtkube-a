@@ -43,7 +43,7 @@
 - Consumes: live pre-staged `AuthorizationPolicy/thanos-caching-bucket-memcached-allow`, `AuthorizationPolicy/thanos-index-cache-memcached-allow`, `NetworkPolicy/thanos-caching-bucket-memcached`, `NetworkPolicy/thanos-index-cache-memcached` in `thanos`; ambient `thanos-store`; `cloudpirates/memcached` 0.14.15 top-level `valuesObject.podLabels`; existing chart ServiceAccounts `caching-bucket-memcached` and `index-cache-memcached` (automount false).
 - Produces: both memcached Deployments/pods ambient, carrying `istio.io/dataplane-mode: ambient` from chart `podLabels`; store→both caches on `11211` over HBONE with source `cluster.local/ns/thanos/sa/thanos-store`; Task 5 consumes the final live state and audit.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify the Phase 0 preconditions**
+- [x] **Step 1: Branch from latest `origin/main` and verify the Phase 0 preconditions**
 
 ```bash
 git fetch origin
@@ -71,7 +71,7 @@ kubectl -n istio-system top pods -l app=ztunnel
 
 Expected: branch is `feat/istio-thanos-enroll-memcached`; spec and plan exist; exactly two memcached pods, non-ambient, SAs `caching-bucket-memcached` and `index-cache-memcached`, automount `false`; chart 0.14.15 values expose top-level `podLabels` (empty by default), confirming the values key used in Step 2. The live pre-staged NetworkPolicies each select `istio.io/dataplane-mode=ambient`, allow `15008` (store labels), `9150` (monitoring Prometheus or link-local), and `11211` only from link-local `169.254.7.127/32`; the live AuthorizationPolicies each allow principal `cluster.local/ns/thanos/sa/thanos-store` on `11211` and `192.168.224.0/20` on `9150`, and both show `ZtunnelAccepted=True`. Compare the live policy shapes to `thanos/networkpolicies.yaml` and `thanos/istio-authorizationpolicies.yaml`; if a live policy is missing, drifted, or has a different selector/source/port, stop and report before enrolling. Every current store pod has SA `thanos-store`, automount `false`, label `istio.io/dataplane-mode=ambient`, and annotation `ambient.istio.io/redirection=enabled`; all 5 Thanos receive-ingestor pods are ambient with SA `thanos-receive-ingestor` and automount `false` (PR 4 merged); every ztunnel pod is well below its `500m` CPU limit (observed max 125m at plan time; record the actual values). If any precondition differs, stop and report instead of changing policy/labels.
 
-- [ ] **Step 2: Add `podLabels` to both memcached Applications**
+- [x] **Step 2: Add `podLabels` to both memcached Applications**
 
 In `application.thanos-caching-bucket.yaml` under `spec.source.helm.valuesObject` add:
 
@@ -89,7 +89,7 @@ In `application.thanos-index-cache.yaml` under `spec.source.helm.valuesObject` a
 
 Preserve `service`, `config`, `resources`, `pdb`, `metrics`, release names, chart version, and existing ServiceAccount settings. Do not change chart version or ServiceAccount configuration; the chart already sets `automountServiceAccountToken: false` on these pods. The full procedure and probe details are in `docs/superpowers/plans/2026-12-21-istio-thanos.md` Task 5.
 
-- [ ] **Step 3: Assert, validate, commit, and open PR 5**
+- [x] **Step 3: Assert, validate, commit, and open PR 5**
 
 ```bash
 set -euo pipefail
@@ -113,7 +113,7 @@ gh pr create --base main --head feat/istio-thanos-enroll-memcached \
 
 Expected: `valuesObject.podLabels` is `ambient` on both; validators pass (or the documented local known Helm-only failure is recorded); the chart renders the pod template ambient label.
 
-- [ ] **Step 4: Post-merge live verification for PR 5**
+- [x] **Step 4: Post-merge live verification for PR 5**
 
 Wait for ArgoCD apps `thanos-bucket-memcached` and `thanos-index-memcached` to Sync, then both Deployments to finish rolling out. Verify:
 
@@ -165,7 +165,7 @@ kubectl -n istio-system top pods -l app=ztunnel
 
 Expected: both Deployments finish; both pods are ambient, use the existing memcached SAs, automount `false`, carry `ambient.istio.io/redirection=enabled` and no `allowedSourcePrefixes`; ztunnel dump lists both caches with `protocol: HBONE` and the expected ServiceAccounts; ztunnel logs/access evidence show `thanos-store` allowed to the memcached destination identities on `11211`; every current store pod logs no cache/HBONE/auth errors. The memcached `up` query lists exactly the two cache pods with value `1`, and `count(up{...} == 1)` returns status `success` and value `2`; a zero or missing target is a failure—do not treat an `up` series existence check as healthy. All three tenant queries return data and no `warnings`; `time() - max by (cluster) (timestamp(up{cluster=~...}))` shows all three clusters fresher than 600 seconds (10 minutes), with no partial-response warnings; a historical instant query 24 hours old returns `success` with data and no warnings (data older than ingestor retention exists for this cluster); every current store pod has nonzero bucket and index cache hit increases over 1h (run representative queries and wait one scrape if counters are still cold), with requests/hits increasing across two samples and no cache errors. ztunnel CPU stays below the 500m limit on every node with normal memory/restarts. Before any negative probe, assert the cluster context and get explicit human approval: run `kubectl config current-context` (expected `kubernetes-admin@kubernetes`) and confirm `kubectl get nodes -o json | jq -r '.items[].metadata.name'` contains `vmubtkube-a01`; prepare the exact Job manifests from the helper and present them for approval of the temporary live mutation before applying anything. Run the three negative probes from `docs/superpowers/plans/2026-12-21-istio-thanos.md` Task 5 Step 4 exactly (wrong-SA ambient store labels → `11211` denied with destination ztunnel evidence; plaintext store labels → `11211` denied at Calico with no ztunnel log expected; non-monitoring source → `9150` denied at Calico), using the Job helper with cleanup on interruption (delete probe Jobs by label in a trap) and after each probe; treat failed scheduling, image pull, or command execution as an inconclusive probe result and fix/rerun rather than recording a denial; verify capture state (pods ambient/annotated; if the Task 3 alert is already deployed, `ALERTS` empty) before probes and confirm no probe Jobs remain in a final `kubectl -n thanos get jobs,pods` inventory.
 
-- [ ] **Step 5: Rollback instructions**
+- [x] **Step 5: Rollback instructions**
 
 Revert PR 5's `podLabels` additions in both Application manifests (or `git revert` the PR), wait for both Deployments to roll back with unmeshed pods, and verify store→memcached plaintext `11211` works while AuthorizationPolicies are inert and the NetworkPolicies no longer select the unmeshed cache pods; memcached metrics/probes and Thanos query reads must still work. Re-run the same `up == 1` (both targets), tenant freshness/no-warnings, historical read, and store cache-hit/error checks after rollback, not just the plaintext connection check. Keep the pre-staged Task 1 policies from the Thanos plan until every dependent Thanos workload is unmeshed; under mesh-wide default deny do not remove a sole ALLOW policy while its workload remains ambient. Do not touch the chart ServiceAccounts.
 
@@ -182,7 +182,7 @@ Revert PR 5's `podLabels` additions in both Application manifests (or `git rever
 - Consumes: live `Cluster/immich` healthy with 2 ambient CNPG pods, SA `immich`, `ambient.istio.io/redirection=enabled`, and `kubectl.kubernetes.io/restartedAt: "2026-12-21T05:18:39Z"` on both the manifest and live Cluster.
 - Produces: `immich/cluster.immich.yaml` without `kubectl.kubernetes.io/restartedAt` (same pattern as CNPG `default`, already cleaned up); live Cluster keeps its existing pods (no recreation) and remains healthy/streaming.
 
-- [ ] **Step 1: Branch from latest `origin/main` and capture the Immich baseline**
+- [x] **Step 1: Branch from latest `origin/main` and capture the Immich baseline**
 
 ```bash
 git fetch origin
@@ -200,7 +200,7 @@ kubectl -n immich get pods --show-labels | head -20
 
 Expected: ArgoCD Application `immich` is Synced/Healthy; Cluster annotation is `2026-12-21T05:18:39Z`; Cluster phase healthy, readyInstances `2`, currentPrimary set; two CNPG pods with SA `immich`, ambient label, `redirection=enabled`, Ready; no unrelated rollout in progress among the CNPG instance pods (CNPG manages the Cluster and its instance pods, not a StatefulSet). If Application `immich` is not Synced/Healthy or the CNPG pods are not stable/Ready, wait or stop and report; do not capture a moving baseline. (`immich/cluster.immich.yaml` is synced by Application `immich` with `path: immich/`, not by the root Application, which does not recurse.)
 
-- [ ] **Step 2: Remove the annotation and its stale comment from `immich/cluster.immich.yaml`**
+- [x] **Step 2: Remove the annotation and its stale comment from `immich/cluster.immich.yaml`**
 
 In the `Cluster/immich` `metadata.annotations`, delete the comment block about bumping the timestamp and delete `kubectl.kubernetes.io/restartedAt: "2026-12-21T05:18:39Z"`, preserving `argocd.argoproj.io/sync-options: Prune=confirm` and every other annotation. Update the `inheritedMetadata` comment so it no longer refers to a `restartedAt` annotation above; replace it with:
 
@@ -215,7 +215,7 @@ In the `Cluster/immich` `metadata.annotations`, delete the comment block about b
 
 Do not change `instances`, `serviceAccountName`, `imageName`, `postgresql`, plugins, backups, or any other field. As with CNPG `default`, removing the annotation does not trigger a CNPG rollout because CNPG checks `restartedAt` only when present on the Cluster; pods retain their existing annotation.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR**
+- [x] **Step 3: Assert, validate, commit, and open the PR**
 
 ```bash
 set -euo pipefail
@@ -235,7 +235,7 @@ gh pr create --base main --head chore/istio-immich-annotation-cleanup \
 
 Expected: annotation absent from the manifest (second command exits 0), `argocd.argoproj.io/sync-options` remains `Prune=confirm`, ambient label remains, validators pass, staged diff clean.
 
-- [ ] **Step 4: Post-merge verification (no pod recreation)**
+- [x] **Step 4: Post-merge verification (no pod recreation)**
 
 Wait for ArgoCD Application `immich` to Sync and be Synced/Healthy at the merge revision (also confirm the root Application is healthy), then verify:
 
@@ -255,7 +255,7 @@ kubectl -n immich get pods -l cnpg.io/cluster=immich -o json \
 
 Expected: live Cluster `restartedAt` empty/absent; pod name/UID/creationTimestamp diff is empty (no pod recreated); Cluster healthy, readyInstances `2`; streaming replication active; both CNPG pods still ambient with `redirection=enabled`. If any pod was recreated or a flow broke, stop and investigate instead of proceeding.
 
-- [ ] **Step 5: Rollback instructions**
+- [x] **Step 5: Rollback instructions**
 
 This is a no-op manifest cleanup; no traffic path changes. If a revert is required, restore the annotation line/comment (or revert the PR) and let ArgoCD sync; because the pods still carry the same annotation value, CNPG should not restart them. Do not add a new timestamp unless a controlled rolling restart is actually intended, and if one is added for a rollback, remove it after verification as documented in section 7 of the runbook.
 
@@ -274,7 +274,7 @@ This is a no-op manifest cleanup; no traffic path changes. If a revert is requir
 - Consumes: kube-state-metrics v2.21.0 (`--metric-labels-allowlist`, `--metric-annotations-allowlist`); existing `istio-alerts` PrometheusRule in `monitoring` with `release: prom`; istio-cni's `ambient.istio.io/redirection: enabled` pod annotation; existing ambient pods use pod-level `istio.io/dataplane-mode: ambient` (no namespace labels yet).
 - Produces: KSM series `kube_pod_labels{label_istio_io_dataplane_mode=...}`, `kube_namespace_labels{label_istio_io_dataplane_mode=...}`, and `kube_pod_annotations{annotation_ambient_istio_io_redirection=...}`; alert `IstioPodNotCaptured` (warning, `for: 5m`) that fires when a Running non-hostNetwork pod declares ambient intent by pod label or namespace label (minus pod label `none`) but lacks `annotation_ambient_istio_io_redirection="enabled"`; remote-write drop regex `kube_(pod_(annotations|labels)|namespace_labels)`; Task 5 documents the alert and live state. Intent uses the two label forms only; no explicit pod/namespace list is needed because every Phase 0 enrollment uses one of those labels. Accepted Phase 0 limitation: dropping the last ambient label also drops intent, so the alert cannot detect a chart upgrade that un-labels a pod; namespace labeling in later phases closes this for candidate namespaces, and Task 5 records the residual risk (a static selector branch for pod opt-in workloads such as `media` is deferred to a later phase).
 
-- [ ] **Step 1: Branch from latest `origin/main` and record the baseline**
+- [x] **Step 1: Branch from latest `origin/main` and record the baseline**
 
 ```bash
 git fetch origin
@@ -290,7 +290,7 @@ kubectl -n monitoring get deploy prom-kube-state-metrics -o json | jq -r '.spec.
 
 Expected: at the plan-time HPA minimums, 35 ambient-labeled pods after Task 1 (34 Running, all with `redirection=enabled`, plus the completed Vikunja bootstrap hook pod missing the annotation); no namespace has `istio.io/dataplane-mode: ambient`; KSM image is `registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0`; KSM args currently contain no `--metric-labels-allowlist` or `--metric-annotations-allowlist`. Treat 35 as a dated observation, not a hard gate: query/router/store HPAs can add replicas (query 2–5, router 2–10, store 2–5), so a different count is expected after autoscaling; re-audit the actual live inventory and verify every ambient-labeled pod is captured against that inventory rather than failing on the number.
 
-- [ ] **Step 2: Configure bounded KSM label/annotation metrics and drop them from long-term storage**
+- [x] **Step 2: Configure bounded KSM label/annotation metrics and drop them from long-term storage**
 
 In `application.kube-prometheus.yaml`, under `spec.source.helm.valuesObject["kube-state-metrics"]` (alongside `replicas`/`customResourceState`), add:
 
@@ -320,7 +320,7 @@ The chart values are lists joined into `--metric-labels-allowlist=pods=[istio.io
 
 Do not change any other kube-prometheus values or selectors.
 
-- [ ] **Step 3: Add the `IstioPodNotCaptured` rule to `istio-alerts.yaml`**
+- [x] **Step 3: Add the `IstioPodNotCaptured` rule to `istio-alerts.yaml`**
 
 Update the file's top comment to document the capture alert and its intent sources, then append this rule at the end of the `istio` group's `rules` list:
 
@@ -374,7 +374,7 @@ Update the file's top comment to document the capture alert and its intent sourc
               pod after capture works, and see docs/istio-ambient-runbook.md.
 ```
 
-- [ ] **Step 4: Add promtool unit tests for the alert**
+- [x] **Step 4: Add promtool unit tests for the alert**
 
 Append these test cases to the `tests:` list in `.ci/test/prom-rules/istio-alerts.test.yaml`:
 
@@ -547,7 +547,7 @@ Append these test cases to the `tests:` list in `.ci/test/prom-rules/istio-alert
       - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
 ```
 
-- [ ] **Step 5: Assert, validate, commit, and open the PR**
+- [x] **Step 5: Assert, validate, commit, and open the PR**
 
 ```bash
 set -euo pipefail
@@ -570,7 +570,7 @@ gh pr create --base main --head feat/istio-capture-alert \
 
 Expected: `metricLabelsAllowlist` joins to `pods=[istio.io/dataplane-mode],namespaces=[istio.io/dataplane-mode]`; `metricAnnotationsAllowList` joins to `pods=[ambient.istio.io/redirection]`; the `yq -e` remote-write drop assertion exits 0; exactly 1 `IstioPodNotCaptured` rule; `validate-prom-rules.sh` passes `promtool check rules` and all unit tests; validate/pluto pass; Helm validates or the documented local immich-only known failure is recorded (then use `SKIP=helm-validate git commit ...`).
 
-- [ ] **Step 6: Post-merge live verification**
+- [x] **Step 6: Post-merge live verification**
 
 Wait for ArgoCD apps `kube-prometheus` and root to Sync; KSM Deployment rolls out with new args and the PrometheusRule is applied. Verify:
 
@@ -635,7 +635,7 @@ trap - EXIT
 
 Expected: KSM args include `--metric-labels-allowlist=pods=[istio.io/dataplane-mode],namespaces=[istio.io/dataplane-mode]` and `--metric-annotations-allowlist=pods=[ambient.istio.io/redirection]`; both KSM replicas Ready; **both** local Prometheus replicas (`prometheus-prom-kp-prometheus-0` and `prometheus-prom-kp-prometheus-1`) independently report the rule present with health ok and state inactive (or pending/firing only if a real uncaptured pod exists), `ALERTS` empty (`0`), and no unexpected scrape errors. On each replica, the deduplicated `kube_pod_labels` UID set equals `/tmp/live-ambient-pods.tsv`, and the complete intent-expression UID set equals `/tmp/live-intended-pods.tsv` (both `diff -u` commands exit 0); this proves the full Running/hostNetwork/UID joins have live inputs rather than merely checking counts independently. The deduplicated annotation-enabled count equals the live Running captured ambient pod count; raw un-deduplicated counts would be doubled because KSM has two replicas, so always count with `count by (namespace, pod, uid)`. `count(kube_namespace_labels)` is greater than 0 (KSM v2.21.0 emits one `kube_namespace_labels` series per namespace once the allowlist is non-empty, even when the label is absent, verified in its `createPrometheusLabelKeysValues` source; if 0, inspect raw KSM scrape/args before concluding the source is blind or misconfigured), and `count(kube_namespace_labels{label_istio_io_dataplane_mode=~".+"})` is 0 because Phase 0 labels no namespaces (the namespace-label branch itself is covered by the promtool tests and gains live inputs in Phase 2/3). Treat 35/34 as dated plan-time HPA-minimum observations: if query/router/store HPAs added replicas, the set comparisons and counts must match the actual live inventory, not fixed numbers. If an alert fires, inspect the named pod and istio-cni logs; do not delete the rule to silence it. Confirm the remote-write drop in the manifest (`yq -e` assertion in Step 5) and no unexpected Prometheus scrape errors exist.
 
-- [ ] **Step 7: Rollback instructions**
+- [x] **Step 7: Rollback instructions**
 
 Revert the PR (alert rule, KSM allowlists, remote-write drop) and let ArgoCD sync; the alert stops evaluating and KSM stops emitting the extra labels/annotations metrics. No workload traffic or policy changes. Removing the alert and the metric source together is safe because the alert is not referenced by any traffic policy.
 
@@ -653,7 +653,7 @@ Revert the PR (alert rule, KSM allowlists, remote-write drop) and let ArgoCD syn
 - Consumes: existing `/etc/default/kubelet` `KUBELET_EXTRA_ARGS` write in `k8s-setup-user-data.sh` (used by both `10-kube-node.sh` and `11-kube-control-plane.sh`); `BOOTSTRAP_NODE` (hostname ending `01`) which runs `kubeadm init`; istiod's already-enabled node untaint controller (`PILOT_ENABLE_NODE_UNTAINT_CONTROLLERS=true`, taint `cni.istio.io/not-ready`, RBAC `patch` on nodes).
 - Produces: future non-bootstrap nodes provisioned from the user-data file register with taint `cni.istio.io/not-ready:NoSchedule`; istiod removes it once istio-cni and ztunnel are Ready on the node. The bootstrap node (`BOOTSTRAP_NODE=true`, a fresh `kubeadm init`) is deliberately excluded so istiod/CoreDNS/ArgoCD can schedule before any istiod exists to untaint it. On a from-scratch cluster, tainted workers also cannot schedule ArgoCD or istiod before istiod exists, so a fresh-cluster rebuild requires the documented bootstrap path (provision initial workers without the taint, or install ArgoCD/istiod independently) until the bootstrap rewrite adds a flag; this task verifies joining the existing cluster only and records the fresh-cluster prerequisite in `docs/outstanding.md`. Existing nodes are untouched. Task 5 records the setting in the runbook; a real new-node join test remains Phase 4.
 
-- [ ] **Step 1: Verify the external repo baseline and istiod untaint controller**
+- [x] **Step 1: Verify the external repo baseline and istiod untaint controller**
 
 ```bash
 git -C /home/nick/Documents/workspace/infra/k8s status --short
@@ -673,7 +673,7 @@ kubectl taint nodes vmubtkube-a01 'cni.istio.io/not-ready:NoSchedule' --dry-run=
 
 Expected: `~/Documents/workspace/infra/k8s` is clean; istiod env has `PILOT_ENABLE_NODE_UNTAINT_CONTROLLERS=true` and `PILOT_NODE_UNTAINT_CONTROLLERS_TAINT_NAME=cni.istio.io/not-ready`; the clusterrole grants `patch` on `nodes`; no existing node carries `cni.istio.io/not-ready` (the change affects only future non-bootstrap nodes). The DaemonSets `ztunnel` and `istio-cni-node` each tolerate all `NoSchedule` taints (an `effect: NoSchedule, operator: Exists` entry, rendered here as `*:NoSchedule:Exists` or similar), so they can schedule on a tainted new node and become Ready before the controller untaints it; if either lacks that toleration, stop and report—new nodes would stay tainted forever. Server version is Kubernetes 1.37.x; kubelet v1.37.3 still exposes `--register-with-taints` and its `RegisterWithTaintsVar` uses `ParseTaints`, which accepts the canonical empty-value `key:effect` form (the dry-run parse shows `cni.istio.io/not-ready`, empty value, `NoSchedule`). If the live kubelet version differs, verify `kubelet --help | grep register-with-taints` on a node and the parse output before rollout; istiod's untaint controller matches by taint key. If the controller is not enabled/RBAC missing, stop and report (it is part of the design's precondition).
 
-- [ ] **Step 2: Add the registration taint flag to the shared kubelet extra args**
+- [x] **Step 2: Add the registration taint flag to the shared kubelet extra args**
 
 In `k8s-setup-user-data.sh`, replace the existing node-IP comment/line with an updated comment and a `BOOTSTRAP_NODE`-conditional `KUBELET_EXTRA_ARGS` value:
 
@@ -714,7 +714,7 @@ that; add one in the bootstrap rewrite (item 5) and verify on a throwaway
 cluster before relying on the taint for a fresh build.
 ```
 
-- [ ] **Step 3: Validate and commit in the external local repo**
+- [x] **Step 3: Validate and commit in the external local repo**
 
 ```bash
 bash -n /home/nick/Documents/workspace/infra/k8s/k8s-setup-user-data.sh
@@ -730,7 +730,7 @@ git -C /home/nick/Documents/workspace/infra/k8s log --oneline -1
 
 Expected: `bash -n` exits 0; the `BOOTSTRAP_NODE` test and both `KUBELET_EXTRA_ARGS` assignments match exactly once (the bootstrap branch has no taint flag; the non-bootstrap branch has the exact taint flag); diff whitespace clean; local commit created containing both files; note the fresh-bootstrap caveat in `docs/outstanding.md`. No remote exists, so do not push or open a PR; record the commit hash for the Task 5 runbook/PR.
 
-- [ ] **Step 4: Verify existing nodes are unchanged and document the deferred join check**
+- [x] **Step 4: Verify existing nodes are unchanged and document the deferred join check**
 
 ```bash
 kubectl get nodes -o json \
@@ -739,7 +739,7 @@ kubectl get nodes -o json \
 
 Expected: identical node taints to Step 1 (no `cni.istio.io/not-ready` on existing nodes). Do not taint existing nodes and do not reboot/join a node in this task; Phase 4 of the design verifies a new node joining with the taint and losing it once ztunnel runs. A fresh rebuild of the bootstrap node (hostname ending `01`) deliberately stays untainted because it has no istiod to remove the taint during `kubeadm init`.
 
-- [ ] **Step 5: Rollback instructions**
+- [x] **Step 5: Rollback instructions**
 
 Revert the local commit or remove the `--register-with-taints=...` flag and bootstrap condition (restore the original line/comment and remove the `docs/outstanding.md` note). This affects only future node provisioning; no live node or workload changes. If a node was already created with the taint and the controller is disabled before join, remove the taint manually only as an explicit recovery step; do not change existing nodes for this task's rollback.
 
@@ -758,7 +758,7 @@ Revert the local commit or remove the `--register-with-taints=...` flag and boot
 - Consumes: verified live state after Tasks 1–4; Thanos plan Task 6 audit procedure (`docs/superpowers/plans/2026-12-21-istio-thanos.md` Task 6 Steps 1–2); CNPG and Immich cleanup state; new capture alert/KSM metrics; external kubelet commit.
 - Produces: `docs/istio-ambient-runbook.md` sections 1–4 and 6 aligned with live state and the design rules, new section 8 documenting the Thanos enrollment/audit, updated namespace/pod enrollment wording (and matching TODO bullet), and an updated `application.istiod.yaml` comment; no functional manifest changes.
 
-- [ ] **Step 1: Branch from latest `origin/main` and run the read-only live audit**
+- [x] **Step 1: Branch from latest `origin/main` and run the read-only live audit**
 
 ```bash
 git fetch origin
@@ -799,7 +799,7 @@ curl -fsSG "http://${Q}:9090/api/v1/query" --data-urlencode 'query=up{cluster="d
 
 Also perform the remaining read-only checks from `docs/superpowers/plans/2026-12-21-istio-thanos.md` Task 6 Step 1 (all Thanos pods/identities/automount, NetworkPolicy shapes, ztunnel config dump/log identities, Prometheus/Thanos tenant freshness, connection evidence; never print certificates), repeat the Task 3 Step 6 per-replica checks against `prometheus-prom-kp-prometheus-0` and `prometheus-prom-kp-prometheus-1` (rule health/inactive, KSM label UID set vs live, complete intent expression vs live, `kube_namespace_labels` count, `ALERTS` length), and verify `kubectl -n default get cluster default -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}'` and the Immich equivalent are empty. Repeat the cache/tenant health checks from Task 1 Step 4: both memcached `up == 1` targets, all three tenant timestamps fresher than 600 seconds with no warnings/partial responses, a 24-hour historical query returns data, and every store pod reports nonzero/increasing bucket and index cache hits with no cache errors. Expected after Tasks 1–4: plan-time HPA-minimum 35 ambient-labeled pods (34 Running with `redirection=enabled`, plus the completed Vikunja bootstrap hook; record actual live counts and verify the full UID set rather than treating 35 as invariant if HPAs scaled), no namespace labels, 21 AuthorizationPolicies all `ZtunnelAccepted=True`, both memcached pods HBONE with SA names above, `IstioPodNotCaptured` present and inactive (`ALERTS` length 0) on both Prometheus replicas, both memcached scrape targets `up == 1`, all three tenant query results non-empty and fresh with no warnings, ztunnel CPU normal; no unexpected callers or denials. If any unexpected caller, denial, uncaptured Running pod, or alert firing appears, stop and report before editing docs.
 
-- [ ] **Step 2: Update runbook sections 1–4 and 6, and add the Thanos section**
+- [x] **Step 2: Update runbook sections 1–4 and 6, and add the Thanos section**
 
 Edit `docs/istio-ambient-runbook.md` using the audit output:
 
@@ -815,7 +815,7 @@ Edit `docs/istio-ambient-runbook.md` using the audit output:
 - **`TODO.md`:** update the Security-posture backlog "Policy coverage (one layer per workload)" bullet to match design rule 6 (namespace label when most pods qualify, pod-level opt-out `none`, every meshed pod needs its ALLOW policy, accounting for short-lived pods) so no conflicting "only after every pod has an ALLOW policy" wording remains; remove `thanos` from the still-unmeshed namespaces list now that all eight Thanos workload kinds are enrolled.
 - **`application.istiod.yaml` comment (lines ~56–63, stale sentence at 62–63):** refresh the stale sentence "Until they do, this is inert apart from granting istiod `patch` on nodes." so it says Phase 0 adds the taint only to non-bootstrap new nodes via the external provisioning repo (using canonical `--register-with-taints=cni.istio.io/not-ready:NoSchedule`) and that istiod removes it once istio-cni and ztunnel are Ready; keep the comment-only change and do not alter `taint.enabled` or any value.
 
-- [ ] **Step 3: Validate the docs changes**
+- [x] **Step 3: Validate the docs changes**
 
 ```bash
 git diff --check
@@ -827,7 +827,7 @@ git diff --stat
 
 Expected: `git diff --check` clean; the first two `rg` commands return no matches (if an intentional historical quote remains, reword it; the `-U` pattern matches wrapped stale phrases but not the valid uninstall safeguard "only after every enrollment is reverted"); the third finds the new alert, taint, counts, and Thanos section; the diff touches `docs/istio-ambient-runbook.md`, `TODO.md`, and the comment-only `application.istiod.yaml` change.
 
-- [ ] **Step 4: Commit, push, and open the runbook PR**
+- [x] **Step 4: Commit, push, and open the runbook PR**
 
 ```bash
 set -euo pipefail
@@ -847,7 +847,7 @@ gh pr create --base main --head docs/istio-rollout-phase-0-runbook \
   --body "Reconciles docs/istio-ambient-runbook.md sections 1-4 and 6 with live Phase 0 state and the roll-out completion design: Thanos memcached/ingestor enrollment + audit (section 8), live ambient pod count (35 at plan-time HPA minimums), 21 accepted AuthorizationPolicies, IstioPodNotCaptured capture alert and KSM intent metric source, Immich restart-annotation cleanup, new-node cni.istio.io/not-ready taint from the local k8s repo (non-bootstrap nodes only), and the namespace-vs-pod enrollment rule (namespace label with pod-level none opts-out). Updates TODO.md policy-coverage wording to match and refreshes the stale application.istiod.yaml node-untaint comment. No functional manifest changes. Spec: docs/superpowers/specs/2026-12-22-istio-ambient-rollout-completion-design.md"
 ```
 
-- [ ] **Step 5: Rollback instructions**
+- [x] **Step 5: Rollback instructions**
 
 Docs and comment-only revert; no cluster behavior changes. If the audit later proves stale, re-run the read-only audit and correct the runbook rather than changing traffic policy.
 
