@@ -1,7 +1,7 @@
 # Project agent guidance
 
 Follow the shared knowledge base at
-`/home/nick/Documents/workspace/docs/agents/AGENTS.md` in addition to these
+`/home/nick/Documents/workspace/docs/AGENTS.md` in addition to these
 project instructions.
 
 Migrated historical context is indexed in `docs/agent-memory/README.md`. Read
