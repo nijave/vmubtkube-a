@@ -7,6 +7,10 @@ metadata:
   namespace: weknora
 spec:
   instances: 1
+  # Single-instance cluster with no HA: the auto-created CNPG primary PDB
+  # (minAvailable: 1) would block node drains by disallowing voluntary
+  # eviction. Daily backups exist and maintenance downtime is accepted.
+  enablePDB: false
   primaryUpdateStrategy: unsupervised
 
   # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
