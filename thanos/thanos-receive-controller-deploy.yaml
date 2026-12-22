@@ -13,6 +13,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: thanos-receive-controller
+        istio.io/dataplane-mode: ambient
     spec:
       serviceAccount: thanos-receive-controller
       containers:
