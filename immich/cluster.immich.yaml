@@ -129,10 +129,6 @@ kind: Cluster
 metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=confirm
-    # Timestamp of the rolling update that recreated the pods with the ambient
-    # label. Bump this value to trigger another rolling update (replicas first,
-    # then the primary via the switchover method below).
-    kubectl.kubernetes.io/restartedAt: "2026-12-21T05:18:39Z"
   name: immich
   namespace: immich
 spec:
@@ -149,8 +145,7 @@ spec:
 
   # Enroll both CNPG instance pods in Istio ambient mode. CNPG inheritedMetadata
   # labels are patched onto existing pods in place and are applied at creation to
-  # new pods; the restartedAt annotation above forces pod recreation so CNI
-  # capture is installed when the new pods start.
+  # new pods; pods were recreated when enrolled so CNI captured them at creation.
   inheritedMetadata:
     labels:
       istio.io/dataplane-mode: ambient
