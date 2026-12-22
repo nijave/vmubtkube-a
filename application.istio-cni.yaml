@@ -35,6 +35,8 @@ spec:
       valuesObject:
         profile: ambient
         cniConfFileName: 10-calico.conflist
+        ambient:
+          reconcileIptablesOnStartup: true
         resources:
           requests:
             cpu: 50m
