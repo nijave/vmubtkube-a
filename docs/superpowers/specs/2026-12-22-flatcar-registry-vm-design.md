@@ -6,9 +6,11 @@ Status: proposed, 2026-12-22.
 
 `vmcent74docker` (172.16.1.128) runs the homelab's private OCI registry plus a
 pile of superseded services (legacy Prometheus/cAdvisor, Traefik, webhooks,
-Datadog, etc.). Everything except the registry is being thrown out: the
-webhooks are not being migrated, and the monitoring stack is superseded by the
-cluster's Prometheus/Thanos.
+Datadog, etc.). Everything except the registry is being thrown out. The one
+webhook still worth keeping — `webhook-dyn-dnsimple`, which keeps
+`clmb.dyn.nickv.me` and `somemissing.info` updated from OPNsense — is migrated
+to Kubernetes first; the Sleep-as-Android and ACME TXT webhooks are ignored.
+The monitoring stack is superseded by the cluster's Prometheus/Thanos.
 
 The registry itself stays outside Kubernetes because the cluster nodes, CI
 mirrors, and the golden-image build pull from it. Instead of migrating it into
@@ -19,6 +21,11 @@ existing hostname/IP, certificate, and 38 GiB data volume unchanged.
 
 ## Goals
 
+- Migrate only `webhook-dyn-dnsimple` into Kubernetes (namespace `default`),
+  preserving `webhooks.somemissing.info`, the existing certificate, the OPNsense
+  custom `dyndns2` accounts, and both the `/nic/update` and legacy UUID-prefixed
+  paths so dynamic DNS for `clmb.dyn.nickv.me` and `somemissing.info` keeps
+  working.
 - Replace the AlmaLinux 8 Docker host with a fresh Flatcar Container Linux VM
   on the NAS named `vmflatregistry01` that runs only the registry and a
   containerized node-exporter.
@@ -43,10 +50,10 @@ existing hostname/IP, certificate, and 38 GiB data volume unchanged.
 
 ## Non-goals
 
-- **No webhook migration or replacement.** `webhook-sleep-as-android`,
-  `webhook-dyn-dnsimple`, and `webhook-txt-dnsimple` are retired with the old
-  VM. See "Webhook and web02 consequences" for the resulting loss of Sleep as
-  Android alarms and dynamic-DNS updates.
+- **No migration or replacement for the other two webhooks.**
+  `webhook-sleep-as-android` and `webhook-txt-dnsimple` are retired with the
+  old VM. See "Webhook and web02 consequences" for the resulting loss of
+  Sleep as Android alarms and web02's certbot renewal hook.
 - **No registry in Kubernetes.** No PVC, VolSync, or in-cluster registry;
   the single VM remains a deliberate single point of failure.
 - **No log shipping or other host agents.** No fluent-bit, Datadog,
@@ -126,11 +133,11 @@ existing hostname/IP, certificate, and 38 GiB data volume unchanged.
   client change is needed.
 - **Other old-host services being discarded:** legacy Prometheus (tenant
   `docker01` remote-write), cAdvisor, Traefik on 80/443/8080 (plus unused
-  514/601/5170 entrypoints), `webhook-txt-dnsimple`, `webhook-dyn-dnsimple`,
-  `webhook-sleep-as-android`, Datadog agent, fluent-bit, the host's packaged
-  node_exporter 1.3.1 (replaced by a container), postfix, firewalld, exited
-  fluentd, old images/volumes. Root crontab is empty; cron.d selfoss entry is
-  commented.
+  514/601/5170 entrypoints), `webhook-txt-dnsimple`, `webhook-sleep-as-android`,
+  Datadog agent, fluent-bit, the host's packaged node_exporter 1.3.1 (replaced
+  by a container), postfix, firewalld, exited fluentd, old images/volumes. Root
+  crontab is empty; cron.d selfoss entry is commented. `webhook-dyn-dnsimple`
+  moves to Kubernetes before the old VM is stopped.
 - **Old host references:** `prometheus-ext.yaml` static target
   `vmcent74docker.homelab.somemissing.info:9100` (retained for the new
   node-exporter container); Ansible `lab.yml` host `docker` in `centos`,
@@ -139,15 +146,29 @@ existing hostname/IP, certificate, and 38 GiB data volume unchanged.
   `UPGRADE.md`; router CNAMEs `telegraf.apps.somemissing.info`,
   `stats.apps.somemissing.info`, `jellyfin.apps.somemissing.info` and
   `infra/AGENTS.md`; `infra/docker/` start scripts; `backup-topology.md`.
-- **Webhooks currently dropped:** `proxy_webhooks.yaml` in `vmubtkube-a` holds
-  `Certificate/webhooks-somemissing-info-cert`,
-  `HTTPProxy/webhooks-somemissing-info`, and `Service/webhooks` (ExternalName
-  to this VM). OPNsense has two custom `dyndns2` accounts using
-  `webhooks.somemissing.info` to update `clmb.dyn.nickv.me` and
-  `somemissing.info`; `somemissing.info` also has a `freedns` account.
-  `clmb.dyn.nickv.me` is the CNAME target for every public homelab alias
-  (`*.apps.somemissing.info`, `smtp`, `web`, etc.) and is present as a static
-  `A 23.112.30.168` in Route53 (`route53_nickv_me.tf`).
+- **DynDNS webhook:** container `webhook-dyn-dnsimple` runs image
+  `registry.apps.nickv.me/webhook-dyn-dnsimple:latest` (local mirror repo digest
+  `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8`;
+  source `~/Documents/workspace/misc/webhook-dyn-dnsimple`, upstream
+  `ghcr.io/nijave/webhook-dyn-dnsimple`). It listens on port 8080 with Flask
+  routes `/` and `/nic/update` (GET/POST) and validates HTTP Basic auth against
+  `AUTHENTICATION` (JSON hostname-to-token map), with env `DNS_TTL=180`,
+  `DNSIMPLE_ACCOUNT_ID=70692`, and `DNSIMPLE_API_KEY`. Traefik currently routes
+  `Host(webhooks.somemissing.info)` exact paths `/nic/update` and
+  `/16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple`, stripping each
+  prefix to `/` before forwarding to port 8080. `AUTHENTICATION` contains
+  hostnames `clmb.dyn.nickv.me`, `somemissing.info`, and
+  `parents.dyn.nickv.me`.
+- **Webhooks and proxy:** `proxy_webhooks.yaml` in `vmubtkube-a` holds
+  `Certificate/webhooks-somemissing-info-cert` (Secret
+  `webhooks-somemissing-info-tls`), `HTTPProxy/webhooks-somemissing-info`
+  (virtualhost `webhooks.somemissing.info`, no mTLS), and `Service/webhooks`
+  (ExternalName to this VM port 80). OPNsense has two custom `dyndns2` accounts
+  using `webhooks.somemissing.info` (TLS forced) to update
+  `clmb.dyn.nickv.me` and `somemissing.info`; `somemissing.info` also has a
+  `freedns` account. `clmb.dyn.nickv.me` is the CNAME target for every public
+  homelab alias (`*.apps.somemissing.info`, `smtp`, `web`, etc.) and is present
+  as a static `A 23.112.30.168` in Route53 (`route53_nickv_me.tf`).
 - **Backup:** `/usr/local/bin/lvm-backup` runs `wyng send $(virsh list --all
   --name)` for OS disks and sends every `volume-high/thigh` LV (including
   `docker-data01`) every 4 hours. New domain and LV must use the same name so
@@ -166,6 +187,14 @@ Fedora CoreOS was also considered for A, but Flatcar ships Docker (matching the
 existing `registry:2` run/volume model) with the same Ignition model and a
 smaller operational change than pivoting to Podman/Quadlet.
 
+### Webhook disposition
+
+| Option | Trade-offs | Decision |
+|---|---|---|
+| **Migrate `webhook-dyn-dnsimple` to k8s; drop the other two** | One small stateless Deployment in `default`; preserves OPNsense DynDNS and all public CNAMEs through `clmb.dyn.nickv.me`; keeps `webhooks.somemissing.info` certificate/route in place. | **Chosen** |
+| Run it on `vmflatregistry01` | Avoids k8s, but keeps extra HTTP/TLS app plumbing and the webhook in the registry host's blast radius; contradicts "registry + node-exporter only". | Rejected |
+| Drop all webhooks | Simplest VM, but leaves `clmb.dyn.nickv.me` static and breaks every public homelab CNAME when the WAN IP changes. | Rejected |
+
 ## Decisions
 
 | Area | Choice |
@@ -182,8 +211,12 @@ smaller operational change than pivoting to Podman/Quadlet.
 | Firewall/listeners | Flatcar has no firewalld; only SSH 22, Docker-published registry 443, and node-exporter 9100 (via host networking) should listen. No port 80, 8080, 514, 601, 5170, or webhook ports. Docker's iptables rules expose 443 to the LAN like the previous firewalld rule; node-exporter binds `0.0.0.0:9100` on the host network. |
 | Host agents | Only a containerized `node-exporter` (`quay.io/prometheus/node-exporter`, pinned digest) via `/etc/systemd/system/node-exporter.service`, `--network host`, `--log-driver=journald`, read-only binds `/proc:/host/proc`, `/sys:/host/sys`, `/:/host:ro,rslave`, flags `--path.procfs=/host/proc --path.sysfs=/host/sys --path.rootfs=/host`; host:9100 serves the existing `prometheus-ext` node-exporter job unchanged. No fluent-bit, Datadog, cAdvisor, Prometheus, or postfix. |
 | Backup | Keep existing wyng coverage. New OS LV is `vmflatregistry01` (same as domain name so `virsh list --all --name` picks it up); `docker-data01` remains in `volume-high/thigh`. Verify a post-cutover wyng session records `vmflatregistry01` and `docker-data01` before cleanup. |
-| Webhooks/DNS cleanup | Delete `proxy_webhooks.yaml` (Certificate/HTTPProxy/ExternalName Service), disable/delete OPNsense custom `dyndns2` accounts pointing at `webhooks.somemissing.info`, remove the `webhooks` CNAME from DNSimple/Route53 IaC, and delete the TLS secret if cert-manager leaves it behind. Keep `clmb.dyn.nickv.me`, the other CNAMEs, and `registry.apps.nickv.me` records. |
-| Secrets | TLS private key only in the old VM, root-only staging, and the new VM's `/etc/registry/tls` (both OS disks covered by wyng). Never commit, never include in Butane/Ignition, never echo. |
+| Webhook migration | Keep `proxy_webhooks.yaml` for the existing `Certificate/webhooks-somemissing-info-cert` + `HTTPProxy/webhooks-somemissing-info`; add root `webhook-dyn-dnsimple.yaml` with ExternalSecret, Deployment, and Service in `default`. Keep both OPNsense custom `dyndns2` accounts, the `webhooks` CNAME, and the TLS secret/cert. Drop `webhook-sleep-as-android` and `webhook-txt-dnsimple`. |
+| Webhook image | Pin the currently running image by digest: `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8` (local mirror repo digest; upstream source `ghcr.io/nijave/webhook-dyn-dnsimple`, source copy in `~/Documents/workspace/misc/webhook-dyn-dnsimple`). Digest-only ref keeps CI mirror/Renovate from treating it as a new upstream image; not auto-updated. Stateless, no PVC/VolSync. |
+| Webhook secrets | Bitwarden entries `webhook-dyn-dnsimple-authentication` (exact JSON `AUTHENTICATION` map, including `clmb.dyn.nickv.me`, `somemissing.info`, `parents.dyn.nickv.me`) and `webhook-dyn-dnsimple-api-key` (the existing separate DNSimple token; it differs from cert-manager's `dnsimple-api-token`). ExternalSecret `webhook-dyn-dnsimple-env` in `default` via `ClusterSecretStore/default` (300s refresh) exposes keys `AUTHENTICATION` and `DNSIMPLE_API_KEY`; Deployment envFrom that Secret plus plain env `DNSIMPLE_ACCOUNT_ID=70692`, `DNS_TTL=180`. |
+| Webhook routing | Keep `Certificate`/`Secret` and the public TLS virtualhost unchanged (no mTLS). `HTTPProxy/webhooks-somemissing-info` routes `prefix: /nic/update` and `prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple` to Service `webhook-dyn-dnsimple` port 80, each with `pathRewritePolicy.replacePrefix` to `/` (preserving Traefik's strip-prefix behavior and the app's `/` handler). Do not add a catch-all `/` route; direct `/` remains 404 as today. Cutover removes the ExternalName Service `webhooks` after switching the route; OPNsense and DNS need no changes. |
+| Webhook deployment | Service `webhook-dyn-dnsimple` (ClusterIP, port 80 → targetPort http/8080, selector app name/component `webhook-dyn-dnsimple`); Deployment `webhook-dyn-dnsimple` in `default`, 1 replica, `reloader.stakater.com/auto: "true"`, `automountServiceAccountToken: false`; container port 8080 named `http`, tcpSocket readiness/liveness on 8080, resources requests 10m/32Mi limits 200m/128Mi, `seccompProfile: RuntimeDefault`, `runAsNonRoot`/UID 65534, `allowPrivilegeEscalation: false`, caps drop ALL, `readOnlyRootFilesystem: true` with `emptyDir` at `/tmp` and `PYTHONDONTWRITEBYTECODE=1`. |
+| Secrets | Registry TLS private key only in the old VM, root-only staging, and the new VM's `/etc/registry/tls` (both OS disks covered by wyng); webhook secrets only in Bitwarden, synced by ExternalSecret. Never commit, never include in Butane/Ignition/YAML literals, never echo. |
 | Old VM lifecycle | Cutover shuts down `vmcentdocker01`, detaches `docker-data01` from it, and attaches the disk to `vmflatregistry01`. Old VM remains stopped/defined without the data disk for rollback during a two-week soak (owner can extend/shorten). After soak: destroy old OS LV/domain, prune all old Docker directories on `docker-data01` except the registry data tree, and remove dead scripts/docs. |
 
 ### Boot configuration sketch
@@ -277,10 +310,97 @@ flowchart LR
   Registry -->|"journald"| Journal["journalctl / SSH"]
   NodeExp["node-exporter.service (host :9100)"] -->|"scrape node-exporter job"| PromExt["prometheus-ext (monitoring)"]
   NodeExp -->|"host /proc /sys /"| HostHost["Flatcar host metrics"]
+  OPN["OPNsense DynDNS (clmb.dyn.nickv.me, somemissing.info)"] -->|"HTTPS webhooks.somemissing.info /nic/update"| Contour["Contour HTTPProxy webhooks-somemissing-info"]
+  Contour -->|"path rewrite to /"| Webhook["webhook-dyn-dnsimple pod (default)"]
+  Webhook -->|"DNSimple API"| DNSimple["DNSimple A records"]
   Backup["NAS wyng lvm-backup"] -.-> Disk
 ```
 
+## Webhook migration: webhook-dyn-dnsimple
+
+This is done before the registry VM cutover so the only webhook whose function
+still matters (`clmb.dyn.nickv.me`) has an independent home while the old VM is
+still running as a rollback.
+
+### Kubernetes objects (`webhook-dyn-dnsimple.yaml`, namespace `default`)
+
+- **`ExternalSecret/webhook-dyn-dnsimple-env`**: `refreshInterval: 300s`,
+  `ClusterSecretStore/default`, target Secret `webhook-dyn-dnsimple-env`; data
+  keys `AUTHENTICATION` ← Bitwarden `webhook-dyn-dnsimple-authentication` and
+  `DNSIMPLE_API_KEY` ← Bitwarden `webhook-dyn-dnsimple-api-key`. Create both
+  Bitwarden items from the running old container's env before stopping it (the
+  JSON map must preserve all three hostnames; the DNSimple token is distinct
+  from cert-manager's `dnsimple-api-token`). No literal secret values in Git.
+- **`Deployment/webhook-dyn-dnsimple`**: 1 replica, labels
+  `app.kubernetes.io/name: webhook-dyn-dnsimple` and
+  `app.kubernetes.io/component: webhook-dyn-dnsimple`, annotation
+  `reloader.stakater.com/auto: "true"`; image
+  `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8`;
+  container port `http` 8080; envFrom Secret `webhook-dyn-dnsimple-env`; env
+  `DNSIMPLE_ACCOUNT_ID=70692`, `DNS_TTL=180`, `PYTHONDONTWRITEBYTECODE=1`;
+  tcpSocket readiness/liveness on 8080 (the app has no unauthenticated 2xx
+  health route); resources requests 10m/32Mi, limits 200m/128Mi; restricted
+  security context (`RuntimeDefault`, non-root UID/GID 65534, `fsGroup: 65534`,
+  `allowPrivilegeEscalation: false`, drop ALL, read-only rootfs with `emptyDir`
+  at `/tmp`); `automountServiceAccountToken: false`. No PVC, VolSync, or
+  ServiceMonitor.
+- **`Service/webhook-dyn-dnsimple`**: ClusterIP, port 80 → targetPort `http`
+  (8080), selector matching the Deployment labels.
+
+### `proxy_webhooks.yaml`
+
+Keep `Certificate/webhooks-somemissing-info-cert` and the existing
+`Secret/webhooks-somemissing-info-tls` unchanged. Keep the public virtualhost
+`webhooks.somemissing.info` (same TLS, no mTLS). Replace the old catch-all route
+and ExternalName `Service/webhooks` with two rewritten routes to
+`Service/webhook-dyn-dnsimple` port 80:
+
+| Condition | Rewrite | Target |
+|---|---|---|
+| `prefix: /nic/update` | `replacePrefix` `prefix: /nic/update` → `replacement: /` | `webhook-dyn-dnsimple:80` |
+| `prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple` | `replacePrefix` `prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple` → `replacement: /` | `webhook-dyn-dnsimple:80` |
+
+The rewrite matches old Traefik's strip-prefix middleware; the app's `/` route
+then validates Basic auth and `hostname`/`myip` query args and updates DNSimple.
+Do not add a catch-all `/` route: direct `/` remains 404 as it is today. Old
+webhook paths for Sleep-as-Android and TXT now return 404.
+
+### Webhook rollout and verification
+
+1. Create the two Bitwarden items from the old container env (no values in
+   command output or Git).
+2. Deploy `webhook-dyn-dnsimple.yaml` alone (no route change). Wait for
+   ExternalSecret `Ready=True`, pod Ready, and verify the image digest pulls on a
+   node/from the local registry; check a port-forwarded request to `/` gets the
+   app's 401 (not connection refused).
+3. Cut over `proxy_webhooks.yaml`: point both rewritten routes at
+   `webhook-dyn-dnsimple` and remove the ExternalName `Service/webhooks` stanza
+   in the same commit (Argo prunes the old Service after the route update).
+   Verify:
+   - `https://webhooks.somemissing.info/nic/update` and the legacy prefixed path
+     reach the app (unauthenticated response 401, not 404/502/503); direct `/`
+     returns 404; certificate is still the existing `webhooks.somemissing.info`
+     cert.
+   - Trigger/observe an OPNsense DynDNS force update and check pod logs/API
+     results for both `clmb.dyn.nickv.me` and `somemissing.info` accounts (no
+     credentials in command output); both remain configured and succeed.
+     Confirm `clmb.dyn.nickv.me` still resolves to the WAN IP.
+   - OPNsense custom `dyndns2` accounts, `webhooks.somemissing.info` CNAME, and
+     the TLS Certificate/Secret are left untouched.
+4. Leave the old VM's `webhook-dyn-dnsimple` container running but idle as
+   route rollback until the registry cutover. Rollback before registry cutover:
+   revert the `proxy_webhooks.yaml` commit (restores ExternalName Service `webhooks`),
+   which routes back to the old VM's still-running container.
+5. After the registry VM cutover, restart/roll a webhook pod and confirm it can
+   still pull the pinned image digest from the rebuilt registry; the old VM's
+   container is then gone with the old VM.
+
 ## Cutover, verification, and rollback
+
+**Prerequisite:** the webhook migration and `proxy_webhooks.yaml` cutover above
+must be complete and OPNsense DynDNS must be succeeding against the in-cluster
+pod before the old VM is shut down. The old VM's `webhook-dyn-dnsimple`
+container remains as route rollback until then.
 
 1. **Prepare (no user-visible change).**
    - Download and signature-verify the Flatcar stable image; create
@@ -328,41 +448,37 @@ flowchart LR
 
 ## Webhook and web02 consequences (explicitly accepted unless owner says otherwise)
 
+- `webhook-dyn-dnsimple` is migrated to Kubernetes above, so OPNsense DynDNS
+  continues updating `clmb.dyn.nickv.me` and `somemissing.info`; keep both
+  custom `dyndns2` accounts, the `webhooks.somemissing.info` CNAME, `proxy_webhooks.yaml`
+  (Certificate/HTTPProxy), and `Secret/webhooks-somemissing-info-tls`.
 - **Sleep as Android** stops receiving alarm webhook calls; its HA action token
   was already returning 401. No replacement is included.
-- **Dynamic DNS for `clmb.dyn.nickv.me` stops updating.** OPNsense's custom
-  `dyndns2` accounts call `webhooks.somemissing.info`; once the webhook is gone
-  and its OPNsense accounts are removed, the Route53/DNSimple `A 23.112.30.168`
-  record becomes static (currently last changed 2024-11-15). Every public homelab
-  CNAME depends on it; if the WAN IP changes, update the record manually or add
-  a separate updater. `somemissing.info` still has its `freedns` account.
 - **web02 certbot sequencing:** until web02's decommission cleanup removes its
   certbot DNS-01 hook, web02 renews `web.apps.somemissing.info` via
-  `webhook-txt-dnsimple`. Shutting down the old VM stops that hook; complete the
-  web02 cleanup first or accept that the `web.apps` certificate is no longer
-  renewed (it expires 2027-02-04 and web02 is already out of the public
-  `somemissing.info` path; only legacy probes reference `web.apps`).
-- Remove `proxy_webhooks.yaml`, the OPNsense custom DynDNS accounts, the
-  `webhooks` CNAME entries in `route53_somemissing_info.tf` /
-  `somemissing_info.tf` / `dns_sync.py`, and the `webhooks-somemissing-info-tls`
-  secret if left over. Do not remove `clmb.dyn.nickv.me` or unrelated CNAMEs.
+  `webhook-txt-dnsimple`. Shutting down the old VM stops that hook (the k8s
+  `webhook-dyn-dnsimple` does not serve TXT records); complete the web02 cleanup
+  first or accept that the `web.apps` certificate is no longer renewed (it
+  expires 2027-02-04 and web02 is already out of the public `somemissing.info`
+  path; only legacy probes reference `web.apps`).
+- The HTTPS `webhooks.somemissing.info` route now serves only the two rewritten
+  DynDNS paths; Sleep and TXT paths return 404. Remove the old Sleep/TXT scripts
+  and container configs with the VM.
 
 ## Decommission and repository cleanup (after soak)
 
 ### `vmubtkube-a` (this repo)
 
-- Delete `proxy_webhooks.yaml`.
+- Keep `proxy_webhooks.yaml` (Certificate, HTTPProxy with the two rewritten
+  DynDNS routes, and TLS secret) and `webhook-dyn-dnsimple.yaml`; do not remove
+  the `webhooks.somemissing.info` certificate or routes.
 - Keep `prometheus-ext.yaml`'s
   `vmcent74docker.homelab.somemissing.info:9100` node-exporter target unchanged;
   no k8s target edit is needed (the containerized node-exporter preserves it).
-- Remove `webhooks-somemissing-info-tls` secret if it survives Certificate
-  deletion; no Thanos policy change (PodCIDR remote-write remains for in-cluster
-  callers; old Prometheus is gone).
-- DNS IaC (`~/Documents/workspace/code/configuration/dnsimple`): remove
-  `"webhooks"` from the `somemissing_info_homelab_alias` CNAME sets in
-  `route53_somemissing_info.tf` and `somemissing_info.tf` and from
-  `tools/dns_sync.py`'s allowed-name list; run plan/apply through the repo's
-  normal process. Leave `clmb.dyn` and all other records.
+- No Thanos policy change (PodCIDR remote-write remains for in-cluster callers;
+  old Prometheus is gone).
+- Leave DNS IaC (`~/Documents/workspace/code/configuration/dnsimple`) untouched:
+  keep the `webhooks` CNAME and `clmb.dyn.nickv.me` records.
 
 ### Ansible repo (`~/Documents/workspace/misc/ansible`)
 
@@ -388,9 +504,9 @@ flowchart LR
   `jellyfin.apps.somemissing.info` from `000_base.conf`. Keep
   `address=/registry.apps.nickv.me/172.16.1.128` and all live CNAMEs. Apply to
   the router and reload dnsmasq through the existing OPNsense workflow.
-- Remove the two custom `dyndns2` accounts whose server is
-  `webhooks.somemissing.info` (`clmb.dyn.nickv.me`, `somemissing.info`); keep
-  the `freedns` account.
+- Keep both custom `dyndns2` accounts using `webhooks.somemissing.info`
+  (`clmb.dyn.nickv.me`, `somemissing.info`) and the `freedns` account; they now
+  resolve through Contour to the in-cluster webhook.
 
 ### Infra workspace (`~/Documents/workspace/infra`)
 
@@ -404,7 +520,9 @@ flowchart LR
 - `docker/`: retire the old `4_registry.sh`, Traefik, Prometheus, webhook,
   fluentd, cadvisor, and ping-exporter scripts after soak; keep unrelated
   working-tree changes intact; do not copy any secrets from those scripts into
-  the new setup.
+  the new setup. Delete the old webhook scripts (including
+  `99_webhook_dyn_dnsimple.sh` and `99_webhook_txt_dnsimple.sh`) only after the
+  Bitwarden webhook items and k8s webhook are verified.
 - `libvirt-vms.md` and `unattended-upgrades.md` (Ansible docs) as above.
 
 ### NAS and old disks (after soak)
@@ -424,6 +542,15 @@ flowchart LR
 
 ## What is left to the builder
 
+- **Webhook first:** create Bitwarden items `webhook-dyn-dnsimple-authentication`
+  (exact three-host JSON map) and `webhook-dyn-dnsimple-api-key` (current DNSimple
+  token) from the running old container env; write `webhook-dyn-dnsimple.yaml`
+  (ExternalSecret, Deployment, Service) and update `proxy_webhooks.yaml` in two
+  commits (deploy webhook first, then route cutover removing `Service/webhooks`)
+  per the section above. Verify image pull by digest, pod readiness, 401 on the
+  two paths with direct `/` 404, unchanged webhooks TLS cert, and OPNsense DynDNS
+  updates for both accounts before touching the VM. Only the two rewritten
+  routes may remain; Sleep/TXT paths return 404.
 - Pick and record the exact Flatcar stable release/image version and signature
   verification steps; confirm fw_cfg delivery via libvirt on the NAS (q35,
   acpi enabled) and root auto-grow to 20 GiB. Verify the existing `docker-data01`
@@ -437,16 +564,17 @@ flowchart LR
   metrics (node_uname_info, CPU/memory/filesystem/network) after cutover.
 - Decide whether to stage a temporary-MAC boot to validate Ignition/units and
   pre-pull the pinned registry and node-exporter images before the maintenance
-  window; record the exact pre-cutover catalog/tag/manifest baseline.
+  window; record the exact pre-cutover catalog/tag/manifest baseline. After
+  registry cutover, roll a webhook pod to confirm digest pulls from the new VM.
 - Execute cutover with the key/cert extraction, disk detach/attach, and all
   verification checks above; record the commands/results in the implementation
   notes. Do not commit any TLS private key or secret.
-- Confirm the accepted webhook/web02 consequences, especially static
-  `clmb.dyn.nickv.me` and web02 certbot renewal timing, before running cleanup
-  commits. Coordinate the `proxy_webhooks.yaml`/DNS/OPNsense removal with the
-  web02 decommission cleanup if web02 renewal must remain functional until then.
-- Land the cleanup changes in their repositories (this repo, Ansible, DNS IaC,
-  router files, infra docs) after cutover; wait the soak; remove the old VM OS
-  LV, prune old Docker data, verify wyng sessions, and re-run registry pull/push
-  smoke tests after each cleanup step.
+- Confirm the accepted web02 certbot renewal timing consequence (Sleep-as-Android
+  and TXT webhook retirement is accepted; DynDNS remains live via k8s) before
+  running cleanup commits. Coordinate the web02 decommission cleanup if web02
+  certbot renewal must remain functional until then.
+- Land the cleanup changes in their repositories (this repo, Ansible, router
+  files, infra docs) after cutover; wait the soak; remove the old VM OS LV, prune
+  old Docker data, verify wyng sessions, and re-run registry pull/push smoke tests
+  after each cleanup step.
 - The soak duration and final old-VM disk deletion remain the owner's call.
