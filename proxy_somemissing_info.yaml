@@ -26,19 +26,5 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: somemissing-info
+        - name: web
           port: 80
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: somemissing-info
-  namespace: default
-spec:
-  type: ExternalName
-  externalName: vmcent74web02.homelab.somemissing.info
-  ports:
-    - port: 80
-      targetPort: 80
-      protocol: TCP
----
