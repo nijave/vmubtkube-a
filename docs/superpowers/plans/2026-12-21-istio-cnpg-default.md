@@ -4,20 +4,30 @@
 
 **Goal:** Migrate CNPG `default` to a dedicated ServiceAccount, enroll its two instance pods and the Vikunja bootstrap Job in Istio ambient mode, and enforce L4 allowlists for Postgres, CNPG self-traffic, operator status, and Prometheus metrics without modifying the CNPG operator or monitoring stack.
 
-**Architecture:** Pre-stage a dedicated ServiceAccount, source-specific Calico NetworkPolicy, an inert Istio ALLOW AuthorizationPolicy, and bootstrap-Job enrollment while CNPG is unmeshed; migrate CNPG ServiceAccount and its operator-generated RoleBindings; then add pod-level ambient metadata and trigger one controlled CNPG rolling restart. Keep CNPG operator and Prometheus unmeshed; use explicit pod-CIDR `source.ipBlocks` rules only for their plaintext status/metrics ports and keep `5432` principal-only.
-
-**Tech Stack:** Istio 1.32.2 ambient (ztunnel, AuthorizationPolicy), CloudNativePG 1.31.0, Kubernetes 1.37.3, Calico NetworkPolicy, ArgoCD, Helm, kubeconform, pluto, promtool.
+**Architecture:** Pre-stage a dedicated ServiceAccount, a transitional source-specific Calico NetworkPolicy (outer HBONE TCP `15008` only for the meshed peers — same-namespace Vikunja app labels + bootstrap Job and the CNPG cluster selector — with inner ports allowed only for the unmeshed selectors being narrowed: operator `8000`, Prometheus `9187`, link-local probes `8000`), an inert Istio ALLOW AuthorizationPolicy, and bootstrap-Job enrollment while CNPG is unmeshed; migrate CNPG ServiceAccount and its operator-generated RoleBindings; then add pod-level ambient metadata and trigger one controlled CNPG rolling restart under the live mesh-wide default deny (`istio-system/allow-nothing`), which requires every enrolled workload to have its own ALLOW policy. Keep CNPG operator and Prometheus unmeshed; use explicit pod-CIDR `source.ipBlocks` rules only for their plaintext status/metrics ports and keep `5432` principal-only. Enrollment is pod-level today (no namespace label); the runbook's namespace enrollment target is deferred per runbook pattern rule 6.
 
 **Spec:** `docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md`
+
+> **Status (2026-12-21):** PRs 1–3 are implemented and merged (#1823
+> pre-stage, ServiceAccount migration, ambient enrollment); Task 4 (audit,
+> NetworkPolicy alignment, annotation removal, runbook) is pending. PR
+> #1823 merged the NetworkPolicy with the old inner-port-paired shape
+> (`5432`+`15008`, `5432`/`8000`+`15008`); Task 4 narrows the live
+> `NetworkPolicy/cnpg-default` to the current runbook pattern (outer `15008`
+> only for meshed sources). Enrollment is pod-level today; the runbook's
+> namespace target is deferred.
+
+**Tech Stack:** Istio 1.32.2 ambient (ztunnel, AuthorizationPolicy), CloudNativePG 1.31.0, Kubernetes 1.37.3, Calico NetworkPolicy, ArgoCD, Helm, kubeconform, pluto, promtool.
 
 ## Global Constraints
 
 - **One PR per task.** Branch each task from current `origin/main`; open its PR, and do not start the next task until the previous PR is merged, ArgoCD-synced, and live verification passes. Never combine phases in one PR.
 - **Git hygiene:** preserve unrelated working-tree changes; use an isolated worktree/branch; stage explicit paths only; never use blanket `git add`; never push to `main`.
-- **Scope:** enroll only CNPG pods `default-1`/`default-2` and the Vikunja bootstrap Job; do not label namespace `default` or enroll `cnpg-controller-manager`, `barman-cloud`, `prometheus-*`, or other CNPG clusters. No waypoints, Gateway API, sidecars, or `PeerAuthentication`.
+- **Scope:** enroll only CNPG pods `default-1`/`default-2` and the Vikunja bootstrap Job; do not label namespace `default` or enroll `cnpg-controller-manager`, `barman-cloud`, `prometheus-*`, or other CNPG clusters. Pod-level staged enrollment is the current cluster state; the runbook's enrollment target is the namespace, deferred per runbook pattern rule 6 until every pod in the namespace has its own ALLOW policy (the `default` namespace is not a candidate today because most of its pods lack ALLOW policies). No waypoints, Gateway API, sidecars, or `PeerAuthentication`.
 - **Identities:** Vikunja Deployment and bootstrap Job `cluster.local/ns/default/sa/vikunja`; CNPG `cluster.local/ns/default/sa/cnpg-default`; operator stays unmeshed. Existing Envoy/authz/Vikunja policies must not change.
 - **CNPG ServiceAccount migration is permanent:** `spec.serviceAccountName` is immutable once set (absent -> `cnpg-default` is allowed; unsetting it requires recreating the Cluster). CNPG 1.31 `createRoleBinding` ignores `AlreadyExists` and will not update existing subjects (upstream #11332); pre-add the new SA subject to `RoleBinding/default` and `RoleBinding/default-barman-cloud`, then remove the old `default` subject after verification. RoleBinding names derive from the cluster name (`specs.CreateRoleBinding`), so those two binding names stay correct after switching SAs. **Keep `ServiceAccount/cnpg-default` in Git forever once `spec.serviceAccountName` is set:** after PR 2 merges, PR 1 is only partially revertible (policies/bootstrap-Job changes may be reverted; the SA manifest must remain or ArgoCD prune breaks future CNPG pods). Never revert `serviceAccountName`.
-- **NetworkPolicy:** only source-specific ingress rules; no from-less rule/open `15008`, no egress rules. Sources: same-namespace Vikunja app labels and `app.kubernetes.io/component=vikunja-bootstrap` -> `5432,15008`; same-namespace `cnpg.io/cluster=default` -> `5432,8000,15008`; `monitoring` Prometheus `app.kubernetes.io/name=prometheus` -> `9187`; `cnpg-system` `app.kubernetes.io/name=cloudnative-pg` -> `8000`; `ipBlock 169.254.7.127/32` -> `8000`.
+- **NetworkPolicy (transitional, runbook pattern rule 4b):** only source-specific ingress rules; no from-less rule/open `15008`, no egress rules; never pair an inner app port with `15008` for meshed sources (Calico sees only outer `15008` for HBONE — never the inner port or identity — and such a pairing fails open if ztunnel capture is lost). Target shape: same-namespace Vikunja app labels and `app.kubernetes.io/component=vikunja-bootstrap` -> `15008` only (inner `5432` enforced by AuthorizationPolicy principals); same-namespace `cnpg.io/cluster=default` -> `15008` only (inner `5432`/`8000` enforced by principals); `monitoring` Prometheus `app.kubernetes.io/name=prometheus` -> `9187`; `cnpg-system` `app.kubernetes.io/name=cloudnative-pg` -> `8000`; `ipBlock 169.254.7.127/32` -> `8000`. Historical note: PR #1823 merged this NetworkPolicy with the old inner-port-paired shape (`5432,15008` / `5432,8000,15008`); Task 4 narrows the live manifest to the target shape.
+- **Policy guideline:** follow the runbook "NetworkPolicy and AuthorizationPolicy pattern": one policy layer per workload; AuthorizationPolicy ALLOW with principals + destination ports is the only access policy on a meshed workload; the mesh-wide `AuthorizationPolicy/allow-nothing` in `istio-system` is live and fail-closed (removing a sole ALLOW policy denies captured inbound traffic; removing `allow-nothing` restores default-allow); Calico's role for HBONE is outer `15008`/label admission only — record the denying layer rather than claiming Calico inner-port enforcement; `workloadSourceSpoofing` stays at its default (`Disabled`) unless RPF drops are observed, in which case add `workloadSourceSpoofing: Any` on `FelixConfiguration/default` and the narrow `192.168.224.0/20` PodCIDR annotation together plus an admission-restriction follow-up (never `0.0.0.0/0`).
 - **AuthorizationPolicy:** `default/cnpg-default-allow` selects `cnpg.io/cluster: default`, ALLOW, exact rules: principal `cluster.local/ns/default/sa/vikunja` -> `5432`; principal `cluster.local/ns/default/sa/cnpg-default` -> `5432,8000`; `source.ipBlocks: 192.168.224.0/20` -> `8000,9187` (unmeshed operator/Prometheus; plaintext cannot match principals in ambient). Port `5432` is **principal-only** by decision and must have no ipBlock rule. Do not add from-less rules. CNPG 1.31 controller source uses only status port `8000`, but CNPG's `networking.md`/sample network policy and the repo `weknora` policy mention `8000` + `5432`; verify the operator->`5432` assumption live while restarting/reconciling the operator **before merging PR 1** (the NetworkPolicy's operator->`8000`-only restriction goes live in PR 1; repeat before PR 3 if operator/config changes) and stop/report if detected (do not broaden the policy without revising the design).
 - **Prometheus selector:** keep the repo convention `app.kubernetes.io/name: prometheus` in `monitoring` (matches both `prom-kp-prometheus` and `prometheus-ext`; only `prom-kp-prometheus` selects the Postgres PodMonitor today).
 - **Bootstrap Job:** pod template labels `app.kubernetes.io/component: vikunja-bootstrap` and `istio.io/dataplane-mode: ambient`; `serviceAccountName: vikunja`; `automountServiceAccountToken: false`. Existing script, SQL role, and `SSLMODE: disable` stay unchanged.
@@ -30,13 +40,21 @@
 
 1. **CNPG Shared ServiceAccount / RoleBinding migration fails closed or leaves default SA privileged:** CNPG's `createRoleBinding` bug leaves `default` subject bound and denies the new SA API access; reverting PR 1 after PR 2 would also prune the permanent SA. Pinned in Task 2 by pre-add verification before merge, rollout SA/RBAC checks, `kubectl auth can-i` for both SAs, live secret reads, cleanup assertions, and explicit rollback instructions retaining the SA manifest.
 2. **Authz ALLOW policy denies plaintext operator/Prometheus or opens DB port to plaintext:** ambient rejects non-mesh plaintext when only principals are used on `5432`, while an ipBlock on `5432` would let any PodCIDR plaintext through if NetworkPolicy drifted. Pinned in Task 1/3 by exact rule assertions, operator status/Prometheus `up`, pre-PR1 operator->`5432` verification, and negative plaintext/HBONE wrong-SA `5432` probes.
-3. **CNPG NetworkPolicy misses 15008, peer port 8000, or link-local probes:** replication, peer isolation checks, or kubelet probes fail, or `15008` is opened broadly. Pinned in Task 1/3 by exact NetworkPolicy assertions, baseline probe-port check, pod readiness/Cluster Ready state, active streaming replication, and all-pod checks.
+3. **CNPG NetworkPolicy misses outer 15008 for meshed peers, narrows the unmeshed ports wrongly, or misses link-local probes:** replication, peer isolation checks (inner HBONE `8000` is enforced by the AuthorizationPolicy principal, not NetworkPolicy), or kubelet probes fail, or `15008` is opened broadly. The live manifest still has the old inner-port-paired #1823 shape until Task 4 narrows it to outer-`15008`-only meshed rules. Pinned in Task 1/3 by exact NetworkPolicy assertions against the target shape, baseline probe-port check, pod readiness/Cluster Ready state, active streaming replication, all-pod checks, and in Task 4 by post-narrowing flow/denial verification.
 4. **CNPG rollback or rolling update leaves mixed plaintext/HBONE state or wedges:** `inheritedMetadata` patches old pods in place before recreation, creating an HBONE-destination/no-listener window and a possible stalled rollout; `serviceAccountName` immutability and label non-removal also affect rollback. Pinned in Task 2/3 by pod recreation/SA checks, old-pod absence, ztunnel HBONE dump for both pods, immediate rollout monitoring with rollback-first wedge handling that never deletes the primary while no ready streaming replica exists, replica/primary restart tests, and rollback instructions that retain the SA and trigger recreation after label removal.
 5. **Barman/backup or bootstrap hook breaks under HBONE:** plugin sidecar loses SA permissions, S3 egress or bootstrap Job hook fails, or hook Pod has wrong identity. Pinned in Task 1 by SA/label assertions and live hook Job, and in Task 3 by Barman WAL-archive logs/conditions, backup status, and hook/probe connectivity.
 
 ---
 
 ### Task 1: Pre-stage CNPG identity, NetworkPolicy, AuthorizationPolicy, and enroll bootstrap Job (PR 1)
+
+> **Historical note (2026-12-21):** this task is complete — PR #1823 merged
+> with the NetworkPolicy in the old inner-port-paired shape (`5432`+`15008`
+> on the Vikunja/bootstrap rule and `5432`/`8000`+`15008` on the CNPG self
+> rule). The YAML and assertions below show the target shape aligned with
+> the current runbook "NetworkPolicy and AuthorizationPolicy pattern"
+> (outer `15008` only for meshed sources); the live manifest does not match
+> it until Task 4 narrows `cluster.default.yaml`.
 
 **Files:**
 - Modify: `cluster.default.yaml`
@@ -83,11 +101,17 @@ automountServiceAccountToken: false
 Append the NetworkPolicy after the `PodMonitor` (or at the end of the file):
 
 ```yaml
-# CNPG instance pods need both plaintext ports (current) and 15008 (after
-# ambient enrollment). Keep 15008 attached to source-specific selectors; no
-# from-less rules and no egress restriction. The operator uses only status
-# port 8000; Prometheus scrapes metrics 9187; kubelet probes are SNAT'd to
-# 169.254.7.127 and bypass Istio policy enforcement but still need this rule.
+# Transitional CNPG NetworkPolicy (runbook "NetworkPolicy and
+# AuthorizationPolicy pattern", rule 4b): meshed peers — Vikunja app labels,
+# the bootstrap Job, and CNPG self — get only the HBONE outer port 15008;
+# the inner workload ports (5432, 8000) are enforced by the CNPG
+# AuthorizationPolicy principals and are never paired with 15008 (Calico
+# sees only outer 15008 for HBONE and such a pairing fails open if ztunnel
+# capture is lost). Inner ports appear only for the unmeshed callers being
+# narrowed: the CNPG operator uses status port 8000, Prometheus scrapes
+# metrics 9187, and kubelet probes are SNAT'd to 169.254.7.127 (bypass Istio
+# policy enforcement but still need this rule). No from-less rules and no
+# egress restriction.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -110,18 +134,12 @@ spec:
               app.kubernetes.io/component: vikunja-bootstrap
       ports:
         - protocol: TCP
-          port: 5432
-        - protocol: TCP
           port: 15008
     - from:
         - podSelector:
             matchLabels:
               cnpg.io/cluster: default
       ports:
-        - protocol: TCP
-          port: 5432
-        - protocol: TCP
-          port: 8000
         - protocol: TCP
           port: 15008
     - from:
@@ -230,6 +248,9 @@ yq ea 'select(.kind=="AuthorizationPolicy" and .metadata.name=="cnpg-default-all
 yq '.spec.source.helm.valuesObject.additionalObjects[] | select(.kind=="Job") | .spec.template.metadata.labels' application.vikunja.yaml
 yq '.spec.source.helm.valuesObject.additionalObjects[] | select(.kind=="Job") | [.spec.template.spec.serviceAccountName, .spec.template.spec.automountServiceAccountToken] | @tsv' application.vikunja.yaml
 test "$(yq ea '[select(.kind=="NetworkPolicy") | .spec.ingress[] | select(has("from")|not)] | length' cluster.default.yaml)" -eq 0
+test "$(yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | [.spec.ingress[] | select(.from[]?.podSelector.matchLabels["cnpg.io/cluster"] == "default") | .ports[].port] | join(",")' cluster.default.yaml)" = "15008"
+test "$(yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | [.spec.ingress[] | select(.from[]?.podSelector.matchLabels["app.kubernetes.io/name"] == "vikunja") | .ports[].port] | join(",")' cluster.default.yaml)" = "15008"
+test "$(yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | .spec.ingress[] | select(.from[]?.ipBlock.cidr != null) | .ports[].port' cluster.default.yaml)" = "8000"
 sh .ci/validate.sh
 sh .ci/validate-pluto.sh
 # For the Helm values change, run validate-helm. Local Helm 3.14.3 has a known
@@ -237,7 +258,7 @@ sh .ci/validate-pluto.sh
 # is the only failure, record the output and rely on CI validate-helm.
 sh .ci/validate-helm.sh
 ```
-Expected: staged diff check clean; SA `false default`; NetworkPolicy has all source-specific rules and no from-less rule; AuthorizationPolicy exact 3 rules and 2 principals; Job labels include both ambient and bootstrap component; Job SA `vikunja`, automount `false`; Job template securityContext/containers/script unchanged; validate.sh and validate-pluto exit 0; validate-helm passes, or its only failure is the pre-existing immich/Helm 3.14.3 case (record actual output and use `SKIP=helm-validate` for the local commit hook in that case).
+Expected: staged diff check clean; SA `false default`; NetworkPolicy matches the target shape — meshed-peer rules (Vikunja/bootstrap and CNPG self) carry only `15008`, inner ports appear only on the unmeshed operator `8000`, Prometheus `9187`, and link-local `8000` rules, and there is no from-less rule; AuthorizationPolicy exact 3 rules and 2 principals; Job labels include both ambient and bootstrap component; Job SA `vikunja`, automount `false`; Job template securityContext/containers/script unchanged; validate.sh and validate-pluto exit 0; validate-helm passes, or its only failure is the pre-existing immich/Helm 3.14.3 case (record actual output and use `SKIP=helm-validate` for the local commit hook in that case).
 
 - [ ] **Step 6: Commit, push, open PR 1**
 
@@ -430,7 +451,7 @@ sh .ci/validate.sh
 sh .ci/validate-pluto.sh
 git diff --check
 ```
-Expected: timestamp non-empty; label `ambient`; SA `cnpg-default`; NetworkPolicy ports include `5432,8000,9187,15008`; authz rules length 3; validators pass.
+Expected: timestamp non-empty; label `ambient`; SA `cnpg-default`; NetworkPolicy shows the live #1823 shape (ports include `5432,8000,9187,15008`; historical — Task 4 narrows it to the target outer-`15008`-only meshed rules); authz rules length 3; validators pass.
 
 - [ ] **Step 4: Commit, push, open PR 3**
 
@@ -495,15 +516,15 @@ CNPG does not remove labels from existing pods when `spec.inheritedMetadata` lab
 
 ---
 
-### Task 4: Audit, remove rollout-only restart annotation, and update runbook (PR 4)
+### Task 4: Audit, align the CNPG NetworkPolicy, remove rollout-only restart annotation, and update runbook (PR 4)
 
 **Files:**
-- Modify: `cluster.default.yaml` (remove the rollout-only `kubectl.kubernetes.io/restartedAt` annotation added in PR 3; no other manifest changes unless audit finds an unexpected caller, in which case stop and report)
+- Modify: `cluster.default.yaml` (narrow `NetworkPolicy/cnpg-default` to the target shape — outer TCP `15008` only for the meshed same-namespace Vikunja/bootstrap and CNPG-self rules, preserving the unmeshed operator `8000`, Prometheus `9187`, and link-local `8000` rules; remove the rollout-only `kubectl.kubernetes.io/restartedAt` annotation added in PR 3; no other manifest changes unless audit finds an unexpected caller, in which case stop and report)
 - Modify: `docs/istio-ambient-runbook.md`
 
 **Interfaces:**
-- Consumes: live CNPG enrollment and policy state from PR 1–PR 3; rollout-only `restartedAt` annotation from PR 3.
-- Produces: documented CNPG enrollment, policy table, observed traffic matrix, validation/rollback notes; rollout-only annotation removed without pod recreation; no other manifest changes unless the audit finds an unexpected caller (then stop and amend the design instead).
+- Consumes: live CNPG enrollment and policy state from PR 1–PR 3; the live `NetworkPolicy/cnpg-default` with the old inner-port-paired #1823 shape; rollout-only `restartedAt` annotation from PR 3.
+- Produces: `NetworkPolicy/cnpg-default` narrowed to the current runbook pattern (outer `15008`-only meshed rules; inner ports only for the unmeshed operator/Prometheus/link-local selectors); documented CNPG enrollment, policy table, observed traffic matrix, validation/rollback notes; rollout-only annotation removed without pod recreation; no other manifest changes unless the audit finds an unexpected caller (then stop and amend the design instead).
 
 - [ ] **Step 1: Create branch from latest `origin/main`, snapshot pod identities, and run stack audit**
 
@@ -516,6 +537,10 @@ primary=$(kubectl -n default get cluster default -o jsonpath='{.status.currentPr
 kubectl -n default exec "$primary" -c postgres -- psql -U postgres -d postgres -Atc "select coalesce(client_addr::text,'local'), usename, datname, state, application_name from pg_stat_activity where client_addr is not null order by 1,2,3;"
 kubectl -n default exec "$primary" -c postgres -- psql -U postgres -d postgres -Atc "select client_addr, application_name, state, sync_state from pg_stat_replication;"
 kubectl -n default get networkpolicy cnpg-default -o yaml
+# Confirm the live NetworkPolicy still has the old inner-port-paired #1823
+# shape before narrowing it in Step 2: the Vikunja/bootstrap rule pairs
+# `5432`+`15008` and the CNPG-self rule pairs `5432`/`8000`+`15008`.
+kubectl -n default get networkpolicy cnpg-default -o json | jq -r '.spec.ingress[] | ([.from[]?.podSelector.matchLabels["cnpg.io/cluster"] // .from[]?.podSelector.matchLabels["app.kubernetes.io/name"] // .from[]?.ipBlock.cidr // "?"] | join("|")), ([.ports[].port] | sort | join(","))'
 kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, ([.status.conditions[]? | .type+"="+.status] | join(","))] | @tsv'
 kubectl get pods -A -l istio.io/dataplane-mode=ambient -o wide
 kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8 --since=30m --tail=500 | grep -Ei 'allow policies exist|denied|error=' || true
@@ -531,27 +556,31 @@ Expected observed callers, with evidence source per caller:
 - unmeshed Prometheus plaintext to `9187`: Prometheus query for the Postgres target `up == 1`; not visible in `pg_stat_activity`.
 - link-local kubelet probes to `8000`: pod readiness/Cluster status; not visible in `pg_stat_activity`.
 - Barman: plugin/operator logs and `ContinuousArchiving`/`LastBackupSucceeded` conditions.
-If any unexpected caller appears, stop and report rather than adding a broad rule. Save the current `restartedAt` annotation value; it is expected to be the value committed in PR 3.
+If any unexpected caller appears, stop and report rather than adding a broad rule. Save the current `restartedAt` annotation value; it is expected to be the value committed in PR 3. Also confirm from the NetworkPolicy output above that the live manifest still has the old inner-port-paired #1823 shape (`5432,15008` on the Vikunja/bootstrap rule; `5432,8000,15008` on the CNPG-self rule) before narrowing it in Step 2.
 
-- [ ] **Step 2: Remove the rollout-only `restartedAt` annotation from `cluster.default.yaml`**
+- [ ] **Step 2: Narrow the CNPG NetworkPolicy to the target shape and remove the rollout-only `restartedAt` annotation from `cluster.default.yaml`**
 
-Delete only `kubectl.kubernetes.io/restartedAt` from the CNPG Cluster `metadata.annotations`; preserve `argocd.argoproj.io/sync-options: Prune=confirm` and all other fields. Validate and commit:
+Narrow `NetworkPolicy/cnpg-default` to the target shape (see Task 1's YAML and the design's Decision 5): change the same-namespace Vikunja/bootstrap rule ports from `5432,15008` to `15008` only, and the same-namespace `cnpg.io/cluster: default` rule ports from `5432,8000,15008` to `15008` only — inner `5432`/`8000` for meshed callers are enforced by the `cnpg-default-allow` AuthorizationPolicy principals, never paired with `15008`. Preserve the unmeshed rules unchanged: `monitoring` Prometheus → `9187`, `cnpg-system` operator → `8000`, and `ipBlock 169.254.7.127/32` → `8000`. Then delete only `kubectl.kubernetes.io/restartedAt` from the CNPG Cluster `metadata.annotations`; preserve `argocd.argoproj.io/sync-options: Prune=confirm` and all other fields. Validate and commit:
 ```bash
+test "$(yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | [.spec.ingress[] | select(.from[]?.podSelector.matchLabels["cnpg.io/cluster"] == "default") | .ports[].port] | join(",")' cluster.default.yaml)" = "15008"
+test "$(yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | [.spec.ingress[] | select(.from[]?.podSelector.matchLabels["app.kubernetes.io/name"] == "vikunja") | .ports[].port] | join(",")' cluster.default.yaml)" = "15008"
+test "$(yq ea 'select(.kind=="NetworkPolicy" and .metadata.name=="cnpg-default") | .spec.ingress[] | select(.from[]?.ipBlock.cidr != null) | .ports[].port' cluster.default.yaml)" = "8000"
 yq ea 'select(.kind=="Cluster" and .metadata.name=="default") | [.metadata.annotations["argocd.argoproj.io/sync-options"], (.metadata.annotations["kubectl.kubernetes.io/restartedAt"] // "")] | @tsv' cluster.default.yaml | tail -n1
 test -z "$(yq ea 'select(.kind=="Cluster" and .metadata.name=="default") | .metadata.annotations["kubectl.kubernetes.io/restartedAt"] // ""' cluster.default.yaml | tail -n1)"
 git add cluster.default.yaml
 git diff --cached --check
 sh .ci/validate.sh
 sh .ci/validate-pluto.sh
-git commit -m "chore(istio): remove CNPG rollout restart annotation"
+git commit -m "chore(istio): align CNPG NetworkPolicy and remove rollout restart annotation"
 ```
-Expected: `argocd.argoproj.io/sync-options` remains `Prune=confirm`; `restartedAt` absent; validators pass; staged diff clean.
+Expected: meshed-peer NetworkPolicy rules carry only `15008` (no inner-port + `15008` pairing); unmeshed operator/Prometheus/link-local rules preserved; `argocd.argoproj.io/sync-options` remains `Prune=confirm`; `restartedAt` absent; validators pass; staged diff clean. (The single commit covers both the NetworkPolicy alignment and the annotation removal.)
 
 - [ ] **Step 3: Update `docs/istio-ambient-runbook.md`**
 
 Add a CNPG section covering:
 - enrolled workloads/identities (`default-1`/`default-2` SA `cnpg-default`, bootstrap Job SA `vikunja`, labels, no namespace enrollment, no operator/Prometheus enrollment);
-- policies/tables: `NetworkPolicy/cnpg-default` rules; `AuthorizationPolicy/cnpg-default-allow` exact rules and the plaintext `ipBlocks` explanation for ports `8000`/`9187`; existing policies unchanged;
+- policies/tables: `NetworkPolicy/cnpg-default` rules in the narrowed target shape (outer `15008` only for meshed peers; inner ports only for the unmeshed operator/Prometheus/link-local selectors); `AuthorizationPolicy/cnpg-default-allow` exact rules and the plaintext `ipBlocks` explanation for ports `8000`/`9187`; existing policies unchanged (including the mesh-wide `allow-nothing` default deny and `envoy-allow-all`);
+- policy-pattern/Calico/enrollment-state notes: how the CNPG policies follow the runbook "NetworkPolicy and AuthorizationPolicy pattern" (AuthorizationPolicy as the only access policy on the meshed CNPG pods; the transitional NetworkPolicy exists only to narrow the unmeshed operator status `8000` and Prometheus scrape `9187` `ipBlock` callers, with outer `15008` for meshed peers and link-local probes); Calico sees only outer `15008` for HBONE and cannot enforce inner ports/identities (record the denying layer); `workloadSourceSpoofing` stays Disabled unless RPF drops are observed (then the `FelixConfiguration/default` gate + narrow `192.168.224.0/20` annotation together plus an admission follow-up); enrollment is pod-level today with the runbook's namespace target deferred until every pod in the namespace has an ALLOW policy;
 - observed traffic matrix including Vikunja→`5432`, bootstrap Job→`5432`, CNPG self→`5432,8000`, operator→`8000`, Prometheus→`9187`, link-local probes→`8000`, S3 egress unmeshed; audit conclusion (no additional policy);
 - validation commands for CNPG HBONE/identity, replication, operator status, Prometheus, Barman backup, negative probes, and policy status;
 - rollback order: PR 3 -> partially revert PR 1 (PR 2 permanent due `serviceAccountName` immutability; keep `ServiceAccount/cnpg-default` in Git after PR 2; RoleBinding migration explanation); complete label removal and rollout so all CNPG pods are unmeshed before removing the ALLOW policy—under mesh-wide default-deny (`istio-system/allow-nothing`), removing the sole ALLOW policy while enrolled denies captured inbound traffic (fail-closed), not default-allow (removing `allow-nothing` itself restores default-allow); label deletion requires a new rolling restart, and PR 3 rollback after PR 4 must re-add a temporary new `restartedAt` value then remove it;
@@ -564,7 +593,7 @@ git diff --check
 git add docs/istio-ambient-runbook.md
 git commit -m "docs(istio): record CNPG ambient enrollment and audit"
 git push -u origin chore/istio-cnpg-cleanup
-gh pr create --base main --head chore/istio-cnpg-cleanup --title "chore(istio): finish CNPG ambient cleanup and audit" --body "Removes the rollout-only kubectl.kubernetes.io/restartedAt annotation after PR 3 (no pod recreation expected) and records the default CNPG ambient enrollment, NetworkPolicy/AuthorizationPolicy, observed traffic matrix, validation, rollback, and the immutable SA migration. Spec: docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md"
+gh pr create --base main --head chore/istio-cnpg-cleanup --title "chore(istio): finish CNPG ambient cleanup and audit" --body "Narrows NetworkPolicy/cnpg-default to the current runbook pattern (outer 15008 only for meshed sources; unmeshed operator/Prometheus/link-local rules preserved), removes the rollout-only kubectl.kubernetes.io/restartedAt annotation after PR 3 (no pod recreation expected), and records the default CNPG ambient enrollment, NetworkPolicy/AuthorizationPolicy, observed traffic matrix, validation, rollback, and the immutable SA migration. Spec: docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md"
 ```
 
 - [ ] **Step 5: Post-merge verification of cleanup and runbook**
@@ -578,6 +607,6 @@ kubectl -n default get cluster default -o jsonpath='{.status.phase}{"\t"}{.statu
 primary=$(kubectl -n default get cluster default -o jsonpath='{.status.currentPrimary}')
 kubectl -n default exec "$primary" -c postgres -- psql -U postgres -d postgres -Atc "select client_addr, application_name, state from pg_stat_replication;"
 ```
-Expected: Cluster `restartedAt` annotation empty/absent; pod name/UID/creationTimestamp diff empty (no pod recreated); Cluster healthy/readyInstances 2; replication active; Vikunja HTTP checks (`/api/v1/projects` 200 with client cert, certless 403 `UAEX`), Prometheus target up, Barman conditions/archiving healthy, operator logs no errors. Confirm runbook on `origin/main`, no unexpected callers, expected policies/workloads only. If any pod was recreated on annotation removal, stop and investigate before declaring success.
+Expected: Cluster `restartedAt` annotation empty/absent; the live `NetworkPolicy/cnpg-default` now matches the target shape (meshed-peer rules `15008` only; `9187`, operator `8000`, and link-local `8000` rules preserved; verified with the Step 2 `yq` assertions against `kubectl -n default get networkpolicy cnpg-default -o yaml`); pod name/UID/creationTimestamp diff empty (no pod recreated); Cluster healthy/readyInstances 2; replication active; Vikunja HTTP checks (`/api/v1/projects` 200 with client cert, certless 403 `UAEX`), Prometheus target up, Barman conditions/archiving healthy, operator logs no errors; post-narrowing flows verified — Vikunja/bootstrap HBONE `5432`, CNPG self replication/peer isolation, operator status, Prometheus scrape, and kubelet probes all work, with any denial recorded at its actual layer (ztunnel policy log vs Calico). Confirm runbook on `origin/main`, no unexpected callers, expected policies/workloads only. If any pod was recreated on annotation removal or a flow broke after the NetworkPolicy narrowing, stop and investigate before declaring success (do not re-add inner-port pairings).
 
-**Completion gate:** PR 4 merged; rollout annotation removed with no pod recreation; runbook updated; audit shows only expected traffic/policies; no open follow-ups unless reported explicitly.
+**Completion gate:** PR 4 merged; NetworkPolicy narrowed to the target shape with all flows verified; rollout annotation removed with no pod recreation; runbook updated; audit shows only expected traffic/policies; no open follow-ups unless reported explicitly.

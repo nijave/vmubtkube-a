@@ -1,6 +1,6 @@
 # Enroll the Thanos stack in Istio ambient — design
 
-Status: proposed, 2026-12-21.
+Status: PR 1–PR 2 merged; PR 3–PR 6 pending. Reconciled 2026-12-21 with the current `docs/istio-ambient-runbook.md` policy guidance.
 
 ## Purpose
 
@@ -14,7 +14,11 @@ namespace has no NetworkPolicy, and there are no Istio policies for it.
 The stack has dedicated ServiceAccounts, but its intra-stack gRPC and
 memcached traffic is plaintext and has no L4 identity allowlist.
 
-The design uses pod-level enrollment only (never a namespace label),
+The design uses pod-level staged enrollment — the current cluster state
+(pod-level labels everywhere, no namespace labeled); the runbook's
+namespace enrollment target is deferred until every pod in the namespace
+has its own ALLOW policy and the PR 6 audit passes, so no namespace label
+is applied in this work —
 keeps the monitoring and external callers unmeshed, pre-stages complete
 ALLOW AuthorizationPolicies as the only access policy for meshed
 workloads (required by the live mesh-wide `allow-nothing` default deny),
@@ -125,9 +129,9 @@ pattern" in `docs/istio-ambient-runbook.md`.
 - Do not change Thanos flags, image tags, tenant headers, replication
   factor, retention, object storage, tracing config, HPA/PDB, Service
   definitions, ServiceMonitors/PodMonitors, or alert rules.
-- Do not change Calico Felix configuration (`workloadSourceSpoofing`,
-  IPIP/natOutgoing), IP pools, node tunnel addresses, or Kubernetes
-  Service types.
+- Do not change Calico Felix configuration (`workloadSourceSpoofing` stays
+  at its default (`Disabled`); IPIP/natOutgoing), IP pools, node tunnel
+  addresses, or Kubernetes Service types.
 - Do not create new ServiceAccounts or RBAC. Do not add egress policy;
   egress remains unrestricted as elsewhere in this repository.
 - Do not add external-dns hostnames, cert-manager TLS/authentication,
@@ -346,7 +350,7 @@ except docker01 via `http://prom-remote-write.k8s.somemissing.info:19291/api/v1/
 | **A. Enroll all `thanos` workloads including both memcached caches; keep monitoring/external unmeshed; stage policies first** | Pod labels on 8 workload kinds, existing SAs, source-specific NetworkPolicies, ALLOW policies with principal rules for internal HBONE and PodCIDR ipBlocks only for plaintext boundary/metrics ports; PRs in dependency order. | Complete stack coverage; leaves monitoring/external callers on explicit ipBlock allowances (needed because they are unmeshed and external traffic is SNATed inside PodCIDR); no changes to monitoring/control plane. | **Chosen** |
 | B. Enroll only query/router/store/ingestors; leave compact, controller, and memcached unmeshed | Smaller blast radius; fewer pods in mesh. | Store-to-memcached stays plaintext; compact/controller have no identity; incomplete stack and misses cache isolation. | Rejected |
 | C. Also enroll Prometheus, Grafana, and otel-agent-trace-connector to replace plaintext ipBlocks with principals | Full mesh identity across Thanos and monitoring clients. | Expands scope to monitoring namespace/control plane, affects all scrapes/remote writes and Grafana, requires its own staging and rollback; external `docker01` still cannot join mesh and would still need a boundary rule. | Rejected for this phase; follow-up |
-| D. Namespace-level ambient label on `thanos` | One label enrolls all pods in namespace. | Enrolls any future/job pod automatically and removes per-workload rollout control; conflicts with repo pattern of pod-level enrollment and staged blast radius. | Rejected |
+| D. Namespace-level ambient label on `thanos` | One label enrolls all pods in namespace. | Enrolls any future/job pod automatically and removes per-workload rollout control; conflicts with the current pod-level staged state and staged blast radius, and the runbook's namespace enrollment target is deferred until every pod in the namespace has its own ALLOW policy (runbook pattern rule 6). | Rejected |
 | E. Sidecar mode instead of ambient | Istio sidecars injected into Thanos pods. | Not the established repo architecture; requires pod restarts and different policy/probe behavior; ambient ztunnel already deployed. | Rejected |
 | F. Keep Thanos unmeshed | No changes. | No L4 workload identity or allowlists; intra-stack plaintext remains; does not meet goal. | Rejected |
 
@@ -354,7 +358,7 @@ except docker01 via `http://prom-remote-write.k8s.somemissing.info:19291/api/v1/
 
 | Area | Choice |
 |---|---|
-| Enrollment scope | Pod-level `istio.io/dataplane-mode: ambient` on all eight Thanos workload templates in the `thanos` namespace (query, router, ingestor, store, compact, receive-controller, and both memcached Deployments via chart `podLabels`). No namespace label; no other namespace or monitoring pod enrolled. |
+| Enrollment scope | Pod-level `istio.io/dataplane-mode: ambient` on all eight Thanos workload templates in the `thanos` namespace (query, router, ingestor, store, compact, receive-controller, and both memcached Deployments via chart `podLabels`). No namespace label; no other namespace or monitoring pod enrolled. (Pod-level staged enrollment is the current cluster state; the runbook's namespace enrollment target is deferred until every pod in the namespace has its own ALLOW policy and the PR 6 audit passes — runbook pattern rule 6.) |
 | ServiceAccounts and token posture | Reuse existing ServiceAccounts (no new SAs/RBAC). Add `automountServiceAccountToken: false` to query/router/ingestor/store/compact pod templates while enrolling; keep `thanos-receive-controller` token (API watch/ConfigMap writer). Memcached chart already has `automountServiceAccountToken: false`; chart ServiceAccount names stay `caching-bucket-memcached` / `index-cache-memcached`. |
 | Policy files and ownership | Create `thanos/networkpolicies.yaml` and `thanos/istio-authorizationpolicies.yaml`. They live under the existing `thanos/` ArgoCD Application path, use namespace `thanos`, and require no Application change. |
 | NetworkPolicy shape | Seven transitional `NetworkPolicy`s (all workloads except `thanos-query`); every `podSelector` includes workload labels plus `istio.io/dataplane-mode: ambient`, so a pre-staged policy applies only to enrolled pods. Ingress only (`policyTypes: [Ingress]`), no egress restriction, no from-less rules. They narrow the unmeshed Prometheus metrics scrape `ipBlock` caller via the `monitoring`/`app.kubernetes.io/name: prometheus` source selector; router also retains its PodCIDR `19291` remote-write path while its NetworkPolicy exists. Policies with meshed callers allow HBONE outer TCP `15008` from source-specific peer `podSelector`s (query/router → store/ingestor, store → memcached) and link-local `169.254.7.127/32` probes. Do not put inner `10901`/`11211` in NetworkPolicy; AuthorizationPolicy principals enforce those. `thanos-query` has no NetworkPolicy (one-policy-layer pattern: its PodCIDR-wide `9090` boundary rule cannot be narrowed by a source selector). |
@@ -365,7 +369,7 @@ except docker01 via `http://prom-remote-write.k8s.somemissing.info:19291/api/v1/
 | Ingestor `19291` | No inbound NetworkPolicy or AuthorizationPolicy rule, so network clients on `19291` are denied. Remote write reaches router, not ingestor; ad-hoc `kubectl port-forward` goes via kubelet/CRI and is expected to bypass NetworkPolicy and ambient policy. Verify the TSDB stats diagnostic live in PR 4 before relying on it, and document actual behavior/fallback in the runbook; do not add a plaintext allow rule on a write/stats port. |
 | Kubelet probes | Link-local SNAT `169.254.7.127/32` ingress rules on each of the seven retained NetworkPolicies for `10902` (router/ingestor/store/compact), `8080` (controller; precautionary because the controller currently has no probes), and `11211`+`9150` (both memcached). Probes bypass Istio AuthorizationPolicy; a workload with no NetworkPolicy needs no probe allowance, and selected pods fail probes if the link-local rule is missing. |
 | Chart changes | Add `podLabels: {istio.io/dataplane-mode: ambient}` under `valuesObject` in `application.thanos-caching-bucket.yaml` and `application.thanos-index-cache.yaml`; leave chart versions, serviceAccount config, resources, ServiceMonitor labels, and release names unchanged. |
-| Staged rollout | PR 1 pre-stages eight ALLOW AuthorizationPolicies and seven transitional NetworkPolicies; NetworkPolicies select only ambient-labeled pods, so they are inert until enrollment, and AuthorizationPolicies are inert until the selected pod is ambient. PR 2 enrolls `thanos-query` + `thanos-receive-router`: query's AuthorizationPolicy activates (boundary `9090` + probes exempt; no NetworkPolicy), router's NetworkPolicy activates (`19291` PodCIDR + monitoring Prometheus `10902` + probes); outbound to unmeshed store/ingestors remains plaintext. PR 3 enrolls store + compact + receive-controller: new ambient store pods selected by NetworkPolicy allow only query `15008` plus metrics/probes; old unmeshed store pods stay unselected and accept query plaintext until replaced. PR 4 enrolls the ingestor StatefulSet (all 5 pods; query/router→ingestor becomes HBONE `15008` verified by AuthorizationPolicy principal; old unmeshed pods stay unselected; no memcached client). PR 5 enrolls both memcached caches via chart `podLabels` (store→memcached becomes HBONE `15008` verified by AuthorizationPolicy principal; old unmeshed caches stay unselected). PR 6 audits live traffic and updates the runbook. One PR per task; wait for merge, ArgoCD sync, and verification before the next. |
+| Staged rollout | PR 1 pre-stages eight ALLOW AuthorizationPolicies and seven transitional NetworkPolicies; NetworkPolicies select only ambient-labeled pods, so they are inert until enrollment, and AuthorizationPolicies are inert until the selected pod is ambient. PR 2 enrolls `thanos-query` + `thanos-receive-router`: query's AuthorizationPolicy activates (boundary `9090` + probes exempt; no NetworkPolicy), router's NetworkPolicy activates (`19291` PodCIDR + monitoring Prometheus `10902` + probes); outbound to unmeshed store/ingestors remains plaintext. PR 3 enrolls store + compact + receive-controller: new ambient store pods selected by NetworkPolicy allow only query `15008` plus metrics/probes; old unmeshed store pods stay unselected and accept query plaintext until replaced. PR 4 enrolls the ingestor StatefulSet (all 5 pods; query/router→ingestor becomes HBONE `15008` verified by AuthorizationPolicy principal; old unmeshed pods stay unselected; no memcached client). PR 5 enrolls both memcached caches via chart `podLabels` (store→memcached becomes HBONE `15008` verified by AuthorizationPolicy principal; old unmeshed caches stay unselected). PR 6 audits live traffic and updates the runbook. One PR per task; wait for merge, ArgoCD sync, and verification before the next. (Status: PR 1–PR 2 merged; PR 3–PR 6 pending.) |
 | Exposure/TLS follow-up | Existing direct LAN query ClusterIP access and plaintext remote-write endpoint are legacy exceptions to the current external-dns/TLS/auth defaults; this mesh work preserves them without adding new unmanaged exposure. Follow-up: publish query/remote-write via external-dns-managed hostnames adapted to audience — local `k8s` with cert-manager Let's Encrypt TLS and software authentication, or internet-facing `apps` with the default mTLS pattern (`HTTPProxy` client validation plus `python-envoy-authz` where needed) and a matching CNAME in `~/Documents/workspace/code/configuration/dnsimple` — or record an explicit public exception; do not silently broaden this scope. |
 | Rollback | Strict reverse order: PR 6 (docs only) → PR 5 (memcached) → PR 4 (ingestor) → PR 3 (store/compact/controller) → PR 2 (query/router) → PR 1 (policies). For an enrollment rollback, remove the ambient label/automount edit (or chart `podLabels`), wait for the workload rollout to complete on unenrolled pods, and keep all policies until the last enrolled workload is out of mesh; then revert PR 1. Because mesh-wide `AuthorizationPolicy/allow-nothing` is live, removing a workload's sole ALLOW policy while it remains ambient denies its captured inbound traffic instead of restoring default-allow; removing `allow-nothing` itself would restore default-allow for enrolled workloads without their own ALLOW policy (a security relaxation). No ServiceAccount data migration is needed (SAs pre-exist; memcached chart SAs stay). |
 | Validation | Manifest assertions with `yq`/`kubectl` plus `.ci/validate.sh`, `.ci/validate-pluto.sh`, and `.ci/validate-helm.sh` for the chart-value PRs; live per-PR checks below including ztunnel workload dump, access/deny logs, Prometheus targets, remote-write freshness for all tenants, query reads, cache/compaction checks, and Job-owned positive/negative probes. Stage explicit paths before validators because they enumerate `git ls-files`. |
@@ -569,7 +573,15 @@ query/router boundary plaintext remains
 PodCIDR-scoped; query has no NetworkPolicy, so silently dropping its ambient
 label leaves it total fail-open like any enrolled workload losing its
 label; follow-up candidates: enroll monitoring clients, external-dns
-hostname + TLS/auth for query/remote-write). Audit must find only expected callers; if an
+hostname + TLS/auth for query/remote-write; current enrollment state —
+pod-level `istio.io/dataplane-mode: ambient` labels everywhere with no
+namespace labeled, and the runbook's namespace enrollment target deferred
+until every pod in the namespace has its own ALLOW policy (runbook pattern
+rule 6); Calico guidance — for HBONE traffic NetworkPolicy/Calico sees only
+outer `15008` and cannot enforce inner ports or identities, record the
+denying layer, and `workloadSourceSpoofing` stays Disabled with the
+`FelixConfiguration/default` gate + narrow PodCIDR annotation + admission
+follow-up only as an observed-RPF contingency). Audit must find only expected callers; if an
 unexpected caller appears, stop and report rather than broadening a rule.
 No manifest changes in this PR.
 
@@ -651,6 +663,13 @@ No manifest changes in this PR.
   consequence as any enrolled workload losing its label. Keep the pod
   labels enforced through ArgoCD and document this in the PR 6 runbook update.
 - **Calico RPF/source spoofing:** no `allowedSourcePrefixes` annotation
-  is expected on enrolled pods. Do not change Felix configuration in
-  these PRs; if enrollment produces RPF-related drops, stop, capture
-  evidence, and handle as a separate documented decision.
+  is expected on enrolled pods, so `workloadSourceSpoofing` stays at its
+  default (`Disabled`) on `FelixConfiguration/default`. Do not change Felix
+  configuration in these PRs. Only if RPF drops are actually observed, add
+  `workloadSourceSpoofing: Any` and the narrow PodCIDR annotation
+  (`192.168.224.0/20`, never `0.0.0.0/0`) together, plus an
+  admission-restriction follow-up; otherwise stop, capture evidence, and
+  handle as a separate documented decision. For HBONE traffic
+  NetworkPolicy/Calico sees only the outer `15008` and cannot enforce the
+  inner ports or identities — record the denying layer (ztunnel policy log
+  vs Calico) rather than assuming.
