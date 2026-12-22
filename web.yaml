@@ -1,5 +1,5 @@
 ---
-# Static web root migrated from vmcent74web02 (Apache) to nginx on a PVC.
+# Static web root served by nginx on a PVC.
 # Design: docs/superpowers/specs/2026-12-22-web02-vm-to-k8s-design.md
 apiVersion: v1
 kind: ConfigMap
