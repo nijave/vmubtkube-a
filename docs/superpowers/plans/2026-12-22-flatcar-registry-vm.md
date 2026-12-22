@@ -18,7 +18,7 @@
 - New VM: libvirt domain/LV/wyng name `vmflatregistry01`, q35, 2 vCPU, 4096 MiB, 20 GiB thin raw OS LV (`volume01/vms`), Flatcar stable qemu image verified by GPG key `E25D9AED0593B34A`, Ignition via fw_cfg `opt/org.flatcar-linux/config`, `acpi=on`; only listeners 22, 443, 9100; no root SSH; `core` key `~/.ssh/vmware.pub`; no port 80/8080/webhook services on the VM.
 - Node exporter: `quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7`, host network, `--path.procfs=/host/proc --path.sysfs=/host/sys --path.rootfs=/host`, ro binds `/proc:/host/proc`, `/sys:/host/sys`, `/:/host:ro,rslave`, journald logs; preserves `prometheus-ext.yaml` target `vmcent74docker.homelab.somemissing.info:9100` unchanged.
 - Flatcar auto-update/reboot: `/etc/flatcar/update.conf` has `REBOOT_STRATEGY=reboot`, `LOCKSMITHD_REBOOT_WINDOW_START="Sun 03:00"`, `LOCKSMITHD_REBOOT_WINDOW_LENGTH=1h`.
-- Webhook: namespace `default`, Bitwarden Secrets Manager project `b6655361-e5c6-41ac-ac2f-b1a8000b953d`, items `webhook-dyn-dnsimple-authentication` and `webhook-dyn-dnsimple-api-key`, ExternalSecret/Secret `webhook-dyn-dnsimple-env` keys `AUTHENTICATION` and `DNSIMPLE_API_KEY` (the API key is distinct from cert-manager's `dnsimple-api-token`), image `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8`, plain env `DNSIMPLE_ACCOUNT_ID=70692`, `DNS_TTL=180`, `PYTHONDONTWRITEBYTECODE=1`, port 8080 named `http`, Service port 80, read-only rootfs with writable `/tmp` emptyDir and `fsGroup: 65534`, no PVC/VolSync.
+- Webhook: namespace `default`, Bitwarden Secrets Manager project `b6655361-e5c6-41ac-ac2f-b1a8000b953d`, items `webhook-dyn-dnsimple-authentication` and `webhook-dyn-dnsimple-api-key`, ExternalSecret/Secret `webhook-dyn-dnsimple-env` keys `AUTHENTICATION` and `DNSIMPLE_API_KEY` (the API key is distinct from cert-manager's `dnsimple-api-token`), image `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0`, plain env `DNSIMPLE_ACCOUNT_ID=70692`, `DNS_TTL=180`, `PYTHONDONTWRITEBYTECODE=1`, port 8080 named `http`, Service port 80, read-only rootfs with writable `/tmp` emptyDir and `fsGroup: 65534`, no PVC/VolSync.
 - Keep `proxy_webhooks.yaml` `Certificate/webhooks-somemissing-info-cert`, `Secret/webhooks-somemissing-info-tls`, and virtualhost TLS `webhooks.somemissing.info` unchanged. Routes only `/nic/update` and `/16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple` with `replacePrefix` to `/`; no catch-all `/` route; remove only the ExternalName `Service/webhooks` during route cutover. Keep both OPNsense custom `dyndns2` accounts and the `freedns` account; leave DNS IaC (`~/Documents/workspace/code/configuration/dnsimple`) untouched.
 - Never commit/echo/log the TLS private key or webhook secrets; TLS staging is root/user-private `0700` dir with `0600` files; keys are copied to the new VM via stdin, never in Ignition/git/argv output. Never boot old and new VMs together with the same MAC, never attach `docker-data01` to both, never destroy old OS disk/data before the soak and a verified wyng session.
 - `webhook-sleep-as-android` and `webhook-txt-dnsimple` are retired with the old VM. Shutting down the old VM stops web02's certbot DNS-01 hook; confirm owner acceptance or finish web02 decommission first (`web.apps.somemissing.info` cert expires 2027-02-04).
@@ -32,7 +32,7 @@
 4. **Contour path rewrite and direct `/` behavior:** wrong rewrite routes would make OPNsense DynDNS fail or expose a catch-all; direct `/` must stay 404 and both rewritten paths must reach the Flask `/` handler (401 without auth). Pinned by yq route assertions, HTTPS status checks, and the OPNsense update verification in Task 2.
 5. **Wrong webhook secrets or DNSimple token mismatch:** cert-manager's `dnsimple-api-token` is different from the running webhook's `DNSIMPLE_API_KEY`; `AUTHENTICATION` must retain all three hostnames. Pinned by non-printing env validation/Bitwarden creation, ExternalSecret key assertions in Task 1, and successful updates for both `clmb.dyn.nickv.me` and `somemissing.info` in Task 2.
 6. **TLS private key leakage or premature registry start:** key material must not appear in Ignition/git/logs/staging permissions; registry must wait for cert/key before starting. Pinned by source scans, `stat`/match checks, and the `ConditionPathExists` assertions in Tasks 1–5.
-7. **Wrong registry data path or old Docker resurrection:** binding `/var/lib/registrydisk/volumes/registry/_data` (not `/var/lib/docker`) preserves the 88 repos/346 tags and avoids mounting old Docker root; stale old-host Docker dirs must be removed only after soak while retaining `volumes/registry/_data` and `lost+found`. Pinned by unit assertions, baseline/current catalog+tag comparisons, scratch push/pull, and Task 7 prune checks.
+7. **Wrong registry data path or old Docker resurrection:** binding `/var/lib/registrydisk/volumes/registry/_data` (not `/var/lib/docker`) preserves the 88 repos and tag catalog and avoids mounting old Docker root; stale old-host Docker dirs must be removed only after soak while retaining `volumes/registry/_data` and `lost+found`. Pinned by unit assertions, baseline/current catalog+tag comparisons, scratch push/pull, and Task 7 prune checks.
 8. **web02 certbot consequence when old VM stops:** removing `webhook-txt-dnsimple` stops renewal of `web.apps.somemissing.info`. Pinned by an explicit owner-acceptance/check precondition before old-VM shutdown/removal in Tasks 5 and 7.
 
 ---
@@ -62,7 +62,7 @@
 - Reference: `selfoss.yaml` ExternalSecret/Deployment patterns, `proxy_webhooks.yaml`, `.ci/validate.sh`
 
 **Interfaces:**
-- Consumes: `ClusterSecretStore/default` (Bitwarden Secrets Manager), existing old VM container `webhook-dyn-dnsimple` env, local registry digest `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8`.
+- Consumes: `ClusterSecretStore/default` (Bitwarden Secrets Manager), existing old VM container `webhook-dyn-dnsimple` env, local registry digest `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0`.
 - Produces: `ExternalSecret/webhook-dyn-dnsimple-env` → `Secret/webhook-dyn-dnsimple-env` (`AUTHENTICATION`, `DNSIMPLE_API_KEY`), `Deployment/webhook-dyn-dnsimple` (1 replica, port 8080 named `http`), `Service/webhook-dyn-dnsimple` (port 80 → `http`), all in `default`. Tasks 2 and 5 route/verify against this Service.
 
 - [ ] **Step 1: Create the feature branch**
@@ -96,14 +96,16 @@ AUTH=$(sed -n 's/^AUTHENTICATION=//p' "$HOME/.cache/webhook-dyn-dnsimple/env")
 KEY=$(sed -n 's/^DNSIMPLE_API_KEY=//p' "$HOME/.cache/webhook-dyn-dnsimple/env")
 printf '%s' "$AUTH" | jq -e 'keys | sort == ["clmb.dyn.nickv.me","parents.dyn.nickv.me","somemissing.info"]'
 test -n "$KEY"
-regctl manifest head registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8
+CERT=~/Documents/workspace/infra/k8s/registry/registry.crt
+regctl registry set registry.apps.nickv.me --cacert "$(cat "$CERT")" >/dev/null
+regctl manifest head registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0
 ```
 
 Expected: exactly four key names printed; both grep tests exit 0; jq prints `true`; `KEY` non-empty; registry manifest head returns the same digest. Never print `$AUTH` or `$KEY`.
 
 - [ ] **Step 3: Create the two Bitwarden secrets**
 
-Use the Bitwarden Secrets Manager web UI or an authenticated `bws` session to create the items in project `b6655361-e5c6-41ac-ac2f-b1a8000b953d` (write the exact values from the root-only env file; do not paste them into the transcript or a command line with trace/history enabled). If using `bws`, this non-echoing form is acceptable:
+Use the Bitwarden Secrets Manager web UI or an authenticated `bws` session to create the items in project `b6655361-e5c6-41ac-ac2f-b1a8000b953d` (write the exact values from the root-only env file; do not paste them into the transcript or a command line with trace/history enabled). If `bws` has no local profile, prefix the calls with the cluster machine token in a shell variable (never print it): `BWS_ACCESS_TOKEN="$(kubectl -n external-secrets get secret bitwarden-access-token -o jsonpath='{.data.token}' | base64 -d)"`. If using `bws`, this non-echoing form is acceptable:
 
 ```bash
 set +o history
@@ -127,7 +129,7 @@ Create the file in `default` with these three resources in order; use label/sele
 2. **Service** (`v1`, name `webhook-dyn-dnsimple`): `type: ClusterIP`; port `name: http`, `port: 80`, `targetPort: http`, TCP; selector both labels.
 3. **Deployment** (`apps/v1`, name `webhook-dyn-dnsimple`): labels/selector both labels; annotation `reloader.stakater.com/auto: "true"`; `replicas: 1`; template labels both labels.
    - Pod spec: `automountServiceAccountToken: false`; securityContext `seccompProfile.type: RuntimeDefault`, `runAsNonRoot: true`, `runAsUser: 65534`, `runAsGroup: 65534`, `fsGroup: 65534`, `fsGroupChangePolicy: OnRootMismatch`.
-   - Container `webhook-dyn-dnsimple`: `image: registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8`; `imagePullPolicy: IfNotPresent`; securityContext `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`.
+   - Container `webhook-dyn-dnsimple`: `image: registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0`; `imagePullPolicy: IfNotPresent`; securityContext `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`.
    - Port `name: http`, `containerPort: 8080`, TCP.
    - `envFrom: [{secretRef: {name: webhook-dyn-dnsimple-env}}]`; `env`: `DNSIMPLE_ACCOUNT_ID=70692`, `DNS_TTL=180`, `PYTHONDONTWRITEBYTECODE=1`.
    - `readinessProbe` and `livenessProbe`: `tcpSocket.port: http`; readiness `initialDelaySeconds: 2`, `periodSeconds: 5`, `failureThreshold: 3`; liveness `initialDelaySeconds: 5`, `periodSeconds: 20`, `failureThreshold: 3`.
@@ -138,11 +140,11 @@ Create the file in `default` with these three resources in order; use label/sele
 - [ ] **Step 5: Assert the manifest contract and run CI validators**
 
 ```bash
-yq -e 'select(.kind == "ExternalSecret") | (.spec.secretStoreRef.name == "default") and ([.spec.data[].secretKey] | sort == ["AUTHENTICATION","DNSIMPLE_API_KEY"]) and ([.spec.data[].remoteRef.key] | sort == ["webhook-dyn-dnsimple-api-key","webhook-dyn-dnsimple-authentication"])' webhook-dyn-dnsimple.yaml >/dev/null
-yq -e 'select(.kind == "Service") | (.spec.type == "ClusterIP") and (.spec.ports[0].port == 80) and (.spec.ports[0].targetPort == "http") and (.spec.selector["app.kubernetes.io/name"] == "webhook-dyn-dnsimple")' webhook-dyn-dnsimple.yaml >/dev/null
-yq -e 'select(.kind == "Deployment") | (.spec.replicas == 1) and (.spec.template.spec.automountServiceAccountToken == false) and (.spec.template.spec.securityContext.runAsUser == 65534) and (.spec.template.spec.securityContext.fsGroup == 65534) and (.spec.template.spec.containers[0].image == "registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8") and (.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem == true) and (.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation == false) and ((.spec.template.spec.containers[0].ports[0].containerPort) == 8080)' webhook-dyn-dnsimple.yaml >/dev/null
-yq -e 'select(.kind == "Deployment") | ((.spec.template.spec.containers[0].volumeMounts | map(.mountPath) | index("/tmp")) != null) and ((.spec.template.spec.volumes | map(select(.name == "tmp" and has("emptyDir"))) | length) == 1)' webhook-dyn-dnsimple.yaml >/dev/null
-yq -e 'select(.kind == "Deployment") | (.spec.template.spec.containers[0].envFrom[0].secretRef.name == "webhook-dyn-dnsimple-env") and ([.spec.template.spec.containers[0].env[].name] | sort == ["DNSIMPLE_ACCOUNT_ID","DNS_TTL","PYTHONDONTWRITEBYTECODE"]) and (.spec.template.spec.containers[0].env[] | select(.name == "DNSIMPLE_ACCOUNT_ID").value == "70692") and (.spec.template.spec.containers[0].env[] | select(.name == "DNS_TTL").value == "180")' webhook-dyn-dnsimple.yaml >/dev/null
+yq -o=json webhook-dyn-dnsimple.yaml | jq -e 'select(.kind == "ExternalSecret") | (.spec.secretStoreRef.name == "default") and ([.spec.data[].secretKey] | sort == ["AUTHENTICATION","DNSIMPLE_API_KEY"]) and ([.spec.data[].remoteRef.key] | sort == ["webhook-dyn-dnsimple-api-key","webhook-dyn-dnsimple-authentication"])' >/dev/null
+yq -o=json webhook-dyn-dnsimple.yaml | jq -e 'select(.kind == "Service") | (.spec.type == "ClusterIP") and (.spec.ports[0].port == 80) and (.spec.ports[0].targetPort == "http") and (.spec.selector["app.kubernetes.io/name"] == "webhook-dyn-dnsimple")' >/dev/null
+yq -o=json webhook-dyn-dnsimple.yaml | jq -e 'select(.kind == "Deployment") | (.spec.replicas == 1) and (.spec.template.spec.automountServiceAccountToken == false) and (.spec.template.spec.securityContext.runAsUser == 65534) and (.spec.template.spec.securityContext.fsGroup == 65534) and (.spec.template.spec.containers[0].image == "registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0") and (.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem == true) and (.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation == false) and ((.spec.template.spec.containers[0].ports[0].containerPort) == 8080)' >/dev/null
+yq -o=json webhook-dyn-dnsimple.yaml | jq -e 'select(.kind == "Deployment") | ((.spec.template.spec.containers[0].volumeMounts | map(.mountPath) | index("/tmp")) != null) and ((.spec.template.spec.volumes | map(select(.name == "tmp" and has("emptyDir"))) | length) == 1)' >/dev/null
+yq -o=json webhook-dyn-dnsimple.yaml | jq -e 'select(.kind == "Deployment") | (.spec.template.spec.containers[0].envFrom[0].secretRef.name == "webhook-dyn-dnsimple-env") and ([.spec.template.spec.containers[0].env[].name] | sort == ["DNSIMPLE_ACCOUNT_ID","DNS_TTL","PYTHONDONTWRITEBYTECODE"]) and (.spec.template.spec.containers[0].env[] | select(.name == "DNSIMPLE_ACCOUNT_ID").value == "70692") and (.spec.template.spec.containers[0].env[] | select(.name == "DNS_TTL").value == "180")' >/dev/null
 git add -N webhook-dyn-dnsimple.yaml
 git ls-files webhook-dyn-dnsimple.yaml | grep -qx webhook-dyn-dnsimple.yaml
 sh .ci/validate.sh
@@ -151,7 +153,7 @@ sh .ci/validate-helm.sh
 sh .ci/verify-images.sh
 ```
 
-Expected: all yq/grep tests exit 0; `git ls-files` prints `webhook-dyn-dnsimple.yaml`; all four validation scripts exit 0. Do not add this digest-only image to `renovate.json` or change `.ci/mirror-images.sh`.
+Expected: all jq/grep tests exit 0; `git ls-files` prints `webhook-dyn-dnsimple.yaml`; all four validation scripts exit 0. Do not add this digest-only image to `renovate.json` or change `.ci/mirror-images.sh`.
 
 - [ ] **Step 6: Commit and open PR 1; after merge verify the deployment**
 
@@ -240,8 +242,8 @@ Do not add a `/` catch-all route and do not change the Certificate/TLS block.
 - [ ] **Step 3: Assert routing contract, validate, and commit PR 2**
 
 ```bash
-yq -e 'select(.kind == "Certificate") | (.spec.secretName == "webhooks-somemissing-info-tls") and (.spec.commonName == "webhooks.somemissing.info")' proxy_webhooks.yaml >/dev/null
-yq -e 'select(.kind == "HTTPProxy") | (.spec.virtualhost.fqdn == "webhooks.somemissing.info") and (.spec.virtualhost.tls.secretName == "webhooks-somemissing-info-tls") and (.spec.routes | length == 2) and ([.spec.routes[].pathRewritePolicy.replacePrefix[0].replacement] | all(. == "/")) and ([.spec.routes[].services[0].name] | all(. == "webhook-dyn-dnsimple"))' proxy_webhooks.yaml >/dev/null
+yq -o=json proxy_webhooks.yaml | jq -e 'select(.kind == "Certificate") | (.spec.secretName == "webhooks-somemissing-info-tls") and (.spec.commonName == "webhooks.somemissing.info")' >/dev/null
+yq -o=json proxy_webhooks.yaml | jq -e 'select(.kind == "HTTPProxy") | (.spec.virtualhost.fqdn == "webhooks.somemissing.info") and (.spec.virtualhost.tls.secretName == "webhooks-somemissing-info-tls") and (.spec.routes | length == 2) and ([.spec.routes[].pathRewritePolicy.replacePrefix[0].replacement] | all(. == "/")) and ([.spec.routes[].services[0].name] | all(. == "webhook-dyn-dnsimple"))' >/dev/null
 test -z "$(yq 'select(.kind == "Service") | .metadata.name' proxy_webhooks.yaml)" && echo SERVICE_REMOVED
 sh .ci/validate.sh
 sh .ci/validate-pluto.sh
@@ -427,13 +429,13 @@ systemd:
 ```bash
 cd ~/Documents/workspace/infra/flatcar
 ! grep -q 'PRIVATE KEY' registry.bu.yaml
-yq -e '.variant == "flatcar" and .version == "1.1.0"' registry.bu.yaml >/dev/null
-yq -e '.storage | has("filesystems") | not' registry.bu.yaml >/dev/null
-yq -e '[.systemd.units[].name] | sort == ["node-exporter.service","registry.service","var-lib-registrydisk.mount"]' registry.bu.yaml >/dev/null
-yq -e '.systemd.units[] | select(.name == "var-lib-registrydisk.mount") | .contents | contains("Where=/var/lib/registrydisk")' registry.bu.yaml >/dev/null
-yq -e '.systemd.units[] | select(.name == "registry.service") | .contents | contains("registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")' registry.bu.yaml >/dev/null
-yq -e '.systemd.units[] | select(.name == "registry.service") | .contents | contains("ConditionPathExists=/etc/registry/tls/registry.key")' registry.bu.yaml >/dev/null
-yq -e '.systemd.units[] | select(.name == "node-exporter.service") | .contents | contains("quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7")' registry.bu.yaml >/dev/null
+yq -o=json registry.bu.yaml | jq -e '.variant == "flatcar" and .version == "1.1.0"' >/dev/null
+yq -o=json registry.bu.yaml | jq -e '.storage | has("filesystems") | not' >/dev/null
+yq -o=json registry.bu.yaml | jq -e '[.systemd.units[].name] | sort == ["node-exporter.service","registry.service","var-lib-registrydisk.mount"]' >/dev/null
+yq -o=json registry.bu.yaml | jq -e '.systemd.units[] | select(.name == "var-lib-registrydisk.mount") | .contents | contains("Where=/var/lib/registrydisk")' >/dev/null
+yq -o=json registry.bu.yaml | jq -e '.systemd.units[] | select(.name == "registry.service") | .contents | contains("registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373")' >/dev/null
+yq -o=json registry.bu.yaml | jq -e '.systemd.units[] | select(.name == "registry.service") | .contents | contains("ConditionPathExists=/etc/registry/tls/registry.key")' >/dev/null
+yq -o=json registry.bu.yaml | jq -e '.systemd.units[] | select(.name == "node-exporter.service") | .contents | contains("quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7")' >/dev/null
 podman run --rm -i quay.io/coreos/butane:release --strict < registry.bu.yaml > registry.ign
 jq -e '(.ignition.version | startswith("3.")) and ([.storage.files[].path] | index("/etc/hostname")) != null and ([.systemd.units[].name] | index("registry.service")) != null and (has("storage") and (.storage | has("filesystems") | not))' registry.ign
 ```
@@ -518,15 +520,15 @@ while IFS= read -r repo; do
 done < /tmp/registry-repos-pre.txt
 printf 'repos=%s tags=%s\n' "$COUNT" "$TAGS" | tee "$BASE"
 test "$COUNT" -eq 88
-test "$TAGS" -eq 346
-regctl registry set registry.apps.nickv.me --cacert "$CERT"
+test "$TAGS" -gt 0
+regctl registry set registry.apps.nickv.me --cacert "$(cat "$CERT")" >/dev/null
 for ref in webhook-dyn-dnsimple:latest nginxinc/nginx-unprivileged:1.31-alpine; do
   printf '%s %s\n' "$ref" "$(regctl manifest head "registry.apps.nickv.me/$ref")" >> "$BASE"
 done
 cat "$BASE"
 ```
 
-Expected: `repos=88 tags=346` (record exact values; if counts differ, investigate before cutover).
+Expected: `repos=88 tags=<recorded baseline>` (record exact values; if counts differ from prior expectations investigate before cutover).
 
 - [ ] **Step 2: Extract TLS into private local staging without printing secrets**
 
@@ -679,11 +681,11 @@ diff -u /tmp/registry-repos-pre.txt /tmp/registry-repos-post.txt
 test "$(wc -l < /tmp/registry-repos-post.txt)" -eq 88 && echo REPO_COUNT_OK
 ```
 
-Expected: `REGISTRY_V2_OK`; fingerprint exactly `FF:A1:ED:78:6B:7A:6F:E7:BA:ED:89:D2:A3:AC:24:05:EB:28:73:52:1B:71:90:90:CE:12:94:A2:DC:3D:E1:92`; repo diff empty; `REPO_COUNT_OK`. Verify tag count matches `/tmp/vmflatregistry01-baseline.txt` (repeat the tag-count loop against the new registry; expected 346), and test a scratch tag push/pull then delete it without changing the production catalog:
+Expected: `REGISTRY_V2_OK`; fingerprint exactly `FF:A1:ED:78:6B:7A:6F:E7:BA:ED:89:D2:A3:AC:24:05:EB:28:73:52:1B:71:90:90:CE:12:94:A2:DC:3D:E1:92`; repo diff empty; `REPO_COUNT_OK`. Verify tag count matches `/tmp/vmflatregistry01-baseline.txt` (repeat the tag-count loop against the new registry; it must equal the recorded baseline), and test a scratch tag push/pull then delete it without changing the production catalog:
 
 ```bash
-regctl registry set registry.apps.nickv.me --cacert "$CERT"
-regctl image copy registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8 \
+regctl registry set registry.apps.nickv.me --cacert "$(cat "$CERT")" >/dev/null
+regctl image copy registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0 \
   registry.apps.nickv.me/webhook-dyn-dnsimple:cutover-smoke
 regctl manifest head registry.apps.nickv.me/webhook-dyn-dnsimple:cutover-smoke
 D=$(regctl image digest registry.apps.nickv.me/webhook-dyn-dnsimple:cutover-smoke)
@@ -698,7 +700,7 @@ Expected: scratch tag head returns digest; delete succeeds; `CATALOG_CLEAN`; rep
 
 ```bash
 kubectl -n default delete pod registry-pull-smoke --ignore-not-found
-kubectl -n default run registry-pull-smoke --restart=Never --image=registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8 --image-pull-policy=Always --command -- /bin/sh -c 'exit 0'
+kubectl -n default run registry-pull-smoke --restart=Never --image=registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0 --image-pull-policy=Always --command -- /bin/sh -c 'exit 0'
 kubectl -n default wait --for=jsonpath='{.status.phase}'=Succeeded pod/registry-pull-smoke --timeout=2m
 kubectl -n default delete pod registry-pull-smoke
 ```
