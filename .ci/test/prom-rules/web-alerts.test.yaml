@@ -1,0 +1,113 @@
+# Unit tests for web-alerts.yaml (PrometheusRule monitoring/web).
+# Feeds series from two kube-state-metrics replicas (distinct instance labels)
+# and decoy workloads/PVCs in namespaces default/media to verify aggregation
+# deduplication and scoping.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files:
+  - monitoring/web.yaml
+evaluation_interval: 1m
+tests:
+  - name: healthy web deployment, pod, and PVC stay quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="web",instance="10.0.0.1:8080"}'
+        values: '1+0x120'
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="web",instance="10.0.0.2:8080"}'
+        values: '1+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="web-abc",container="web",instance="10.0.0.1:8080"}'
+        values: '0+0x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="web-abc",container="web",instance="10.0.0.2:8080"}'
+        values: '0+0x120'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="default",persistentvolumeclaim="web-data"}'
+        values: '2e9+0x120'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="default",persistentvolumeclaim="web-data"}'
+        values: '10e9+0x120'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: WebUnavailable, exp_alerts: []}
+      - {eval_time: 2h, alertname: WebRestartLooping, exp_alerts: []}
+      - {eval_time: 2h, alertname: WebPVCAlmostFull, exp_alerts: []}
+
+  - name: web unavailable for 10m fires once across dual KSM replicas; decoys ignored
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="web",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="web",instance="10.0.0.2:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="default",deployment="selfoss",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+      - series: 'kube_deployment_status_replicas_available{namespace="media",deployment="web",instance="10.0.0.1:8080"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: WebUnavailable, exp_alerts: []}
+      - eval_time: 15m
+        alertname: WebUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: default
+              deployment: web
+            exp_annotations:
+              summary: Web deployment has no available replicas
+              description: >-
+                Deployment default/web has 0 available replicas for over 10m.
+                Check pod status and logs: kubectl -n default get pods -l
+                app.kubernetes.io/name=web && kubectl -n default logs deploy/web
+                --all-containers.
+
+  - name: web restart looping fires once across dual KSM replicas; decoys in default ignored
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="web-abc",container="web",instance="10.0.0.1:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="web-abc",container="web",instance="10.0.0.2:8080"}'
+        values: '0 0 1 2 3 4+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="snappymail-abc",container="web",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="volsync-src-web-data-1",container="restic",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+      - series: 'kube_pod_container_status_restarts_total{namespace="default",pod="selfoss-xyz",container="selfoss",instance="10.0.0.1:8080"}'
+        values: '0 1 2 3 4 5+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebRestartLooping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: default
+              pod: web-abc
+              container: web
+            exp_annotations:
+              summary: "Web container web in pod web-abc is restarting repeatedly"
+              description: >-
+                Container web in default/web-abc restarted more than twice in
+                30m. Check OOM kills or startup errors: kubectl -n default
+                describe pod web-abc && kubectl -n default logs web-abc -c web
+                --previous.
+
+  - name: web PVC over 80 percent for 1h fires; 80 percent and decoy PVCs stay quiet
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_used_bytes{namespace="default",persistentvolumeclaim="web-data"}'
+        values: '8.0e9+0x30 8.4e9+0x90'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="default",persistentvolumeclaim="web-data"}'
+        values: '10.0e9+0x121'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="default",persistentvolumeclaim="snappymail-data"}'
+        values: '9.5e9+0x121'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="default",persistentvolumeclaim="snappymail-data"}'
+        values: '10.0e9+0x121'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: WebPVCAlmostFull, exp_alerts: []}
+      - {eval_time: 1h, alertname: WebPVCAlmostFull, exp_alerts: []}
+      - eval_time: 2h
+        alertname: WebPVCAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: default
+              persistentvolumeclaim: web-data
+            exp_annotations:
+              summary: Web PVC is over 80% full
+              description: >-
+                PVC default/web-data is 84% full. Expand storage in web.yaml or
+                prune files under the webroot.

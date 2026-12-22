@@ -1,0 +1,55 @@
+# Alerts for the static web root Deployment in namespace default (web.yaml).
+# Availability, restart loops, and PVC usage come from kube-state-metrics and
+# kubelet volume metrics; VolSync backup freshness is covered automatically by
+# VolSyncVolumeOutOfSync in volsync-alerts.yaml.
+# Design: docs/superpowers/specs/2026-12-22-web02-vm-to-k8s-design.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: web
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: web
+      rules:
+        - alert: WebUnavailable
+          expr: min by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="default", deployment="web"}) < 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Web deployment has no available replicas
+            description: >-
+              Deployment default/web has {{ $value }} available replicas for
+              over 10m. Check pod status and logs: kubectl -n default get pods
+              -l app.kubernetes.io/name=web && kubectl -n default logs deploy/web
+              --all-containers.
+        - alert: WebRestartLooping
+          expr: max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="default", pod=~"web-.*", container="web"}[30m])) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "Web container {{ $labels.container }} in pod {{ $labels.pod }} is restarting repeatedly"
+            description: >-
+              Container {{ $labels.container }} in default/{{ $labels.pod }}
+              restarted more than twice in 30m. Check OOM kills or startup
+              errors: kubectl -n default describe pod {{ $labels.pod }} &&
+              kubectl -n default logs {{ $labels.pod }} -c {{ $labels.container }}
+              --previous.
+        - alert: WebPVCAlmostFull
+          expr: >-
+            max by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_used_bytes{namespace="default", persistentvolumeclaim="web-data"}
+              /
+              kubelet_volume_stats_capacity_bytes{namespace="default", persistentvolumeclaim="web-data"}
+            ) > 0.8
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Web PVC is over 80% full
+            description: >-
+              PVC default/web-data is {{ $value | humanizePercentage }} full.
+              Expand storage in web.yaml or prune files under the webroot.
