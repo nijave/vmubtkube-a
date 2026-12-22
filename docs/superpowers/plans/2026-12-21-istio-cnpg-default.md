@@ -8,11 +8,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md`
 
-> **Status (2026-12-21):** PRs 1–3 are implemented and merged (#1823
-> pre-stage, ServiceAccount migration, ambient enrollment); Task 4 (audit,
-> NetworkPolicy alignment, annotation removal, runbook) is pending. PR
-> #1823 merged the NetworkPolicy with the old inner-port-paired shape
-> (`5432`+`15008`, `5432`/`8000`+`15008`); Task 4 narrows the live
+> **Status (2026-12-22):** all four PRs are implemented and merged (#1823
+> pre-stage, #1830 ServiceAccount migration, #1838 ambient enrollment, #1851
+> audit, NetworkPolicy alignment, annotation removal, runbook). PR #1823
+> originally merged the NetworkPolicy with the inner-port-paired shape
+> (`5432`+`15008`, `5432`/`8000`+`15008`); PR #1851 narrowed
 > `NetworkPolicy/cnpg-default` to the current runbook pattern (outer `15008`
 > only for meshed sources). Enrollment is pod-level today; the runbook's
 > namespace target is deferred.
