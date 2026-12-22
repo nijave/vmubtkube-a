@@ -17,9 +17,11 @@ without restriction. The mesh fixes both where the gain justifies the work:
 ztunnel encrypts pod-to-pod traffic and gives each workload an identity, and
 `AuthorizationPolicy` limits a port to the callers that need it.
 
-The roll-out so far covers 27 of 267 running pods. About 121 more are
-candidates. The rest are hostNetwork pods, `kube-system` (istio-cni excludes
-it), Calico and Istio itself.
+The roll-out so far covers the ambient-labeled pods recorded in the runbook
+(27 of 267 running pods when this design was written; the runbook and Phase 0
+audit hold the current count). About 121 more are candidates. The rest are
+hostNetwork pods, `kube-system` (istio-cni excludes it), Calico and Istio
+itself.
 
 ## Goals
 
@@ -129,20 +131,28 @@ it), Calico and Istio itself.
 Each phase is one or more small PRs with its own spec and plan.
 
 **Phase 0: finish in-flight work, add guard rails**
-- Thanos: enroll the ingestors and both memcached caches, then audit (Thanos
-  plan PRs 4 to 6). Router to ingestors carries about 22 to 24 GB per hour;
-  watch ztunnel CPU against its 500m limit during that step.
+- Thanos: the ingestors are enrolled (Thanos plan PR 4); enroll both memcached
+  caches and audit (PRs 5 to 6). Router to ingestors carries about 22 to 24
+  GB per hour; watch ztunnel CPU against its 500m limit during that step.
 - CNPG `default`: remove the `restartedAt` annotation (CNPG plan Task 4).
   `immich` has the same leftover and no plan; treat it the same way.
 - Capture alert: fire when a pod that should sit in the mesh lacks ztunnel
   capture. The alert needs a declared source of intent (namespace label, pod
   label, or an explicit list), so that policies merged ahead of capture under
   rule 9 do not fire it, and so that it also catches a pod in a labeled
-  namespace that failed capture.
-- Kubelet: register new nodes with `cni.istio.io/not-ready:NoSchedule`, which
-  gives the untaint controller already running in istiod something to do. The
-  node provisioning scripts outside this repository hold this setting, and it
-  affects only nodes that join later.
+  namespace that failed capture. A chart upgrade that drops a pod's last
+  intent label is not visible to a label-based alert; record that as an
+  accepted Phase 0 risk for pod-level enrollments (namespace labeling in
+  Phases 2–3 closes it for candidate namespaces, and pod opt-in `media` needs
+  a later-phase decision).
+- Kubelet: register new non-bootstrap nodes with
+  `cni.istio.io/not-ready:NoSchedule`, which gives the untaint controller
+  already running in istiod something to do. The node provisioning scripts
+  outside this repository hold this setting, and it affects only non-bootstrap
+  nodes that join an existing cluster. A from-scratch cluster must provision
+  initial workers without the taint (or install ArgoCD/istiod independently)
+  until istiod runs; record that fresh-cluster prerequisite with the
+  provisioning scripts.
 - Runbook: bring sections 1 to 4 and 6 in line with the live state and with
   the rules above, and remove the conflicting wording on namespace against pod
   enrollment.
@@ -154,16 +164,21 @@ Prometheus instances, Grafana, the OTel collectors and gateways, and
 Alertmanager.
 
 A captured caller reaches every meshed workload on port 15008 with its
-identity, and no longer on the inner port from a pod IP. About 27 pods already
-sit in the mesh, and their live policies admit these callers only by PodCIDR
-on inner ports. Each caller follows this sequence:
+identity, and no longer on the inner port from a pod IP. The pods already in
+the mesh (see the runbook for the live list) have live policies that admit
+these callers only by PodCIDR on inner ports. Each caller follows this
+sequence:
 
 1. Add the caller's principal to the `AuthorizationPolicy` of every meshed
-   workload it calls, next to the existing PodCIDR rule. Where an ingress
+   workload it calls, next to the existing PodCIDR rule. If a rule combines
+   multiple callers or ports, split it by destination port and caller class
+   first so each IP allowance can be retired independently. Where an ingress
    `NetworkPolicy` exists on such a workload, add a 15008 rule for the caller.
 2. Capture the caller.
-3. Remove the PodCIDR rule for that caller, and delete each ingress
-   `NetworkPolicy` that existed only for it.
+3. Remove the PodCIDR allowance for that caller's port only after its last
+   dependent plaintext caller has migrated to identity or an explicit LAN
+   exception under rule 2 has replaced it; delete each ingress `NetworkPolicy`
+   only when no remaining caller or exception depends on it.
 
 A caller that fails capture has no identity, so principal-only ports reject
 it. For Prometheus or the CNPG operator that means lost scrapes or lost
@@ -178,7 +193,9 @@ Label `monitoring` once the rest of the namespace has policies.
 - `thanos-query` and the receive router serve LAN clients. Their serving
   ports stay open under rule 2, and identity rules cover their other ports.
 - Enroll the `weknora` Postgres with an identity separate from the app.
-- Switch these namespaces from pod labels to the namespace label.
+- Switch `immich`, `weknora`, and `thanos` from pod labels to the namespace
+  label. Leave `default` pod-level until Phase 3, which accounts for its
+  remaining workloads and temporary opt-outs before labeling the namespace.
 
 **Phase 3: new namespaces, smallest first**
 1. `papra`, `sleep-analyzer`, `nats`, `rustfs`, rest of `projectcontour`
