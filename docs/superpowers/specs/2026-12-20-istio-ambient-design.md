@@ -1,6 +1,6 @@
 # Istio ambient deployment and staged enrollment — design
 
-Status: proposed, 2026-12-20.
+Status: implemented and reconciled, 2026-12-21 (original rollout complete; see the post-rollout reconciliation section below).
 
 ## Purpose
 
@@ -57,7 +57,10 @@ Contour Envoy.
   from the external `envoy-lb`, protected by Contour/application TLS and
   client certificates rather than Istio mTLS).
 - **No changes to Contour's north-south mTLS, CRL, HTTPProxy, or ext_authz
-  behavior**, and no AuthorizationPolicy on Envoy's ingress ports.
+  behavior**, and no restrictive AuthorizationPolicy on Envoy's ingress ports.
+  (Post-rollout: Envoy keeps the one-empty-rule
+  `AuthorizationPolicy/projectcontour/envoy-allow-all` required under the
+  mesh-wide default deny; no namespace-wide `PeerAuthentication: STRICT`.)
 - **No Tigera operator Istio integration** (tech preview, bundled Istio
   1.29.10, incompatible with waypoints).
 - **No private-registry image mirror for Istio images** initially: use the
@@ -72,16 +75,82 @@ Contour Envoy.
   every allowed source is enrolled with its intended ServiceAccount: an
   ambient `ALLOW` policy denies every request that does not match, and
   unauthenticated/plaintext traffic has no principal to match.
-- Never rely on the existing Calico 5000/5001 ingress rules to enforce
-  identity for ambient traffic. Ambient tunnels HBONE over TCP `15008`, so
-  the Kubernetes NetworkPolicy must allow `15008`; Istio AuthorizationPolicy
-  is the identity gate for meshed traffic. Keep the Calico rules as
-  defense-in-depth for non-meshed/plaintext traffic.
+- Never rely on Calico NetworkPolicy to enforce identity or the inner
+  workload port for meshed traffic. Ambient tunnels HBONE over TCP `15008`,
+  and for meshed HBONE traffic Calico sees only the outer port — never the
+  inner workload port or the identity — so a NetworkPolicy rule must never
+  pair an inner app port with `15008` for meshed sources (that fails open if
+  ztunnel capture is ever lost). Istio AuthorizationPolicy is the sole access
+  policy on a meshed workload (post-rollout: Vikunja and `python-envoy-authz`
+  have no NetworkPolicy at all, #1835). A transitional NetworkPolicy, where
+  one still exists, allows only outer `15008` from source-specific meshed
+  peers plus link-local `169.254.7.127/32` on probe ports, with inner ports
+  only for the unmeshed source-selector/`ipBlock` callers whose port it
+  narrows.
+- Under the live mesh-wide default deny (`AuthorizationPolicy/allow-nothing`
+  in `istio-system`), removing a workload's sole ALLOW policy while it
+  remains enrolled **denies** its captured inbound traffic (fail-closed); it
+  does not restore default-allow. Removing `allow-nothing` itself is the
+  security relaxation.
 - Never remove or prune the Istio CRDs as a side effect of deleting the base
   Application; deleting CRDs deletes all Istio policy objects.
 - Never break the `envoy-lb` external LoadBalancer path into Envoy; external
   clients are outside the mesh and remain protected by Contour/application
   TLS and client-certificate validation, outside Istio mTLS.
+
+## Post-rollout reconciliation (2026-12-21)
+
+The original rollout below is complete: the Istio ambient control plane is
+installed, Envoy, `python-envoy-authz`, and Vikunja are enrolled, both
+AuthorizationPolicies are enforced, and the stack audit is recorded in
+`docs/istio-ambient-runbook.md`. PRs #1832–#1835 then added the cluster's
+current policy guidelines, which supersede parts of this design where they
+conflict (see "Policy selection guidance" and the "NetworkPolicy and
+AuthorizationPolicy pattern" in the runbook):
+
+- **Mesh-wide default deny is live:** `AuthorizationPolicy/allow-nothing` in
+  `istio-system` denies every enrolled workload that no ALLOW policy matches.
+  Removing a workload's sole ALLOW policy while it is still enrolled
+  therefore **denies** its captured inbound traffic (fail-closed), not
+  default-allow; removing `allow-nothing` itself is the security relaxation
+  that restores default-allow.
+- **`envoy-allow-all` is required:** because Envoy is a
+  `bypass-inbound-capture` boundary workload whose inbound HBONE from meshed
+  callers is still ztunnel-checked, it carries the one-empty-rule
+  `AuthorizationPolicy/projectcontour/envoy-allow-all` (in
+  `istio-authorizationpolicy-mesh-default-deny.yaml`) to stay reachable
+  under default deny. There is still no restrictive AuthorizationPolicy on
+  Envoy's ingress ports and no namespace-wide `PeerAuthentication: STRICT`.
+- **No NetworkPolicy for Vikunja or `python-envoy-authz` (#1835):** all
+  their callers are meshed, so the AuthorizationPolicy is the sole ingress
+  layer for both workloads; the NetworkPolicies described below were
+  removed. For meshed HBONE traffic Calico sees only the outer TCP `15008`
+  and cannot enforce the inner workload port or the identity; it must never
+  pair an inner app port with `15008` in a rule for meshed sources.
+- **Enrollment is still pod-level; namespace enrollment is deferred:** the
+  runbook's enrollment target is the namespace, but only after every pod in
+  that namespace has its own ALLOW policy; today pod-level
+  `istio.io/dataplane-mode: ambient` labels remain the current state and no
+  namespace is labeled (runbook pattern rule 6).
+- **Node untaint controller enabled (#1832):** istiod's node untaint
+  controller removes the `cni.istio.io/not-ready` taint only once istio-cni
+  and ztunnel are Ready on a node (the controller never adds the taint; node
+  registration is via kubelet configuration outside this repo). If ztunnel
+  is down on a node, enrolled pods fail closed; istio-cni runs with
+  `AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"` for residual
+  capture-rule loss after reboots, and kured drains nodes for planned
+  reboots.
+- **Calico's role for HBONE is outer `15008`/label admission only:**
+  `workloadSourceSpoofing` stays at its default (`Disabled`) because Istio
+  1.32.2 adds no `cni.projectcalico.org/allowedSourcePrefixes` annotation
+  and no pods have it; the `FelixConfiguration/default` gate plus the narrow
+  PodCIDR annotation (`192.168.224.0/20`) are added together only if RPF
+  drops are actually observed, with an admission-restriction follow-up
+  (never `0.0.0.0/0`).
+
+The historical phase narrative below is kept as written where it accurately
+describes what was done; statements that contradict the current guidance
+above are corrected inline.
 
 ## Constraints and current state
 
@@ -99,7 +168,8 @@ Contour Envoy.
   `binDir: /opt/cni/bin`, `confDir: /etc/cni/net.d`.
 - Istio's CNI chart README still says Calico source spoofing is required:
   FelixConfiguration `default.spec.workloadSourceSpoofing: Any` when Calico
-  is deployed by operator. It is currently unset in `application.calico.yaml`.
+  is deployed by operator. It is currently unset in `application.calico.yaml`,
+  so `workloadSourceSpoofing` stays at its default (`Disabled`).
   Calico only permits source spoofing for pods carrying the
   `cni.projectcalico.org/allowedSourcePrefixes` annotation; `Any` only enables
   that opt-in and adds no annotation itself. Istio 1.32.2's in-pod redirection
@@ -107,8 +177,12 @@ Contour Envoy.
   annotation was removed with the in-pod CNI merge), so `Any` would currently
   exempt no pod and only weakens the annotation guard. Do not change
   `application.calico.yaml` in PR 1; PR 3 and PR 5 verify whether enrollment
-  actually hits an RPF drop, and only then add both the Felix gate and the
-  narrow PodCIDR annotation (plus an admission-restriction follow-up).
+  actually hits an RPF drop, and only then add both `workloadSourceSpoofing:
+  Any` on `FelixConfiguration/default` and the narrow PodCIDR annotation
+  (`192.168.224.0/20`, never `0.0.0.0/0`) together, plus an
+  admission-restriction follow-up for the annotation. For HBONE traffic
+  Calico's role is outer `15008`/label admission only; it cannot enforce the
+  inner port or the identity.
 - Node capacity needs attention: control-plane nodes have ~1.8–3.8 CPU and
   ~6.9Gi memory allocatable; `vmubtkube-a24` has 29.4Gi memory with ~90%
   already requested. ztunnel and istio-cni are DaemonSets on all 8 nodes
@@ -144,10 +218,13 @@ Contour Envoy.
     1.5.1; values under `application.vikunja.yaml`'s `vikunja:` key are
     merged over common's top-level values. Common supports `podLabels`,
     `serviceAccount.create`/`name`, and `automountServiceAccountToken`.
-  - `python-envoy-authz` NetworkPolicy currently allows ingress `5000` from
-    Envoy pods in `projectcontour` and `5001` from Vikunja pods in `default`.
-  - Vikunja NetworkPolicy currently allows ingress `3456` from Envoy pods
-    and `python-envoy-authz` pods in `projectcontour`.
+  - At design time, the `python-envoy-authz` NetworkPolicy allowed ingress
+    `5000` from Envoy pods in `projectcontour` and `5001` from Vikunja pods in
+    `default`, and the Vikunja NetworkPolicy allowed ingress `3456` from Envoy
+    pods and `python-envoy-authz` pods in `projectcontour`. Both
+    NetworkPolicies were removed in #1835 once every caller was meshed; the
+    AuthorizationPolicy is now the sole ingress layer for both workloads and
+    neither has a NetworkPolicy.
   - Traffic flows in scope:
     - Envoy → `python-envoy-authz`:5000 (ext_authz gRPC).
     - Envoy → Vikunja:3456 (HTTPProxy upstream).
@@ -164,7 +241,10 @@ Contour Envoy.
 - Ambient networking facts that drive the design:
   - Ambient enrollment is per pod via `istio.io/dataplane-mode: ambient` or
     per namespace via the same label on the namespace. Pod-level labels avoid
-    enrolling unrelated pods.
+    enrolling unrelated pods. Current cluster state is pod-level labels
+    everywhere with no namespace labeled; the runbook's enrollment target is
+    the namespace, but only after every pod in it has its own ALLOW policy,
+    so namespace migration is deferred (runbook pattern rule 6).
   - Ambient-to-ambient traffic is automatically mTLS/HBONE. L4
     `AuthorizationPolicy` with a workload `selector` is enforced by the
     destination ztunnel; `source.principals` is
@@ -174,13 +254,22 @@ Contour Envoy.
     matching principals denies them. `ALLOW` policies are evaluated per
     destination workload: adding one rule to a pod subjects all ports to
     default-deny unless matched.
-  - Kubernetes NetworkPolicy still applies. HBONE arrives at TCP `15008`
-    with the source pod's IP preserved by in-pod redirection; add `15008` to
-    each existing source-specific ingress rule rather than creating an
-    open `15008` rule, so Calico remains defense-in-depth for non-meshed
-    traffic. Verify in PR 5/PR 6 that observed traffic and negative denials
-    match this model rather than assuming which layer blocked an HBONE flow.
-    Kubelet probes are SNATed to `169.254.7.127/32`, which must be allowed.
+  - Kubernetes NetworkPolicy still applies, but per the runbook's
+    "NetworkPolicy and AuthorizationPolicy pattern" a meshed workload gets no
+    NetworkPolicy: its AuthorizationPolicy with source principals and
+    destination ports is the only access policy. For meshed HBONE traffic
+    Calico sees only the outer TCP `15008` — never the inner workload port or
+    the identity — so a NetworkPolicy rule must never pair an inner app port
+    with `15008` for meshed sources (that fails open if ztunnel capture is
+    lost). NetworkPolicy remains only for (a) unmeshed workloads, (b)
+    transitional meshed workloads with an unmeshed PodCIDR `ipBlock` caller
+    where the source selector narrows the port (then allow only outer `15008`
+    from source-specific meshed peers, plus link-local `169.254.7.127/32` on
+    probe ports, with inner ports only for the unmeshed source), and (c)
+    `bypass-inbound-capture` boundary workloads. Record which layer denied a
+    flow (ztunnel policy log vs Calico) rather than assuming. Kubelet probes
+    are SNATed to `169.254.7.127/32`, which a remaining NetworkPolicy must
+    allow.
   - For Calico, the CNI chart README mentions `workloadSourceSpoofing: Any`,
     but Calico only applies spoofing to pods carrying the
     `cni.projectcalico.org/allowedSourcePrefixes` annotation. Istio 1.32.2
@@ -222,22 +311,31 @@ Contour Envoy.
 | Images | Upstream chart defaults; rendered refs expected `docker.io/istio/pilot:1.32.2-distroless`, `docker.io/istio/install-cni:1.32.2-distroless`, `docker.io/istio/ztunnel:1.32.2`. No compose mirror override. |
 | Gateway API | Deferred; no CRDs installed; no waypoint/gateway chart. |
 | Renovate | Add `packageRules` entries grouping the four chart Applications (`matchManagers: ["argocd"]`, `matchFileNames: [...]`, `groupName: "istio"`) so chart versions stay in lockstep, with `matchUpdateTypes: ["patch"]` labeled `istio-patch` and `matchUpdateTypes: ["minor", "major"]` labeled `istio-minor`. Add `-label=istio-minor` to `.mergify.yml`'s Renovate queue rule so patch updates still auto-queue but minor/major updates require a human merge (mixed grouped PRs get both labels and are excluded). |
-| Enrollment labels | Pod-level `istio.io/dataplane-mode: ambient` on: Envoy DaemonSet pod template (`vendored/contour/patch-envoy-daemonset.yaml`), `python-envoy-authz` Deployment template (`python-envoy-authz.yaml`), Vikunja pod template via chart `vikunja.podLabels` (`application.vikunja.yaml`). No namespace labels. |
-| Envoy ingress capture | Add `ambient.istio.io/bypass-inbound-capture: "true"` to the Envoy pod template in PR 2 (Istio Alpha annotation intended for boundary ingress controllers). External `envoy-lb` inbound goes directly to Envoy without ztunnel inbound capture, outside Istio mTLS; outbound to enrolled destinations (authz) remains ambient/HBONE with SA `envoy`, while destinations not yet enrolled pass through unmeshed. No AuthorizationPolicy is added on Envoy ingress. Verify external traffic, client-cert routes, Vikunja OIDC login, and ztunnel outbound behavior; ztunnel resource limits stay at requests `50m`/`128Mi`, limits `500m`/`512Mi` for now, with large-transfer observation and ztunnel DaemonSet availability alerting recorded as a follow-up. |
+| Enrollment labels | Pod-level `istio.io/dataplane-mode: ambient` on: Envoy DaemonSet pod template (`vendored/contour/patch-envoy-daemonset.yaml`), `python-envoy-authz` Deployment template (`python-envoy-authz.yaml`), Vikunja pod template via chart `vikunja.podLabels` (`application.vikunja.yaml`). No namespace labels. (Current state: pod-level staged rollout is still the cluster state; the runbook's enrollment target is the namespace, deferred per runbook pattern rule 6 until every pod in the namespace has its own ALLOW policy.) |
+| Envoy ingress capture | Add `ambient.istio.io/bypass-inbound-capture: "true"` to the Envoy pod template in PR 2 (Istio Alpha annotation intended for boundary ingress controllers). External `envoy-lb` inbound goes directly to Envoy without ztunnel inbound capture, outside Istio mTLS; outbound to enrolled destinations (authz) remains ambient/HBONE with SA `envoy`, while destinations not yet enrolled pass through unmeshed. No restrictive AuthorizationPolicy is added on Envoy ingress; post-rollout (#1833–#1835), Envoy carries the one-empty-rule `AuthorizationPolicy/projectcontour/envoy-allow-all` required under the mesh-wide default deny (its inbound HBONE from meshed callers is still ztunnel-checked), and no namespace-wide `PeerAuthentication: STRICT` is set. Verify external traffic, client-cert routes, Vikunja OIDC login, and ztunnel outbound behavior; ztunnel resource limits stay at requests `50m`/`128Mi`, limits `500m`/`512Mi` for now, with large-transfer observation and ztunnel DaemonSet availability alerting recorded as a follow-up. |
 | ServiceAccounts | Existing `projectcontour/envoy` unchanged (automount already false). Add `default/vikunja` SA in `vikunja.yaml` and set chart `vikunja.serviceAccount.name: vikunja` + `create: false` + `automountServiceAccountToken: false` in PR 3 (Vikunja enrollment). Add `projectcontour/python-envoy-authz` SA and set Deployment `serviceAccountName` in PR 5 (authz enrollment; automount stays false). |
-| Authz NetworkPolicy | Keep existing source selectors; add TCP `15008` to the Envoy rule's ports (`5000`, `15008`) and to the Vikunja rule's ports (`5001`, `15008`) rather than adding an open `from`-less rule; add an ingress rule from `ipBlock 169.254.7.127/32` for kubelet probes. Applied in PR 5 (authz enrollment). IPv4 only (cluster is IPv4 single-stack). |
-| Vikunja NetworkPolicy | Keep existing source selectors; add TCP `15008` to the Envoy rule and authz rule ports alongside `3456`; add `169.254.7.127/32` ipBlock rule for probes. Applied in PR 3 (Vikunja enrollment). |
+| Authz NetworkPolicy | Keep existing source selectors; add TCP `15008` to the Envoy rule's ports (`5000`, `15008`) and to the Vikunja rule's ports (`5001`, `15008`) rather than adding an open `from`-less rule; add an ingress rule from `ipBlock 169.254.7.127/32` for kubelet probes. Applied in PR 5 (authz enrollment). IPv4 only (cluster is IPv4 single-stack). (Historical: these `15008`/link-local additions were made at enrollment, then the entire NetworkPolicy was removed by #1835 once Envoy and Vikunja were both meshed; authz has no NetworkPolicy today — its AuthorizationPolicy is its only ingress layer.) |
+| Vikunja NetworkPolicy | Keep existing source selectors; add TCP `15008` to the Envoy rule and authz rule ports alongside `3456`; add `169.254.7.127/32` ipBlock rule for probes. Applied in PR 3 (Vikunja enrollment). (Historical: the NetworkPolicy was removed by #1835 once every caller was meshed; Vikunja has no NetworkPolicy today — its AuthorizationPolicy is its only ingress layer.) |
 | Vikunja AuthorizationPolicy | `AuthorizationPolicy/vikunja-allow` in `default`, selector labels `app.kubernetes.io/name: vikunja`, `app.kubernetes.io/instance: vikunja`, action `ALLOW`, two rules on port `3456`: principals `cluster.local/ns/projectcontour/sa/envoy` and `cluster.local/ns/projectcontour/sa/python-envoy-authz`. Added in PR 6 after both callers are already enrolled, so it is enforced immediately; includes both existing callers because dropping either would break an existing path. File: `istio-authorizationpolicy-vikunja.yaml`. |
 | Authz AuthorizationPolicy | `AuthorizationPolicy/python-envoy-authz-allow` in `projectcontour`, selector `app: python-envoy-authz`, action `ALLOW`, two rules: source principal `cluster.local/ns/projectcontour/sa/envoy` → port `5000`; source principal `cluster.local/ns/default/sa/vikunja` → port `5001`. Pre-staged in PR 4 while authz is still unmeshed (inert), then enforced as soon as PR 5 enrolls authz with both sources already meshed. File: `istio-authorizationpolicy-python-envoy-authz.yaml`. |
 | No STRICT PeerAuthentication | Do not add PeerAuthentication in this work. The two ALLOW policies above reject plaintext/no-identity; Envoy ingress from `envoy-lb` must stay PERMISSIVE. |
-| Safe phase ordering | Once a source and destination are both ambient, HBONE arrives on `15008` and Calico can no longer enforce the inner `5000`/`5001` split. Therefore PR 2 enrolls Envoy only, PR 3 enrolls Vikunja while authz remains unmeshed (Calico still guards both ports), PR 4 pre-stages the complete authz `ALLOW` policy with both peer rules (inert because authz is unmeshed), PR 5 enrolls authz so the policy becomes active immediately with both allowed sources already meshed, and PR 6 adds the Vikunja policy after both callers are meshed. This closes the interim cross-port gap without splitting an `ALLOW` policy across PRs or adding a temporary broad allow. |
+| NetworkPolicy/AuthorizationPolicy pattern | Post-rollout (PRs #1832–#1835), the cluster follows the runbook "NetworkPolicy and AuthorizationPolicy pattern" with the mesh-wide default deny live: one policy layer per workload; a meshed workload gets an ALLOW AuthorizationPolicy with source principals and destination ports and no NetworkPolicy; NetworkPolicy remains only for unmeshed workloads, transitional meshed workloads with an unmeshed PodCIDR `ipBlock` caller (source selector narrows the port; allow only outer `15008` from source-specific meshed peers plus link-local probes), and `bypass-inbound-capture` boundary workloads. Removing a sole ALLOW policy is fail-closed; removing `allow-nothing` restores default-allow. See "Policy selection guidance" in `docs/istio-ambient-runbook.md`. |
+| Safe phase ordering | Once a source and destination are both ambient, HBONE arrives on `15008` and Calico can no longer enforce the inner `5000`/`5001` split. Therefore PR 2 enrolls Envoy only, PR 3 enrolls Vikunja while authz remains unmeshed (Calico still guards both ports), PR 4 pre-stages the complete authz `ALLOW` policy with both peer rules (inert because authz is unmeshed), PR 5 enrolls authz so the policy becomes active immediately with both allowed sources already meshed, and PR 6 adds the Vikunja policy after both callers are meshed. This closes the interim cross-port gap without splitting an `ALLOW` policy across PRs or adding a temporary broad allow. (Post-rollout note: the later NetworkPolicy removals in #1835 leave the AuthorizationPolicy as the sole ingress layer for both workloads, with mesh-wide default deny enforcing the rest.) |
 | Validation | CI: `.ci/validate.sh`, `.ci/validate-helm.sh`, `.ci/validate-pluto.sh`, `jq empty renovate.json`. Live per-PR checks below, including negative tests that non-allowed identities/plaintext are denied once the policies are active (PR 5 and PR 6). |
-| Rollback | Strict reverse order: PR 6 → PR 5 → PR 4 → PR 3 → PR 2 → PR 1. Never revert an earlier PR while a later one is live; reverting an earlier phase removes identities or allowances that later ALLOW policies/routes depend on. **Removing a sole ALLOW policy restores default-allow (a security relaxation), it does not deny ingress.** For enrollment rollbacks, remove the ambient label/annotation (and SA reference if changing) first and wait for the workload rollout to finish, then remove the `15008`/link-local NetworkPolicy additions, then remove any dedicated SA; a single combined revert removes those allowances while old ambient pods may still be serving. For full uninstall: unenroll all pods in reverse order (PR 5 authz, PR 3 Vikunja, PR 2 Envoy), remove child Applications (disable root-app selfHeal/auto-sync first if doing an emergency manual teardown), delete orphaned `ValidatingWebhookConfiguration/istiod-default-validator` before deleting istiod/namespace/CRDs, and recover stale CNI entries on any node before removing `/opt/cni/bin/istio-cni`. Base CRDs remain orphaned until manually deleted after unenrollment. |
+| Rollback | Strict reverse order: PR 6 → PR 5 → PR 4 → PR 3 → PR 2 → PR 1. Never revert an earlier PR while a later one is live; reverting an earlier phase removes identities or allowances that later ALLOW policies/routes depend on. **Under the live mesh-wide default deny (`AuthorizationPolicy/allow-nothing` in `istio-system`), removing a workload's sole ALLOW policy while it remains enrolled denies all its captured inbound traffic (fail-closed), it does not restore default-allow**; unmesh the workload first (ambient label/annotation removal plus rollout) before deleting its sole ALLOW policy. Removing `allow-nothing` itself restores default-allow for enrolled workloads without their own ALLOW policy (a security relaxation). For enrollment rollbacks, remove the ambient label/annotation (and SA reference if changing) first and wait for the workload rollout to finish, then remove any dedicated SA; the historical `15008`/link-local NetworkPolicy removal step applied only while those NetworkPolicies existed — Vikunja and authz have no NetworkPolicy today (#1835), so there is nothing to remove. A single combined revert removes those allowances while old ambient pods may still be serving. For full uninstall: unenroll all pods in reverse order (PR 5 authz, PR 3 Vikunja, PR 2 Envoy), remove child Applications (disable root-app selfHeal/auto-sync first if doing an emergency manual teardown), delete orphaned `ValidatingWebhookConfiguration/istiod-default-validator` before deleting istiod/namespace/CRDs, and recover stale CNI entries on any node before removing `/opt/cni/bin/istio-cni`. Base CRDs remain orphaned until manually deleted after unenrollment. |
 
 ## Rollout phases (one PR per phase)
 
 Each phase is a separate branch/PR based on current `origin/main` and must be
 green on CI before merge. No phase should be combined with another.
+
+**Historical note (post-rollout reconciliation):** the phase details below
+record what was actually executed and are kept as the audit trail. Where the
+post-rollout reconciliation section above applies, it supersedes the phase
+text: the Vikunja/authz NetworkPolicies no longer exist (#1835), removing a
+sole ALLOW policy now denies captured inbound traffic (fail-closed) rather
+than restoring default-allow, and `envoy-allow-all` plus the mesh-wide
+default deny are live.
 
 ### PR 1 — Deploy Istio ambient (nothing enrolled)
 
@@ -465,8 +563,11 @@ sources matching.
 
 **Rollback:** revert PR 4 only after PR 5 is reverted; while authz is
 unmeshed the revert is a no-op. Removing this sole ALLOW policy while an
-ambient authz is live restores default-allow (removes identity enforcement);
-it does not deny Envoy/Vikunja ingress.
+ambient authz is live **denies all captured authz inbound traffic
+(fail-closed)** under the mesh-wide default deny; it does not restore
+default-allow. Unmesh authz (remove the ambient label and roll out) before
+deleting the policy; removing `allow-nothing` itself is what restores
+default-allow (a security relaxation).
 
 ### PR 5 — Enroll python-envoy-authz pods
 
@@ -542,8 +643,9 @@ with no window where one peer rule is missing.
     HBONE; treat Calico as defense-in-depth for non-meshed/plaintext traffic
     unless PR 5/PR 6 evidence confirms its role for HBONE. If any negative probe
     unexpectedly succeeds, stop and investigate before proceeding; do not
-    remove the policy as a mitigation because removing the sole ALLOW policy
-    restores default-allow.
+    remove the policy as a mitigation, because removing the sole ALLOW policy
+    while authz is enrolled denies its captured inbound traffic (fail-closed)
+    under the mesh-wide default deny.
 - Other HTTPProxy routes remain healthy (`kubectl get httpproxy -A` statuses
   stay valid; spot-check an existing route with a valid client certificate
   where available), and no unrelated pods are disrupted.
@@ -555,7 +657,9 @@ Envoy and Vikunja working; the PR 4 policy becomes inert); then remove the
 `15008`/link-local NetworkPolicy additions; then delete the
 `python-envoy-authz` SA after the rollout. If reverting an ambient authz
 identity while the policy is still present, removal of all ambient pods makes
-it inert again; removing the policy itself later restores default-allow.
+it inert again; removing the policy itself later is then a no-op for the
+unmeshed workload (removing `allow-nothing` is what restores default-allow,
+a security relaxation).
 
 ### PR 6 — Add Vikunja AuthorizationPolicy
 
@@ -595,7 +699,8 @@ rules already admit their labels, so this policy is enforced immediately.
   evidence (`allow policies exist, but none allowed`) where available; direct
   non-Envoy/non-authz ingress remains blocked by Calico. If any negative test
   unexpectedly succeeds, stop and investigate; removing the sole ALLOW policy
-  restores default-allow rather than denying.
+  while Vikunja remains enrolled denies its captured inbound traffic
+  (fail-closed) rather than restoring default-allow.
 - Vikunja and authz pods remain Ready (probes pass), HTTPProxy statuses are
   healthy, and other Contour routes remain healthy.
 - Temporary probes that reuse a workload/Service selector label must run as
@@ -604,11 +709,14 @@ rules already admit their labels, so this policy is enforced immediately.
   cleanup; verify production controllers remain unchanged. Never print real
   certs, keys, or tokens.
 
-**Rollback:** revert PR 6 first. Removing the sole Vikunja ALLOW policy
-restores default-allow for meshed traffic (security relaxation, not a deny);
-the NetworkPolicy still limits HBONE `15008` ingress to Envoy/authz labels,
-and Envoy/authz remain enrolled. Continue strict reverse order PR 5 → 4 → 3
-→ 2 → 1 only after PR 6 is reverted.
+**Rollback:** revert PR 6 first. Under the live mesh-wide default deny,
+removing the sole Vikunja ALLOW policy while Vikunja remains enrolled denies
+all its captured inbound traffic (fail-closed, not a relaxation); unmesh
+Vikunja (ambient label removal plus rollout) before deleting the policy if
+default-allow behavior is wanted. Vikunja no longer has a NetworkPolicy
+(#1835), so no Calico rule restricts its ingress after that; Envoy/authz
+remain enrolled. Continue strict reverse order PR 5 → 4 → 3 → 2 → 1 only
+after PR 6 is reverted.
 
 ### PR 7 — Audit Vikunja stack for additional AuthorizationPolicies
 
@@ -662,16 +770,23 @@ components without a separate design/pr.
 - **Calico source spoofing (PR 3/PR 5):** upstream CNI README mentions
   `workloadSourceSpoofing: Any`, but Calico applies spoofing only to pods
   with `cni.projectcalico.org/allowedSourcePrefixes`; Istio 1.32.2 adds no
-  such annotation and no pods have it. PR 1 leaves Calico unchanged. Check
+  such annotation and no pods have it, so `workloadSourceSpoofing` stays at
+  its default (`Disabled`). PR 1 leaves Calico unchanged. Check
   enrolled pod annotations in PR 3 and PR 5; only if RPF/HBONE testing shows
-  actual packet drops, add `workloadSourceSpoofing: Any` and the narrow
-  `192.168.224.0/20` annotation together (not `0.0.0.0/0`), then record the
-  admission-restriction follow-up.
+  actual packet drops, add `workloadSourceSpoofing: Any` on
+  `FelixConfiguration/default` and the narrow `192.168.224.0/20` annotation
+  together (never `0.0.0.0/0`), then record the admission-restriction
+  follow-up. For HBONE traffic Calico's role is outer `15008`/label
+  admission only; record the denying layer rather than claiming Calico
+  inner-port enforcement.
 - **Envoy ingress outside Istio mTLS (PR 2):** Envoy accepts traffic from
   `envoy-lb` from outside the mesh, protected by Contour/application TLS and
-  client-certificate validation rather than Istio mTLS. Never attach an
-  `ALLOW` policy to Envoy or set namespace-wide STRICT; verify certless mTLS
-  route still returns `403` ext_authz denial (`x-envoy-response-flags: UAEX`).
+  client-certificate validation rather than Istio mTLS. Never attach a
+  restrictive `ALLOW` policy to Envoy or set namespace-wide STRICT; Envoy
+  keeps only the one-empty-rule `envoy-allow-all` required under the
+  mesh-wide default deny (its inbound bypass still accepts HBONE from meshed
+  callers). Verify certless mTLS route still returns `403` ext_authz denial
+  (`x-envoy-response-flags: UAEX`).
 - **Envoy ingress bypass / ztunnel dependency (PR 2):** Envoy enrolls with
   `ambient.istio.io/bypass-inbound-capture: "true"` (Alpha, boundary-ingress
   use case), so external inbound bypasses ztunnel while outbound to
@@ -705,7 +820,10 @@ components without a separate design/pr.
   NetworkPolicy `15008` rules only limit which labels can open HBONE, not
   the inner port. Do not enroll authz before PR 5; verify negative tests
   after PR 5. If a negative test unexpectedly succeeds, stop and revert
-  using strict reverse order.
+  using strict reverse order. (Historical: the interim NetworkPolicy port
+  isolation no longer exists — both NetworkPolicies were removed by #1835
+  and the AuthorizationPolicy is the sole ingress layer for each workload;
+  do not reintroduce an inner-port + `15008` pairing for meshed sources.)
 - **Istiod/CNI/ztunnel resource pressure:** watch node memory especially on
   control-plane nodes and `vmubtkube-a24`; the chosen requests/limits are
   intentionally below upstream defaults and ztunnel limits stay low for now
@@ -721,15 +839,25 @@ components without a separate design/pr.
   enforcement for it. Both the NetworkPolicy link-local allowance and the
   ambient policy exemption include this traffic; it is outside the ztunnel
   identity rules (the existing NetworkPolicy has the same exemption).
+- **Node untaint controller and fails-closed behavior:** istiod's node
+  untaint controller is enabled (#1832); it removes the
+  `cni.istio.io/not-ready` taint only once istio-cni and ztunnel are Ready
+  on a node (the controller never adds the taint; nodes register via kubelet
+  configuration managed outside this repo). If ztunnel is down on a node,
+  enrolled pods on that node fail closed; istio-cni runs with
+  `AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"` to repair residual
+  capture-rule loss after reboots, and kured drains nodes for planned
+  reboots.
 
 ## What's left to the builder
 
-- Apply the phase tasks in order, each as its own branch/PR, following the
-  exact resource names, ports, principals, labels, and values above.
-- Run the CI validations and live checks; record the actual commands/output
-  in PR descriptions. If any live check contradicts an assumption here
-  (especially port matching, NetworkPolicy source behavior, or CNI chaining),
-  stop and update this design before proceeding.
-- Complete the PR 7 audit and report whether any additional Vikunja-stack
-  AuthorizationPolicies are needed. Do not enroll Postgres or other
-  components in this work.
+**The original rollout is complete** (all phases executed and audited; see
+the post-rollout reconciliation section near the top). Nothing remains to
+build from this design. For future work, use the current guidance instead:
+
+- Follow the runbook "NetworkPolicy and AuthorizationPolicy pattern"
+  (`docs/istio-ambient-runbook.md`) and the reconciliation section above for
+  any new policy work.
+- CNPG enrollment: `docs/superpowers/specs/2026-12-21-istio-cnpg-default-design.md`.
+- Thanos enrollment: `docs/superpowers/specs/2026-12-21-istio-thanos-design.md`.
+- Runbook upkeep: `docs/istio-ambient-runbook.md`.
