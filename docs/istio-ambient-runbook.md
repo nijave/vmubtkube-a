@@ -488,11 +488,14 @@ dump — it contains workload certificates):
 ```bash
 ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
 kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+ZTPF=$!
+trap 'kill "$ZTPF" 2>/dev/null || true' EXIT
 curl -fsS http://127.0.0.1:15000/config_dump \
   | jq -r '.workloads[] | select(.namespace == "projectcontour" and .serviceAccount == "envoy") | [.name, .serviceAccount, .protocol] | @tsv'
 # Expected: 5 envoy rows, protocol HBONE. One dump serializes the cluster-wide
 # workload store, so any ztunnel pod should list all enrolled workloads.
-kill %1  # stop the port-forward when done
+kill "$ZTPF" 2>/dev/null || true
+trap - EXIT
 ```
 
 HBONE access-log / deny-log evidence (record identities and `dst.hbone_addr`,
@@ -908,9 +911,12 @@ kubectl -n default get pods -l cnpg.io/cluster=default \
 # output (it contains workload certificates)
 ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
 kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+ZTPF=$!
+trap 'kill "$ZTPF" 2>/dev/null || true' EXIT
 curl -fsS http://127.0.0.1:15000/config_dump \
   | jq -r '.workloads[] | select(.name == "default-1" or .name == "default-2") | [.name, .namespace, .serviceAccount, .protocol] | @tsv'
-kill %1
+kill "$ZTPF" 2>/dev/null || true
+trap - EXIT
 # Expected: default-1/default-2, namespace default, SA cnpg-default, HBONE.
 
 # ztunnel access / deny evidence (identities only, never certificates)
@@ -1061,7 +1067,7 @@ Enrolled across five rollout PRs — #1837 (pre-staged
 `docs/superpowers/specs/2026-12-21-istio-thanos-design.md`, plan
 `docs/superpowers/plans/2026-12-21-istio-thanos.md`). The Thanos audit PR 6 is
 this docs-only Phase 0 runbook PR (its initial audit landed as PR #1866 and
-is reconciled here), which changes no manifests. Audited read-only on
+is reconciled here), which changes no functional manifests. Audited read-only on
 2026-12-22T19:39–19:41Z and re-audited for Phase 0 on
 2026-12-22T20:26–20:38Z after PR #1864 merged (alert/KSM checks were re-run
 after PR #1871 merged). One policy layer per the
@@ -1311,9 +1317,12 @@ kubectl -n thanos get pods -o json | jq -r '.items[] | [.metadata.name, .spec.se
 # output (it contains workload certificates)
 ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
 kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+ZTPF=$!
+trap 'kill "$ZTPF" 2>/dev/null || true' EXIT
 curl -fsS http://127.0.0.1:15000/config_dump \
   | jq -r '.workloads[] | select(.namespace == "thanos") | [.name, .serviceAccount, .protocol] | @tsv' | sort
-kill %1
+kill "$ZTPF" 2>/dev/null || true
+trap - EXIT
 # Expected: 15 rows, protocol HBONE, SAs as in the table above.
 
 # ztunnel access / deny evidence (identities and dst.hbone_addr only, never
