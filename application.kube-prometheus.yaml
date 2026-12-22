@@ -45,6 +45,12 @@ spec:
           # database; downloaded at pod start from grafana.com.
           plugins:
             - grafana-clickhouse-datasource@4.23.4
+          # Admin credential comes from Bitwarden via ExternalSecret
+          # (grafana-admin-externalsecret.yaml). The chart's default password
+          # helper relies on Helm lookup, which returns empty under ArgoCD's
+          # helm template and re-randomizes the Secret on every render.
+          admin:
+            existingSecret: prom-grafana-admin
           # Password of the dedicated read-only `grafana` ClickHouse user
           # (hyperdx/clickhouse-grafana-credentials, mirrored into monitoring
           # by hyperdx-clickhouse-grafana-externalsecret.yaml). The datasource
