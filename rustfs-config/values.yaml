@@ -65,6 +65,10 @@ consumers:
     namespace: default
     access: readwrite
     resticSource: vikunja-data
+  volsync-web:
+    namespace: default
+    access: readwrite
+    resticSource: web-data
   volsync-immich:
     namespace: immich
     access: readwrite

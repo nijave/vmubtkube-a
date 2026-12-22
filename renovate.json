@@ -28,7 +28,7 @@
     },
     "managerFilePatterns": [
       "/^(fluentbit|immich|operators|papra|thanos|woodpecker)/.+\\.yaml$/",
-      "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|paseo|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snappymail|snmp-exporter|sonarr|unpackerr|vpa)\\.yaml$/",
+      "/^(cloudflared|cross-seed|deluge|external-dns|fluentbit-syslog|hyperdx-clickhouse|hyperdx-mongo|jellyfin|kubernetes-event-exporter|mumble|paseo|prowlarr|python-envoy-authz|radarr|reloader|rtorrent|sabnzbd|searxng|selfoss|snappymail|snmp-exporter|sonarr|unpackerr|vpa|web)\\.yaml$/",
       "/^application\\.hyperdx\\.yaml$/",
       "/^weknora/frontend\\.yaml$/",
       "/^vendored/contour/patch-.+\\.yaml$/"
