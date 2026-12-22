@@ -37,6 +37,14 @@
 #     ztunnel loss. kube-state-metrics runs two replicas, so its series are
 #     duplicated and the rule aggregates with min by (namespace, daemonset);
 #     absent() on istio_build{component="ztunnel"} catches total loss.
+#   - Added IstioPodNotCaptured: intent is declared only by pod or
+#     namespace istio.io/dataplane-mode labels (pod none opts out), and
+#     capture is the ambient.istio.io/redirection=enabled annotation written
+#     by istio-cni. Inputs come from the bounded kube-state-metrics label and
+#     annotation allowlists in application.kube-prometheus.yaml; pre-staged
+#     policies never declare intent, and hostNetwork/non-Running pods are
+#     ignored. A chart change that drops the intent label is not visible to
+#     this alert (accepted Phase 0 limitation; see runbook section 6).
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -196,3 +204,50 @@ spec:
               from Envoy to python-envoy-authz and Vikunja break, while Envoy
               can remain Ready on its inbound bypass. Check
               kubectl -n istio-system get ds ztunnel and the ztunnel pods.
+        # Capture alert: intent is declared only by a pod label or a
+        # namespace label (with a pod-level `istio.io/dataplane-mode: none`
+        # opt-out); pre-staged AuthorizationPolicies never declare intent.
+        # `ambient.istio.io/redirection: enabled` is written by istio-cni only
+        # on pods that were captured. KSM runs two replicas, so every input is
+        # reduced with max by (namespace, pod, uid) before matching to avoid
+        # many-to-many matches; hostNetwork and non-Running pods are ignored.
+        # A chart change that drops the intent label is not visible here
+        # (accepted Phase 0 limitation; see runbook section 6).
+        - alert: IstioPodNotCaptured
+          expr: >-
+            max by (namespace, pod) (
+              (
+                (
+                  max by (namespace, pod, uid) (kube_pod_status_phase{phase="Running"} == 1)
+                  * on(namespace, pod, uid) group_left()
+                    max by (namespace, pod, uid) (kube_pod_info{host_network="false"})
+                  * on(namespace, pod, uid) group_left()
+                    max by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="ambient"})
+                )
+                or
+                (
+                  max by (namespace, pod, uid) (kube_pod_status_phase{phase="Running"} == 1)
+                  * on(namespace, pod, uid) group_left()
+                    max by (namespace, pod, uid) (kube_pod_info{host_network="false"})
+                  * on(namespace) group_left()
+                    max by (namespace) (kube_namespace_labels{label_istio_io_dataplane_mode="ambient"})
+                  unless on(namespace, pod, uid)
+                    max by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="none"})
+                )
+              )
+              unless on(namespace, pod, uid)
+                max by (namespace, pod, uid) (kube_pod_annotations{annotation_ambient_istio_io_redirection="enabled"})
+            )
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is not captured by the ambient mesh."
+            description: >-
+              Pod {{ $labels.namespace }}/{{ $labels.pod }} declares ambient
+              intent through its pod or namespace label but lacks the
+              ambient.istio.io/redirection=enabled annotation set by
+              istio-cni, so it is outside ztunnel capture: traffic reaches it
+              without a mesh identity and its outbound calls fail principal-only
+              policies. Check the istio-cni pod logs on its node, recreate the
+              pod after capture works, and see docs/istio-ambient-runbook.md.
