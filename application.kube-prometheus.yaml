@@ -146,6 +146,15 @@ spec:
             enabled: true
         kube-state-metrics:
           replicas: 2
+          # Capture alert inputs only: bounded to the two ambient intent
+          # labels and the istio-cni redirection annotation (see
+          # istio-alerts.yaml). These metrics stay in local Prometheus for
+          # alert evaluation; remote write drops them below.
+          metricLabelsAllowlist:
+            - pods=[istio.io/dataplane-mode]
+            - namespaces=[istio.io/dataplane-mode]
+          metricAnnotationsAllowList:
+            - pods=[ambient.istio.io/redirection]
           # Altinity ClickHouseInstallation (CHI) state for the reconcile
           # alerts in clickhouse-operator-alerts.yaml. The operator sets no
           # observedGeneration, and status.status keeps its last value
@@ -405,6 +414,13 @@ spec:
                 - action: drop
                   sourceLabels: [__name__]
                   regex: 'kube_pod_(tolerations|status_reason)'
+                # Capture alert inputs (KSM pod/namespace labels and the
+                # istio-cni redirection annotation) are evaluated on local
+                # Prometheus; drop them from long-term storage like the other
+                # alert-only KSM detail above.
+                - action: drop
+                  sourceLabels: [__name__]
+                  regex: 'kube_(pod_(annotations|labels)|namespace_labels)'
                 # etcd gRPC method x code explosion. Scoped by job because
                 # ArgoCD and Thanos expose the same metric name and those
                 # stay. etcd alerting evaluates on local Prometheus.

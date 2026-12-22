@@ -378,3 +378,170 @@ tests:
             exp_annotations:
               summary: "Istio ztunnel has stopped reporting metrics."
               description: "No istio_build{component=\"ztunnel\"} series exists, so every ztunnel pod has disappeared from service discovery or cannot be scraped. Ambient HBONE traffic fails and outbound mesh calls from Envoy to python-envoy-authz and Vikunja break, while Envoy can remain Ready on its inbound bypass. Check kubectl -n istio-system get ds ztunnel and the ztunnel pods."
+
+  - name: pod label intent without redirection fires once despite duplicate KSM scrapes
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u1",phase="Running",instance="ksm-1"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u1",phase="Running",instance="ksm-2"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u1",host_network="false",instance="ksm-1"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u1",host_network="false",instance="ksm-2"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient",instance="ksm-1"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient",instance="ksm-2"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: IstioPodNotCaptured, exp_alerts: []}
+      - eval_time: 10m
+        alertname: IstioPodNotCaptured
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: app, pod: p1}
+            exp_annotations:
+              summary: "Pod app/p1 is not captured by the ambient mesh."
+              description: "Pod app/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
+
+  - name: captured pod stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u1",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u1",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+      - series: 'kube_pod_annotations{namespace="app",pod="p1",uid="u1",annotation_ambient_istio_io_redirection="enabled"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
+
+  - name: namespace label intent fires unless pod opts out
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns1",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="ns1",pod="p1",uid="u1",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="ns1",pod="p1",uid="u1",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="ns1",pod="p2",uid="u2",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="ns1",pod="p2",uid="u2",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="ns1",pod="p2",uid="u2",label_istio_io_dataplane_mode="none"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IstioPodNotCaptured
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns1, pod: p1}
+            exp_annotations:
+              summary: "Pod ns1/p1 is not captured by the ambient mesh."
+              description: "Pod ns1/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
+
+  - name: hostNetwork and completed pods stay quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app",pod="host",uid="u1",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="host",uid="u1",host_network="true"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="host",uid="u1",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="app",pod="done",uid="u2",phase="Succeeded"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="app",pod="done",uid="u2",phase="Running"}'
+        values: '0+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="done",uid="u2",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="done",uid="u2",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
+
+  - name: namespace label intent with captured pod stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns1",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="ns1",pod="p1",uid="u1",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="ns1",pod="p1",uid="u1",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_annotations{namespace="ns1",pod="p1",uid="u1",annotation_ambient_istio_io_redirection="enabled"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
+
+  - name: pod and namespace labels both declare intent and fire once
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns1",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="ns1",pod="p1",uid="u1",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="ns1",pod="p1",uid="u1",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="ns1",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IstioPodNotCaptured
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: ns1, pod: p1}
+            exp_annotations:
+              summary: "Pod ns1/p1 is not captured by the ambient mesh."
+              description: "Pod ns1/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
+
+  - name: pending ambient pod stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app",pod="pending",uid="u3",phase="Pending"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="app",pod="pending",uid="u3",phase="Running"}'
+        values: '0+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="pending",uid="u3",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="pending",uid="u3",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
+
+  - name: recreated pod with same name and new uid fires for the new pod
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u-old",phase="Succeeded"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u-old",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u-old",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+      - series: 'kube_pod_annotations{namespace="app",pod="p1",uid="u-old",annotation_ambient_istio_io_redirection="enabled"}'
+        values: '1+0x200'
+      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u-new",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u-new",host_network="false"}'
+        values: '1+0x200'
+      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u-new",label_istio_io_dataplane_mode="ambient"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IstioPodNotCaptured
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: app, pod: p1}
+            exp_annotations:
+              summary: "Pod app/p1 is not captured by the ambient mesh."
+              description: "Pod app/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
+
+  - name: policy pre-staged without label intent stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app",pod="p9",uid="u9",phase="Running"}'
+        values: '1+0x200'
+      - series: 'kube_pod_info{namespace="app",pod="p9",uid="u9",host_network="false"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
