@@ -24,21 +24,21 @@ spec:
       secretName: webhooks-somemissing-info-tls
   routes:
     - conditions:
-        - prefix: /
+        - prefix: /nic/update
+      pathRewritePolicy:
+        replacePrefix:
+          - prefix: /nic/update
+            replacement: /
       services:
-        - name: webhooks
+        - name: webhook-dyn-dnsimple
           port: 80
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: webhooks
-  namespace: default
-spec:
-  type: ExternalName
-  externalName: vmcent74docker.homelab.somemissing.info
-  ports:
-    - port: 80
-      targetPort: 80
-      protocol: TCP
+    - conditions:
+        - prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple
+      pathRewritePolicy:
+        replacePrefix:
+          - prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple
+            replacement: /
+      services:
+        - name: webhook-dyn-dnsimple
+          port: 80
 ---
