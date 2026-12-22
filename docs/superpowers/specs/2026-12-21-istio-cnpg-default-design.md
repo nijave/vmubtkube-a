@@ -82,9 +82,11 @@ keeping the CNPG operator and Prometheus unmeshed.
 ## Constraints and current state (2026-12-21)
 
 - CNPG operator **1.31.0**; `Cluster/default/default` has `instances: 2`,
-  `default-1` (primary) and `default-2` (replica), `primaryUpdateStrategy:
-  unsupervised`, `primaryUpdateMethod: restart`, and `enableSuperuserAccess:
-  true`. Pods use ServiceAccount `default` because the operator's default SA
+  `default-1` and `default-2` (one primary, one replica; the primary changes
+  across switchovers), `primaryUpdateStrategy: unsupervised`,
+  `primaryUpdateMethod: switchover` (changed from `restart` in #1836), and
+  `enableSuperuserAccess: true`. Pods use ServiceAccount `default` because
+  the operator's default SA
   name is the cluster name (`default`); `automountServiceAccountToken: false`
   and explicit projected `kube-api-access` are set on the live pods. Live
   probes are all HTTPS GET on port `8000` (`startupz`/`readyz`/`healthz`);
@@ -210,8 +212,11 @@ keeping the CNPG operator and Prometheus unmeshed.
    from existing pods; removing it therefore does not trigger another rollout
    and avoids ArgoCD selfHeal reverting a future manual restart to an old
    committed value. The rolling update restarts replicas first and the
-   primary last; `primaryUpdateMethod: restart` causes a brief primary
-   outage. Pre-stage NetworkPolicy + AuthorizationPolicy before this rollout.
+   primary last; under `primaryUpdateMethod: switchover`, CNPG promotes the
+   recreated replica and switches over only once its streaming replication is
+   active, then recreates the old primary. Expect a brief switchover/connection
+   reset, not an in-place primary restart. Pre-stage NetworkPolicy +
+   AuthorizationPolicy before this rollout.
 4. **Bootstrap Job enrollment**: update the existing ArgoCD hook Job in
    `application.vikunja.yaml` with pod template labels
    `app.kubernetes.io/component: vikunja-bootstrap` and
@@ -255,8 +260,13 @@ keeping the CNPG operator and Prometheus unmeshed.
    sync, and live verification before the next.
 8. **Rollback**: PR 3 → PR 1. PR 2 (dedicated SA) is permanent and is not
    reverted unless the CNPG cluster is recreated; keep `cnpg-default` and its
-   RoleBindings through any rollback. Removing the sole CNPG ALLOW policy
-   restores default-allow (security relaxation), not deny. Reverting PR 1
+   RoleBindings through any rollback. Because the mesh-wide default-deny
+   (`istio-system/allow-nothing`) applies to every enrolled workload, removing
+   the sole CNPG ALLOW policy while the pods are still enrolled denies their
+   captured inbound traffic (fail-closed), not default-allow. Complete the PR 3
+   label removal and rolling restart until all CNPG pods are unmeshed before
+   reverting PR 1 policies; removing `allow-nothing` itself would restore
+   default-allow (security relaxation). Reverting PR 1
    removes the CNPG NetworkPolicy/AuthorizationPolicy and returns the
    bootstrap Job to its prior non-ambient config; CNPG remains on
    `cnpg-default` but unmeshed. **After PR 2 merges, PR 1 is only partially
@@ -328,7 +338,8 @@ works; bootstrap Job hook succeeds; negative Job probes prove plaintext
 Vikunja/CNPG-labeled source is denied on 5432 and wrong-SA HBONE source is
 denied; ztunnel logs show allowed HBONE identities and policy rejections.
 Inventory inherited-label objects; verify pod `creationTimestamp`s immediately
-post-sync and record whether a primary-delete intervention was needed.
+post-sync and record whether a rollback/restart wedge intervention was
+needed; never delete the primary while no ready streaming replica exists.
 Replica restart/rejoin test passes; cleanup probes.
 
 **Rollback:** PR 3 cannot be rolled back by deleting the inherited ambient
@@ -368,9 +379,12 @@ replication, backup, metrics, and operator remain healthy; runbook updated.
   installing the SA in PR 1, verifying `can-i`/secret reads during rollout,
   and removing the old `default` subject after verification. Never revert
   `serviceAccountName` in place.
-- **Primary restart during rolling updates (PR 2/PR 3):** CNPG uses
-  `primaryUpdateMethod: restart`, so each rollout deletes/recreates the primary
-  after restarting replicas; expect brief DB connection resets. Take a fresh
+- **Primary switchover during rolling updates (PR 2/PR 3):** CNPG uses
+  `primaryUpdateMethod: switchover` (changed in #1836), so each rollout
+  promotes a recreated replica and switches over only after its streaming
+  replication is active (CNPG delays switchover when the target replica is not
+  connected), then recreates the old primary; expect a brief switchover/DB
+  connection reset rather than an in-place primary restart. Take a fresh
   backup / run in a maintenance window; verify replication, app reconnection,
   and backups afterwards. Do not roll both changes simultaneously if
   troubleshooting.
@@ -380,18 +394,22 @@ replication, backup, metrics, and operator remain healthy; runbook updated.
   Under in-pod CNI capture, a pod carrying the label is immediately treated as
   an HBONE destination even though the old pod has no in-pod capture or 15008
   listener. Breakage can therefore start at label-patch time, before the
-  primary restart: new DB connections fail, and a recreated replica may not
-  become Ready while the still-uncaptured-but-labelled primary cannot accept
-  streaming over HBONE, which can stall the rollout indefinitely. Reserve a
-  maintenance window sized for the whole sequence (label patch through both
-  recreated pods), watch pod `creationTimestamp`s immediately after merge to
-  confirm recreation actually started, and if the replica is recreated but
-  never Ready while the primary is not being restarted, break the wedge by
-  deleting the primary pod to force its recreation. Verify all old pods are
-  gone, new pods have CNI capture, ztunnel shows HBONE for both, and no
-  traffic is left on the old pod identity. For rollback, deleting the label
-  does not remove it from existing pods; trigger another rolling restart and
-  verify new pods are unlabelled.
+  replica is recreated and the switchover happens: new DB connections fail,
+  and a recreated replica may not become Ready while the still-uncaptured-but-
+  labelled primary cannot accept streaming over HBONE, which can stall the
+  rollout before switchover. Reserve a maintenance window sized for the whole
+  sequence (label patch through both recreated pods), watch pod
+  `creationTimestamp`s immediately after merge to confirm recreation actually
+  started, and do not delete the primary while no ready streaming replica
+  exists. If a recreated replica is not Ready, wait at least `startDelay`
+  (300s) plus WAL catch-up, inspect the replica/CNPG/ztunnel logs, and if
+  still wedged roll back enrollment (remove the ambient `inheritedMetadata`
+  label and trigger a fresh controlled restart with a new `restartedAt`
+  value) or recreate only the wedged replica. Verify all old pods are gone,
+  new pods have CNI capture, ztunnel shows HBONE for both, and no traffic is
+  left on the old pod identity. For rollback, deleting the label does not
+  remove it from existing pods; trigger another rolling restart and verify new
+  pods are unlabelled.
 - **Plaintext operator/Prometheus allowlist:** ambient ALLOW policies cannot
   authenticate plaintext, so rules on `8000` (operator) and `9187` (Prometheus)
   use `source.ipBlocks: 192.168.224.0/20`. NetworkPolicy restricts plaintext
