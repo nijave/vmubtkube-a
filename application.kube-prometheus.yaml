@@ -105,6 +105,13 @@ spec:
           sidecar:
             dashboards:
               reloadURL: https://grafana.k8s.somemissing.info/api/admin/provisioning/dashboards/reload
+              # Honor the grafana_dashboard_folder annotation on dashboard
+              # ConfigMaps and let Grafana mirror the sidecar's folder
+              # subdirectories. Without these two settings the annotation is
+              # ignored and every file-provisioned dashboard lands in General.
+              folderAnnotation: grafana_dashboard_folder
+              provider:
+                foldersFromFilesStructure: true
             datasources:
               reloadURL: https://grafana.k8s.somemissing.info/api/admin/provisioning/datasources/reload
               url: http://thanos-query.thanos.svc.cluster.local.:9090
