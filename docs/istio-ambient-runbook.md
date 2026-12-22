@@ -232,8 +232,8 @@ rules plus the unmeshed operator `8000`, Prometheus `9187`, and link-local
 policies: `immich-postgres`, `immich-server`, `weknora-frontend`,
 `weknora-postgres`, and the seven transitional Thanos policies. Vikunja and
 `python-envoy-authz` have none. NetworkPolicies for currently unmeshed
-namespaces/apps (argocd, monitoring, nats, papra, rustfs, sleep-analyzer,
-woodpecker) are unchanged.
+workloads (live: five in `argocd`, `monitoring/otel-agent-trace-connector`,
+nats, papra, rustfs, sleep-analyzer, woodpecker) are unchanged.
 
 `169.254.7.127/32` is Istio's link-local SNAT address for host-network/kubelet
 probe traffic, which bypasses ztunnel identity enforcement. A workload that
@@ -752,9 +752,11 @@ Vikunja labels and the `default` ServiceAccount —
 - **ambient HBONE with Vikunja labels + `default` SA**: expect the
   destination ztunnel to log `allow policies exist, but none allowed` with
   source identity `spiffe://cluster.local/ns/default/sa/default`;
-- **non-ambient plaintext with Vikunja labels + `default` SA**: expect the
-  Postgres SSLRequest to get `reply_bytes=0` (connection closed) or record
-  the actual ztunnel denial lines (plaintext carries no source identity).
+- **non-ambient plaintext with Vikunja labels + `default` SA**: the
+  narrowed NetworkPolicy no longer admits plaintext `5432` from this source,
+  so expect the Postgres SSLRequest to get `reply_bytes=0` (or timeout) at
+  the Calico layer; observe the actual denial layer rather than assuming a
+  ztunnel log (plaintext carries no source identity).
 
 Use the reusable helper (`/tmp/istio-probe-job.sh`, "Temporary probe Job
 helper" in `docs/superpowers/plans/2026-12-20-istio-ambient.md`) with a
@@ -823,6 +825,7 @@ policies/bootstrap-Job changes of PR 1 if desired.
   `prometheus-ext` in `monitoring`; only `prom-kp-prometheus` selects the
   Postgres PodMonitor today, and the PodCIDR `ipBlock` is shared. Keep both
   layers consistent; do not add a from-less `8000`/`9187` rule.
-- **WeKnora stays unmeshed**: the `weknora` CNPG cluster remains out of the
-  mesh with a different policy model; do not align the two clusters without
-  a separate design.
+- **WeKnora's CNPG cluster stays unmeshed**: unlike the four ambient WeKnora
+  app pods, the `weknora` CNPG instances remain out of the mesh with a
+  different policy model; do not align the two clusters without a separate
+  design.
