@@ -1,6 +1,6 @@
 # Enroll the Thanos stack in Istio ambient — design
 
-Status: PR 1–PR 2 merged; PR 3–PR 6 pending. Reconciled 2026-12-21 with the current `docs/istio-ambient-runbook.md` policy guidance.
+Status (2026-12-22): PRs 1–5 merged and live-verified (#1837 policies, #1842 query/router, #1844 store/compact/controller, #1850 ingestors, #1864 memcached); PR 6 audit recorded in `docs/istio-ambient-runbook.md` §8 (PR #1866). Reconciled 2026-12-21 with the current `docs/istio-ambient-runbook.md` policy guidance.
 
 ## Purpose
 

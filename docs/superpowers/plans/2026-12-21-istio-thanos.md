@@ -10,8 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-21-istio-thanos-design.md`
 
-> **Status (2026-12-21):** PR 1 and PR 2 are merged and verified (policy
-> pre-stage; query/router enrollment); PR 3–PR 6 are pending. The plan
+> **Status (2026-12-22):** PRs 1–5 are merged and live-verified (#1837
+> policies, #1842 query/router, #1844 store/compact/controller, #1850
+> ingestors, #1864 memcached); PR 6 audit is recorded in
+> `docs/istio-ambient-runbook.md` §8 (PR #1866). The plan
 > follows the current runbook "NetworkPolicy and AuthorizationPolicy
 > pattern" (`docs/istio-ambient-runbook.md`): mesh-wide
 > `AuthorizationPolicy/allow-nothing` default deny live,
@@ -58,7 +60,7 @@
 - Consumes: existing `thanos` Services/pods/selectors and label set; existing Istio 1.32.2 CRDs; no enrollment yet.
 - Produces: seven transitional NetworkPolicies (no `thanos-query` NetworkPolicy) and eight AuthorizationPolicies (`<name>-allow`) in namespace `thanos`; later tasks add pod labels only.
 
-- [ ] **Step 1: Create branch from current `origin/main` and capture baseline**
+- [x] **Step 1: Create branch from current `origin/main` and capture baseline**
 
 ```bash
 git fetch origin
@@ -89,7 +91,7 @@ kubectl -n thanos logs deploy/thanos-receive-router --since=10m | tail -30
 ```
 Also record router remote-write source connections from both router pods (`/proc/net/tcp6` parsing or `ss`/metrics), store/memcached connection counts, and Prometheus Thanos targets (`up` for thanos-compact/query/receive-ingestor/receive-router/store/receive-controller and memcached metrics). Expected baseline: query API ready; all three tenant queries return data (up to Prometheus retention); Prometheus labels and `up` targets present; router accepts connections from 2 kube-prometheus pods, 2 prometheus-ext pods, 2 otel-agent-trace-connector pods, and the SNATed docker01 source inside `192.168.224.0/20` (`192.168.231.192` observed). Also confirm query/router logs show no unexpected inbound gRPC `10901` callers (none expected; `10901` has no allow rule from PR 1 onward). If no consistent baseline exists, stop and report before applying policies.
 
-- [ ] **Step 2: Create `thanos/networkpolicies.yaml`**
+- [x] **Step 2: Create `thanos/networkpolicies.yaml`**
 
 Write exactly these seven transitional Ingress-only policies. Following the current runbook "NetworkPolicy and AuthorizationPolicy pattern" (#1833/#1834/#1835), they select only ambient-labeled destination pods (`istio.io/dataplane-mode: ambient` plus workload labels), remain only because the unmeshed Prometheus metrics scrape `ipBlock` caller is narrowed by the monitoring selector (plus router's PodCIDR `19291` path while its NetworkPolicy exists), and allow kubelet probes plus HBONE outer `15008` from intended meshed internal peers. `thanos-query` has no NetworkPolicy (one-policy-layer pattern: its PodCIDR-wide `9090` boundary rule cannot be narrowed by a source selector). Inner `10901`/`11211` allowlists stay in AuthorizationPolicy only; no egress restrictions, no from-less rules.
 
@@ -378,7 +380,7 @@ spec:
           port: 9150
 ```
 
-- [ ] **Step 3: Create `thanos/istio-authorizationpolicies.yaml`**
+- [x] **Step 3: Create `thanos/istio-authorizationpolicies.yaml`**
 
 Write exactly these eight ALLOW policies. Keep principal rules on internal application ports and PodCIDR ipBlock rules only on plaintext boundary/metrics ports; no ipBlock on `10901` or `11211`; no `15008` in Istio policy (Istio matches inner workload ports).
 
@@ -590,7 +592,7 @@ spec:
               - "9150"
 ```
 
-- [ ] **Step 4: Stage explicit paths, assert rules, and validate**
+- [x] **Step 4: Stage explicit paths, assert rules, and validate**
 
 ```bash
 git add thanos/networkpolicies.yaml thanos/istio-authorizationpolicies.yaml
@@ -611,7 +613,7 @@ sh .ci/validate-pluto.sh
 ```
 Expected: 7 NetworkPolicies (and 0 `thanos-query` NetworkPolicies); zero from-less rules; selector-key set only `app.kubernetes.io/component|instance|name|istio.io/dataplane-mode`; all 7 NetworkPolicies select `istio.io/dataplane-mode: ambient`; exactly 5 ingress rules contain `15008` (query-source rules for store/ingestor, router-source rule for ingestor, store-source rules for both memcached); zero NetworkPolicy rules expose inner `10901`; `11211` in NetworkPolicy only appears for link-local `169.254.7.127/32` probes; 8 AuthorizationPolicies; AuthorizationPolicy ipBlock ports set is exactly `{9090,19291,10902,8080,9150}` and never includes `10901`/`11211`; principal ports set is exactly `{10901,11211}`; validation scripts exit 0. Stage explicit files again (or keep staged) for any validator rerun.
 
-- [ ] **Step 5: Commit, push, and open PR 1**
+- [x] **Step 5: Commit, push, and open PR 1**
 
 ```bash
 git diff --cached --check
@@ -622,7 +624,7 @@ gh pr create --base main --head feat/istio-thanos-prestage \
   --body "Adds 7 transitional NetworkPolicies (ambient destination selector; monitoring Prometheus metrics source narrowing, router PodCIDR remote-write path, probes, HBONE outer 15008; no thanos-query NetworkPolicy) and 8 ALLOW AuthorizationPolicies (the only access policy for meshed workloads) for the Thanos namespace (query, router, 5 ingestors, store, compact, receive-controller, both memcached caches), following docs/istio-ambient-runbook.md NetworkPolicy and AuthorizationPolicy pattern. No Thanos pod is enrolled; both policy sets are inert until enrollment because NetworkPolicies select ambient-labeled pods and AuthorizationPolicies target unmeshed pods. Unmeshed Prometheus/Grafana/OTel/external docker01 flows are preserved via monitoring selectors, PodCIDR ipBlocks on plaintext ports, and link-local probe rules. Spec: docs/superpowers/specs/2026-12-21-istio-thanos-design.md"
 ```
 
-- [ ] **Step 6: Post-merge live verification while all pods remain unmeshed**
+- [x] **Step 6: Post-merge live verification while all pods remain unmeshed**
 
 Wait for root ArgoCD app `vmubtkube-a` and child `thanos` app Synced/Healthy. Run:
 
@@ -665,7 +667,7 @@ Expected: no ambient Thanos pods; all 7 policies report selector `ambient` and 0
 - Consumes: Task 1 policies; existing query/router Deployments/HPA/PDBs/Services and SAs.
 - Produces: meshed `thanos-query-*` and `thanos-receive-router-*` pods; outbound to unmeshed store/ingestors remains plaintext passthrough; inbound plaintext boundary traffic allowed by PodCIDR ipBlocks.
 
-- [ ] **Step 1: Branch from `origin/main` after PR 1 and capture pre-enrollment evidence**
+- [x] **Step 1: Branch from `origin/main` after PR 1 and capture pre-enrollment evidence**
 
 ```bash
 git fetch origin
@@ -677,7 +679,7 @@ kubectl -n thanos logs deploy/thanos-query --since=10m | tail -30
 ```
 Expected: only query/router workloads are in scope; policies exist and are accepted; query logs show normal connections to store/ingestors, with no unexpected inbound gRPC `10901` callers. Confirm baseline remote-write freshness (tenants) and query API still work.
 
-- [ ] **Step 2: Add ambient label and disable unused API token on query and router**
+- [x] **Step 2: Add ambient label and disable unused API token on query and router**
 
 In `thanos/thanos-query-deployment.yaml`, add the ambient label to `spec.template.metadata.labels` and add `automountServiceAccountToken: false` to `spec.template.spec`:
 
@@ -711,7 +713,7 @@ In `thanos/thanos-receive-router-deployment.yaml`, add the same to its pod templ
 
 Preserve all existing labels, selectors, args, env, resources, probes, serviceAccountName, HPA/PDB, and volumes. Do not add `ambient.istio.io/bypass-inbound-capture`; these are not ingress gateways and must keep inbound capture for policy enforcement.
 
-- [ ] **Step 3: Stage, assert, validate, commit, and open PR 2**
+- [x] **Step 3: Stage, assert, validate, commit, and open PR 2**
 
 ```bash
 git add thanos/thanos-query-deployment.yaml thanos/thanos-receive-router-deployment.yaml
@@ -730,7 +732,7 @@ gh pr create --base main --head feat/istio-thanos-enroll-boundary \
 ```
 Expected: assertions show `ambient`, `false`, and expected SAs; validators exit 0.
 
-- [ ] **Step 4: Post-merge live verification for PR 2**
+- [x] **Step 4: Post-merge live verification for PR 2**
 
 Wait for ArgoCD sync and both Deployments to roll out (`kubectl -n thanos rollout status deploy/thanos-query` and `deploy/thanos-receive-router`). Run:
 
@@ -759,7 +761,7 @@ Create Job-owned negative probes (use helper; cleanup each):
 - Plaintext non-ambient probe attempting query `10901`: query has no NetworkPolicy; expected denied by ztunnel `thanos-query-allow` (destination ztunnel denial log expected).
 - Plaintext non-ambient probe attempting router `10901`: expected denied by Calico NetworkPolicy (no `10901` rule/ipBlock; no ztunnel denial log expected). Verify no probe Jobs remain; remember `time_connect` is not evidence—inspect the actual probe failure and recorded layer.
 
-- [ ] **Step 5: Rollback instructions (only after later PRs are reverted)**
+- [x] **Step 5: Rollback instructions (only after later PRs are reverted)**
 
 If rollback is required before PR 3 lands: remove the `istio.io/dataplane-mode: ambient` labels and `automountServiceAccountToken` additions from both manifests (or revert PR 2), wait for both Deployments to be fully unmeshed, and verify query API/Grafana/LAN/remote write and Prometheus scrape still work because removing the ambient label unselects router from its NetworkPolicy (query has none) and AuthorizationPolicies are inert while unmeshed. Keep Task 1 policies until all later workloads are also unmeshed. Do not delete SAs or policies while later PRs remain live. Note: if rollback is done by deleting `thanos-query-allow` without unenrolling query, mesh-wide `allow-nothing` would deny query traffic; unenroll first.
 
@@ -778,7 +780,7 @@ If rollback is required before PR 3 lands: remove the `istio.io/dataplane-mode: 
 - Consumes: Task 2 meshed query/router; Task 1 policies; existing store/compact/controller StatefulSets/Deployment and SAs.
 - Produces: meshed store/compact/controller pods; HBONE query→store (outer `15008` allowed by NetworkPolicy only for new ambient store pods; inner `10901` allowed by AuthorizationPolicy principal `thanos-query`); old unmeshed store pods stay unselected and accept plaintext during rollout; store→memcached remains plaintext passthrough while memcached unmeshed; controller API access remains functional.
 
-- [ ] **Step 1: Branch from `origin/main` after PR 2 and capture pre-checks**
+- [x] **Step 1: Branch from `origin/main` after PR 2 and capture pre-checks**
 
 ```bash
 git fetch origin
@@ -790,7 +792,7 @@ kubectl -n thanos logs deploy/thanos-receive-controller --since=10m | tail -30
 ```
 Expected: query/router meshed from PR 2; store has connections from query on `10901`; compact has only Prometheus/Otel activity; controller API logs healthy and ConfigMap `thanos-receive-generated` exists; no unexpected inbound store/compact/controller callers. Record store/memcached established connection count (~150–180 per store) and cache metrics baseline.
 
-- [ ] **Step 2: Edit the three manifests**
+- [x] **Step 2: Edit the three manifests**
 
 In `thanos/thanos-store-statefulSet.yaml` add to `spec.template.metadata.labels`:
 
@@ -810,7 +812,7 @@ In `thanos/thanos-receive-controller-deploy.yaml` add only:
 ```
 to `spec.template.metadata.labels`; do **not** set `automountServiceAccountToken: false` on the controller because it needs the SA token for Kubernetes API watch/ConfigMap updates. Preserve existing `serviceAccount: thanos-receive-controller`, args, image, and port.
 
-- [ ] **Step 3: Stage, assert, validate, commit, and open PR 3**
+- [x] **Step 3: Stage, assert, validate, commit, and open PR 3**
 
 ```bash
 git add thanos/thanos-store-statefulSet.yaml thanos/thanos-compact-statefulSet.yaml thanos/thanos-receive-controller-deploy.yaml
@@ -830,7 +832,7 @@ gh pr create --base main --head feat/istio-thanos-enroll-storage \
 ```
 Expected: assertions show `ambient`, automount false for store/compact, controller automount unset/not false and legacy `serviceAccount` value `thanos-receive-controller` (SA token retained); validators exit 0.
 
-- [ ] **Step 4: Post-merge live verification for PR 3**
+- [x] **Step 4: Post-merge live verification for PR 3**
 
 Wait for ArgoCD sync and rollouts of `statefulset/thanos-store`, `statefulset/thanos-compact`, `deployment/thanos-receive-controller`. Verify:
 
@@ -864,7 +866,7 @@ Negative probes (Job-owned, cleanup; create Jobs in namespace `thanos` with the 
 - Non-ambient plaintext Job in `thanos` with query labels (without the ambient label) attempting store `10901`: destination store NetworkPolicy selects the ambient store pods and has no `10901` rule; expected denied by Calico NetworkPolicy (no ztunnel denial log expected); record the denying layer and verify no probe Jobs remain.
 - Non-monitoring probe (not in monitoring namespace with Prometheus labels) targeting compact/controller `10902`/`8080`: expected denied by NetworkPolicy (Calico) because only monitoring Prometheus or link-local is allowed; no ztunnel log expected; clean up.
 
-- [ ] **Step 5: Rollback instructions**
+- [x] **Step 5: Rollback instructions**
 
 Remove ambient labels/automount additions from store, compact, and controller manifests (or revert PR 3), wait for StatefulSet/Deployment rollouts to finish with unmeshed pods, and verify query→store plaintext `10901` works because removing ambient labels unselects store/compact/controller from NetworkPolicies while AuthorizationPolicies are inert, compact/scrape/controller API work, and store→memcached remains plaintext. Keep Task 1 policies until all later workloads are unmeshed. Do not remove SAs or controller token.
 
@@ -881,7 +883,7 @@ Remove ambient labels/automount additions from store, compact, and controller ma
 - Consumes: Task 2 query/router meshed; Task 3 store/compact/controller meshed; Task 1 ingestor NetworkPolicy/AuthorizationPolicy; existing ingestor StatefulSet/PVC/SAs.
 - Produces: all five ingestor pods ambient with SA `thanos-receive-ingestor`; query/router→ingestor becomes HBONE (NetworkPolicy allows outer `15008` only for selected ambient ingestor pods; inner `10901` allowed by AuthorizationPolicy query/router principals); old unmeshed ingestor pods stay unselected and accept plaintext during rollout; ingestors have no memcached client; router remote write, S3, and query reads preserved.
 
-- [ ] **Step 1: Branch from `origin/main` after PR 3 and verify no peer traffic**
+- [x] **Step 1: Branch from `origin/main` after PR 3 and verify no peer traffic**
 
 ```bash
 git fetch origin
@@ -896,7 +898,7 @@ kubectl -n thanos get authorizationpolicy thanos-receive-ingestor-default-allow 
 ```
 Expected: all 5 ingestor pods non-ambient; established connections only to monitoring Prometheus (transient), query/router (peer-to-peer none), and outbound OTel; policy accepted. Confirm baseline tenant freshness and per-ingestor TSDB metrics via Prometheus (`prometheus_tsdb_head_series` for all 5 pods) and inspect router connections to all 5 ingestors. If any ingestor↔ingestor traffic is found, stop and amend the spec/policy rather than broadening.
 
-- [ ] **Step 2: Add ambient label and automount false**
+- [x] **Step 2: Add ambient label and automount false**
 
 In `thanos/thanos-receive-ingestor-default-statefulSet.yaml`, add to `spec.template.metadata.labels`:
 ```yaml
@@ -908,7 +910,7 @@ and add under `spec.template.spec`:
 ```
 Preserve existing pod labels/controller.receive.thanos.io labels, all args/env/resources/probes, PVC templates, `serviceAccountName: thanos-receive-ingestor`, and security context.
 
-- [ ] **Step 3: Stage, assert, validate, commit, open PR 4**
+- [x] **Step 3: Stage, assert, validate, commit, open PR 4**
 
 ```bash
 git add thanos/thanos-receive-ingestor-default-statefulSet.yaml
@@ -925,7 +927,7 @@ gh pr create --base main --head feat/istio-thanos-enroll-ingestors \
 ```
 Expected assertions `ambient`, `false`, `thanos-receive-ingestor`; validators exit 0.
 
-- [ ] **Step 4: Post-merge live verification for PR 4**
+- [x] **Step 4: Post-merge live verification for PR 4**
 
 Wait for StatefulSet rollout (all 5 pods recreated; RollingUpdate is still reverse ordinal one at a time — `podManagementPolicy: Parallel` affects scaling only; each pod has `terminationGracePeriodSeconds: 900` and startupProbe up to 15m, so allow time; watch readiness; a `rollout status` timeout means re-check pod states/events, not force-delete; do not force delete old pods unless rollout wedges after label patch — record pod creation timestamps). Verify:
 
@@ -968,7 +970,7 @@ kill "$PF"
 ```
 Expected: port-forward reaches the ambient ingestor's `19291` endpoint via kubelet/CRI bypass (no permanent `19291` NetworkPolicy/AuthorizationPolicy rule). If blocked, record the actual failure and do not add a permanent `19291` allow rule; document a temporary measurement fallback (e.g., `kubectl exec` or temporary scoped rule) in the PR 6 runbook.
 
-- [ ] **Step 5: Rollback instructions**
+- [x] **Step 5: Rollback instructions**
 
 Remove the ambient label and `automountServiceAccountToken: false` from the ingestor StatefulSet (or revert PR 4), wait for all 5 StatefulSet pods to roll back unmeshed, and verify query/router plaintext `10901` works because removing ambient labels unselects ingestor pods from NetworkPolicy while AuthorizationPolicies are inert, remote write/query/S3/Prometheus/probes work. Keep Task 1 policies until after PR 5/PR 3/PR 2 rollback completes. Never revert Task 2 or Task 3 while ingestors remain ambient.
 
@@ -986,7 +988,7 @@ Remove the ambient label and `automountServiceAccountToken: false` from the inge
 - Consumes: Task 1 memcached NetworkPolicy/AuthorizationPolicy; Task 3 store already meshed; existing memcached Helm releases/SAs/ServiceMonitors; `cloudpirates/memcached` 0.14.15 supports `podLabels`.
 - Produces: both memcached Deployments ambient with their existing chart SAs; store→memcached becomes HBONE (NetworkPolicy allows outer `15008` only for selected ambient cache pods; inner `11211` allowed by AuthorizationPolicy principal `thanos-store`); old unmeshed caches stay unselected and accept plaintext during rollout.
 
-- [ ] **Step 1: Branch from `origin/main` after PR 4 and baseline caches**
+- [x] **Step 1: Branch from `origin/main` after PR 4 and baseline caches**
 
 ```bash
 git fetch origin
@@ -998,7 +1000,7 @@ helm show values oci://registry-1.docker.io/cloudpirates/memcached --version 0.1
 ```
 Expected: two memcached Deployments/pods non-ambient with existing SAs; chart values show `podLabels: {}`; no other memcached clients; store connections present; baseline cache metrics/Prometheus `up` recorded. Confirm `automountServiceAccountToken: false` on live pods (chart default).
 
-- [ ] **Step 2: Add chart `podLabels` to both Applications**
+- [x] **Step 2: Add chart `podLabels` to both Applications**
 
 In `application.thanos-caching-bucket.yaml` under `spec.source.helm.valuesObject` add:
 ```yaml
@@ -1007,7 +1009,7 @@ In `application.thanos-caching-bucket.yaml` under `spec.source.helm.valuesObject
 ```
 In `application.thanos-index-cache.yaml` under `spec.source.helm.valuesObject` add the same top-level key (preserve `service`, `config`, `resources`, `pdb`, `metrics`, releases, and targetRevision). Do not change `serviceAccount` settings or chart version.
 
-- [ ] **Step 3: Stage, assert, validate, commit, and open PR 5**
+- [x] **Step 3: Stage, assert, validate, commit, and open PR 5**
 
 ```bash
 git add application.thanos-caching-bucket.yaml application.thanos-index-cache.yaml
@@ -1028,7 +1030,7 @@ gh pr create --base main --head feat/istio-thanos-enroll-memcached \
 ```
 Expected: `valuesObject.podLabels` ambient on both; validators pass (or documented local known Helm-only failure); chart renders ambient pod template labels.
 
-- [ ] **Step 4: Post-merge live verification for PR 5**
+- [x] **Step 4: Post-merge live verification for PR 5**
 
 Wait for both ArgoCD apps (`thanos-bucket-memcached`, `thanos-index-memcached`) to sync and both Deployments to roll out. Verify:
 
@@ -1056,7 +1058,7 @@ Negative probes (Job-owned, cleanup; create Jobs in namespace `thanos` with stor
 - Non-ambient plaintext Job in `thanos` with store labels (without the ambient label) attempting memcached `11211`: destination cache NetworkPolicy selects ambient pods and has no `11211` rule; expected denied by Calico NetworkPolicy (no ztunnel denial log expected); record layer and clean up.
 - Non-monitoring probe (not in monitoring namespace with Prometheus labels) attempting memcached metrics `9150`: expected denied by NetworkPolicy (only monitoring Prometheus or link-local); no ztunnel log expected; check cleanup.
 
-- [ ] **Step 5: Rollback instructions**
+- [x] **Step 5: Rollback instructions**
 
 Remove `podLabels` from both Application manifests (or revert PR 5), wait for both Deployments to roll back to unmeshed pods, and verify store→memcached plaintext `11211` works because removing ambient labels unselects cache pods from NetworkPolicy while AuthorizationPolicies are inert, cache metrics/probes, and query reads. Keep Task 1 policies until PR 4/PR 3/PR 2 are rolled back. Do not touch chart SAs.
 
@@ -1073,7 +1075,7 @@ Remove `podLabels` from both Application manifests (or revert PR 5), wait for bo
 - Consumes: live cluster state after PRs 1–5 and all previous verification outputs.
 - Produces: runbook sections for Thanos enrollment, policies, observed traffic matrix, validation commands, rollback, and operational notes. No manifest changes.
 
-- [ ] **Step 1: Branch from `origin/main` after PR 5 and capture the live audit**
+- [x] **Step 1: Branch from `origin/main` after PR 5 and capture the live audit**
 
 ```bash
 git fetch origin
@@ -1093,7 +1095,7 @@ kill "$ZTPF"
 ```
 Also collect ztunnel access/deny logs for Thanos identities, `/proc/net/tcp{,6}` connection evidence from router/query/store/ingestors/memcached pods (record only addresses/ports; never print certificates), and fresh Prometheus/Thanos query results for all tenants and `up` jobs. Verify all 7 NetworkPolicies select `istio.io/dataplane-mode: ambient` and cover only transitional metrics source narrowing, probes, outer `15008`, and router boundary flows (no inner `10901`/`11211`, no `thanos-query` NetworkPolicy). Expected: no ambient pods beyond the previously documented enrollments (Vikunja stack, immich, weknora, and any CNPG pods already enrolled) plus the 8 Thanos workload kinds (compare against the baseline ambient-pod list); every AuthorizationPolicy has `ZtunnelAccepted=True`; ztunnel workload store has all current Thanos pods HBONE with expected SAs; no unexpected callers/identities; all production flows green. If any unexpected caller/denial appears, stop and report; do not edit manifests in this doc PR.
 
-- [ ] **Step 2: Update `docs/istio-ambient-runbook.md`**
+- [x] **Step 2: Update `docs/istio-ambient-runbook.md`**
 
 Add Thanos sections following the existing runbook style:
 - Enrolled workloads table: all 8 kinds with namespace/workload, current pod counts, ServiceAccounts/SPIFFE identities, automation notes (automount false for query/router/ingestor/store/compact/memcached; controller token retained); no namespace enrollments/waypoints/Gateway API.
@@ -1105,7 +1107,7 @@ Add Thanos sections following the existing runbook style:
 - Validation commands: `kubectl -n thanos get pods -o json` identity/automount check, ztunnel workload dump (never full dump), ztunnel access/deny log filters, Prometheus/Thanos tenant freshness, Prometheus targets `up`, Job-owned negative probe procedure (never bare Pods, never print secrets).
 - Rollback/operational notes: strict reverse order PR 5 → PR 4 → PR 3 → PR 2 → PR 1; enrollment rollback removes label/chart `podLabels` (which also unselects pods from ambient-scoped NetworkPolicies) and waits for rollout, keeping policies until all workloads unenrolled; because mesh-wide `allow-nothing` is live, removing a workload's sole ALLOW policy while it remains ambient denies traffic instead of restoring default-allow, while removing `allow-nothing` itself restores default-allow for enrolled workloads without their own ALLOW policy (security relaxation); no SA migration; ztunnel resource watch; follow-up candidates (external-dns hostname + cert-manager TLS/auth for query/remote-write per the current policy pattern, using the default mTLS pattern + dnsimple CNAME if published under `apps`; enroll monitoring/Grafana/OTel clients to replace PodCIDR ipBlocks; authenticated remote-write ingress via Contour/proxy; avoid broadening query/router plaintext).
 
-- [ ] **Step 3: Commit, push, and open PR 6**
+- [x] **Step 3: Commit, push, and open PR 6**
 
 ```bash
 git add docs/istio-ambient-runbook.md
