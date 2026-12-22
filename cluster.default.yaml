@@ -33,10 +33,10 @@ metadata:
 stringData:
   username: postgres
 ---
-# Dedicated identity for the CNPG default cluster workload (pre-staged; the
-# Cluster still uses its generated default SA until spec.serviceAccountName
-# is set). Not automounted: CNPG projects an explicit kube-api-access token
-# into the instance pods (instance manager and plugin call the API).
+# Dedicated identity for the CNPG default cluster workload. Pre-staged before
+# spec.serviceAccountName referenced it (that field is immutable once set).
+# Not automounted: CNPG projects an explicit kube-api-access token into the
+# instance pods (instance manager and plugin call the API).
 apiVersion: v1
 kind: ServiceAccount
 metadata:

@@ -1,6 +1,6 @@
 # Enroll the default CloudNativePG Postgres cluster in Istio ambient — design
 
-Status: PRs 1–3 implemented; PR 4 (audit, NetworkPolicy alignment, runbook) pending. Reconciled 2026-12-21 with the current `docs/istio-ambient-runbook.md` policy guidance.
+Status: PRs 1–4 implemented and merged; PR 4 audited traffic, narrowed `NetworkPolicy/cnpg-default`, removed the rollout-only `restartedAt` annotation, and updated `docs/istio-ambient-runbook.md`. Reconciled 2026-12-21 with the current `docs/istio-ambient-runbook.md` policy guidance.
 
 ## Purpose
 
