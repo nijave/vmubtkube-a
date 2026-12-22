@@ -37,7 +37,7 @@ existing hostname/IP, certificate, and 38 GiB data volume unchanged.
   self-signed certificate and key; anonymous pulls/pushes and delete-enabled
   behavior unchanged.
 - Reuse the existing 250 GiB `docker-data01` disk (38 GiB registry data, 88
-  repositories, 346 tags) with no bulk copy; keep the existing wyng 4-hour
+  repositories, recorded tag inventory) with no bulk copy; keep the existing wyng 4-hour
   backup coverage.
 - Provision the OS declaratively with Butane/Ignition and rely on Flatcar's
   automatic atomic OS updates and rollback.
@@ -116,7 +116,7 @@ existing hostname/IP, certificate, and 38 GiB data volume unchanged.
   `--restart unless-stopped`, journald logging. Bind-mounts
   `/etc/pki/tls/certs/registry.crt` and `/etc/pki/tls/private/registry.key`
   read-only; named volume `registry` is at
-  `/var/lib/docker/volumes/registry/_data` (38 GiB, 88 repos, 346 tags).
+  `/var/lib/docker/volumes/registry/_data` (38 GiB, 88 repos; tag inventory recorded at cutover).
 - **Data disk:** LV `volume-high/docker-data01` (thin in `volume-high/thigh`,
   250 GiB; guest `/dev/sdb1`). Its partition 1 is ext4, filesystem UUID
   `adaa5ca2-6507-4de2-a232-35847a1d0efd`, old mount point `/var/lib/docker`. It
@@ -148,9 +148,13 @@ existing hostname/IP, certificate, and 38 GiB data volume unchanged.
   `infra/AGENTS.md`; `infra/docker/` start scripts; `backup-topology.md`.
 - **DynDNS webhook:** container `webhook-dyn-dnsimple` runs image
   `registry.apps.nickv.me/webhook-dyn-dnsimple:latest` (local mirror repo digest
-  `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8`;
+  `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0`;
   source `~/Documents/workspace/misc/webhook-dyn-dnsimple`, upstream
-  `ghcr.io/nijave/webhook-dyn-dnsimple`). It listens on port 8080 with Flask
+  `ghcr.io/nijave/webhook-dyn-dnsimple`). The original repo digest (`0c08e98e…`)
+  had been garbage-collected from the registry, so the identical image (config
+  digest `sha256:20c39b307b22e840aa1eecc135060d67b667206bea7742f04a90000e4dafe269`,
+  matching the running container's local image) was re-pushed from the old VM's
+  local Docker copy and is pinned under `eb6c4166…`. It listens on port 8080 with Flask
   routes `/` and `/nic/update` (GET/POST) and validates HTTP Basic auth against
   `AUTHENTICATION` (JSON hostname-to-token map), with env `DNS_TTL=180`,
   `DNSIMPLE_ACCOUNT_ID=70692`, and `DNSIMPLE_API_KEY`. Traefik currently routes
@@ -212,7 +216,7 @@ smaller operational change than pivoting to Podman/Quadlet.
 | Host agents | Only a containerized `node-exporter` (`quay.io/prometheus/node-exporter`, pinned digest) via `/etc/systemd/system/node-exporter.service`, `--network host`, `--log-driver=journald`, read-only binds `/proc:/host/proc`, `/sys:/host/sys`, `/:/host:ro,rslave`, flags `--path.procfs=/host/proc --path.sysfs=/host/sys --path.rootfs=/host`; host:9100 serves the existing `prometheus-ext` node-exporter job unchanged. No fluent-bit, Datadog, cAdvisor, Prometheus, or postfix. |
 | Backup | Keep existing wyng coverage. New OS LV is `vmflatregistry01` (same as domain name so `virsh list --all --name` picks it up); `docker-data01` remains in `volume-high/thigh`. Verify a post-cutover wyng session records `vmflatregistry01` and `docker-data01` before cleanup. |
 | Webhook migration | Keep `proxy_webhooks.yaml` for the existing `Certificate/webhooks-somemissing-info-cert` + `HTTPProxy/webhooks-somemissing-info`; add root `webhook-dyn-dnsimple.yaml` with ExternalSecret, Deployment, and Service in `default`. Keep both OPNsense custom `dyndns2` accounts, the `webhooks` CNAME, and the TLS secret/cert. Drop `webhook-sleep-as-android` and `webhook-txt-dnsimple`. |
-| Webhook image | Pin the currently running image by digest: `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8` (local mirror repo digest; upstream source `ghcr.io/nijave/webhook-dyn-dnsimple`, source copy in `~/Documents/workspace/misc/webhook-dyn-dnsimple`). Digest-only ref keeps CI mirror/Renovate from treating it as a new upstream image; not auto-updated. Stateless, no PVC/VolSync. |
+| Webhook image | Pin the currently running image by digest: `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0` (local mirror repo digest after re-pushing the identical old-VM image whose original digest was GC'd; config digest matches `sha256:20c39b30…`; upstream source `ghcr.io/nijave/webhook-dyn-dnsimple`, source copy in `~/Documents/workspace/misc/webhook-dyn-dnsimple`). Digest-only ref keeps CI mirror/Renovate from treating it as a new upstream image; not auto-updated. Stateless, no PVC/VolSync. |
 | Webhook secrets | Bitwarden entries `webhook-dyn-dnsimple-authentication` (exact JSON `AUTHENTICATION` map, including `clmb.dyn.nickv.me`, `somemissing.info`, `parents.dyn.nickv.me`) and `webhook-dyn-dnsimple-api-key` (the existing separate DNSimple token; it differs from cert-manager's `dnsimple-api-token`). ExternalSecret `webhook-dyn-dnsimple-env` in `default` via `ClusterSecretStore/default` (300s refresh) exposes keys `AUTHENTICATION` and `DNSIMPLE_API_KEY`; Deployment envFrom that Secret plus plain env `DNSIMPLE_ACCOUNT_ID=70692`, `DNS_TTL=180`. |
 | Webhook routing | Keep `Certificate`/`Secret` and the public TLS virtualhost unchanged (no mTLS). `HTTPProxy/webhooks-somemissing-info` routes `prefix: /nic/update` and `prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple` to Service `webhook-dyn-dnsimple` port 80, each with `pathRewritePolicy.replacePrefix` to `/` (preserving Traefik's strip-prefix behavior and the app's `/` handler). Do not add a catch-all `/` route; direct `/` remains 404 as today. Cutover removes the ExternalName Service `webhooks` after switching the route; OPNsense and DNS need no changes. |
 | Webhook deployment | Service `webhook-dyn-dnsimple` (ClusterIP, port 80 → targetPort http/8080, selector app name/component `webhook-dyn-dnsimple`); Deployment `webhook-dyn-dnsimple` in `default`, 1 replica, `reloader.stakater.com/auto: "true"`, `automountServiceAccountToken: false`; container port 8080 named `http`, tcpSocket readiness/liveness on 8080, resources requests 10m/32Mi limits 200m/128Mi, `seccompProfile: RuntimeDefault`, `runAsNonRoot`/UID 65534, `allowPrivilegeEscalation: false`, caps drop ALL, `readOnlyRootFilesystem: true` with `emptyDir` at `/tmp` and `PYTHONDONTWRITEBYTECODE=1`. |
@@ -335,7 +339,7 @@ still running as a rollback.
   `app.kubernetes.io/name: webhook-dyn-dnsimple` and
   `app.kubernetes.io/component: webhook-dyn-dnsimple`, annotation
   `reloader.stakater.com/auto: "true"`; image
-  `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:0c08e98e6a83ecf3b188b7c0ef9acdea9713faf30aadf49ac881dc06f35e0fb8`;
+  `registry.apps.nickv.me/webhook-dyn-dnsimple@sha256:eb6c41666831897c9a7104539076ec192a595126e172fc3e20ac23aac8e0a6d0`;
   container port `http` 8080; envFrom Secret `webhook-dyn-dnsimple-env`; env
   `DNSIMPLE_ACCOUNT_ID=70692`, `DNS_TTL=180`, `PYTHONDONTWRITEBYTECODE=1`;
   tcpSocket readiness/liveness on 8080 (the app has no unauthenticated 2xx
