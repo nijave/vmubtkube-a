@@ -124,9 +124,12 @@ policy on this cluster.
    taint, so nodes must register with it through kubelet configuration, which
    is managed outside this repository. Residual accepted risk: loss of the
    in-pod capture rules on an already-running pod after an unplanned node
-   reboot leaves that pod unmeshed until it is recreated; istio-cni runs with
-   `AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"` to repair this, and kured
-   drains nodes for planned reboots.
+   reboot leaves that pod unmeshed until it is recreated;
+   `application.istio-cni.yaml` pins `ambient.reconcileIptablesOnStartup:
+   true` (PR #1868), which the cni 1.32.2 chart renders as
+   `AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"` in
+   `ConfigMap/istio-cni-config` to repair this. Kured drains nodes for
+   planned reboots.
 
 | Workload | AuthorizationPolicy | NetworkPolicy |
 |---|---|---|
@@ -237,8 +240,9 @@ policies: `immich-postgres`, `immich-server`, `weknora-frontend`,
 ambient-scoped transitional policies (rule 4b) that select only
 ambient-labeled pods and remain only to narrow the unmeshed Prometheus
 metrics caller; `thanos-query` has no NetworkPolicy (section 8). NetworkPolicies for currently unmeshed
-workloads (live: five in `argocd`, `monitoring/otel-agent-trace-connector`,
-nats, papra, rustfs, sleep-analyzer, woodpecker) are unchanged.
+workloads (live: five in `argocd` from the `argo-cd` Helm chart 10.20.12,
+`monitoring/otel-agent-trace-connector`, nats, papra, rustfs,
+sleep-analyzer, woodpecker) are unchanged.
 
 `169.254.7.127/32` is Istio's link-local SNAT address for host-network/kubelet
 probe traffic, which bypasses ztunnel identity enforcement. A workload that
