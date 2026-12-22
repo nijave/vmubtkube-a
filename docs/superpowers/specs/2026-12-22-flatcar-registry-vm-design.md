@@ -204,8 +204,8 @@ smaller operational change than pivoting to Podman/Quadlet.
 | Provisioning | Butane `variant: flatcar`, `version: 1.1.0`, transpiled to Ignition and delivered via libvirt/QEMU fw_cfg (`name=opt/org.flatcar-linux/config,file=/var/lib/libvirt/flatcar/vmflatregistry01/ignition.json`) as in Flatcar's libvirt guide. Store secret-free `registry.bu.yaml` and the provisioning script/runbook under `infra/flatcar/` on the workstation/NAS (like `infra/ubthv01/` and `infra/router/`). Ignition file lives on NAS root-owned, readable by `libvirt-qemu` (`0640`); it contains no private key/certificate. |
 | Hostname/network | `/etc/hostname` = `vmcent74docker.homelab.somemissing.info`; DHCP on the `host-lan` host bridge; same MAC/static lease/IP; no static networkd config required. Keep router `address=/registry.apps.nickv.me/172.16.1.128` and all DNS A records unchanged. |
 | SSH/access | Flatcar default `core` user (passwordless sudo), authorized key `~/.ssh/vmware.pub` (same key as the existing `docker` alias). Update workstation `~/.ssh/config`: `Host docker` keeps hostname/key but `User core`; remove/refresh stale known_hosts entries for the old host key. No root SSH, no Ansible host entry. |
-| Storage | Reattach `volume-high/docker-data01` (whole disk, ext4 partition UUID `adaa5ca2-6507-4de2-a232-35847a1d0efd`) to `vmflatregistry01` as a second virtio-scsi disk. Mount it from Ignition/systemd at `/var/lib/registry-disk` via a `var-lib-registry-disk.mount` unit using `/dev/disk/by-uuid/...`; never put it in `storage.filesystems` (no formatting/wipe). New Docker root remains on the fresh OS disk. Registry container bind-mounts `/var/lib/registry-disk/volumes/registry/_data:/var/lib/registry`. |
-| Registry service | Systemd unit `/etc/systemd/system/registry.service` (enabled via Ignition) runs `docker run --name registry --log-driver=journald -p 443:5000`, the same env flags and cert/key binds, and pinned image `registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373`; `Restart=always`, `RestartSec=5s`; requires `docker.service` and `var-lib-registry-disk.mount`; `ConditionPathExists` on the cert and key so boot is safe before the TLS files are copied. No custom registry config map (default registry storage root inside container `/var/lib/registry`). |
+| Storage | Reattach `volume-high/docker-data01` (whole disk, ext4 partition UUID `adaa5ca2-6507-4de2-a232-35847a1d0efd`) to `vmflatregistry01` as a second virtio-scsi disk. Mount it from Ignition/systemd at `/var/lib/registrydisk` via a `var-lib-registrydisk.mount` unit using `/dev/disk/by-uuid/...`; never put it in `storage.filesystems` (no formatting/wipe). New Docker root remains on the fresh OS disk. Registry container bind-mounts `/var/lib/registrydisk/volumes/registry/_data:/var/lib/registry`. |
+| Registry service | Systemd unit `/etc/systemd/system/registry.service` (enabled via Ignition) runs `docker run --name registry --log-driver=journald -p 443:5000`, the same env flags and cert/key binds, and pinned image `registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373`; `Restart=always`, `RestartSec=5s`; requires `docker.service` and `var-lib-registrydisk.mount`; `ConditionPathExists` on the cert and key so boot is safe before the TLS files are copied. No custom registry config map (default registry storage root inside container `/var/lib/registry`). |
 | TLS | Reuse the exact existing cert/key. Extract them from the running old VM over SSH into root-only staging on the workstation/NAS before shutdown; after the new VM boots, copy them to `/etc/registry/tls/registry.crt` (0644) and `registry.key` (0600) via stdin (`sudo install`/`tee`, never in a repo, Ignition, or shell argv); then `systemctl start registry`. Keep `/etc/registry/tls` root:root 0700. |
 | Updates/reboot | Flatcar stable channel automatic updates enabled; `REBOOT_STRATEGY=reboot` with a low-traffic maintenance window (Sunday 03:00–04:00, matching kured's weekend window; set timezone/window in `/etc/flatcar/update.conf` and verify `locksmithd` uses it). Pin the registry and node-exporter container digests; OS updates remain automatic/atomic with Flatcar's rollback. |
 | Firewall/listeners | Flatcar has no firewalld; only SSH 22, Docker-published registry 443, and node-exporter 9100 (via host networking) should listen. No port 80, 8080, 514, 601, 5170, or webhook ports. Docker's iptables rules expose 443 to the LAN like the previous firewalld rule; node-exporter binds `0.0.0.0:9100` on the host network. |
@@ -225,7 +225,7 @@ The secret-free Butane template configures the hostname, `core` SSH key,
 directories, mount unit, registry unit, and update settings. The systemd units
 created by Ignition are:
 
-`/etc/systemd/system/var-lib-registry-disk.mount`:
+`/etc/systemd/system/var-lib-registrydisk.mount`:
 
 ```ini
 [Unit]
@@ -234,7 +234,7 @@ Before=local-fs.target
 
 [Mount]
 What=/dev/disk/by-uuid/adaa5ca2-6507-4de2-a232-35847a1d0efd
-Where=/var/lib/registry-disk
+Where=/var/lib/registrydisk
 Type=ext4
 Options=defaults
 
@@ -247,16 +247,16 @@ WantedBy=local-fs.target
 ```ini
 [Unit]
 Description=Local OCI registry
-After=docker.service var-lib-registry-disk.mount
-Requires=docker.service var-lib-registry-disk.mount
+After=docker.service var-lib-registrydisk.mount
+Requires=docker.service var-lib-registrydisk.mount
 ConditionPathExists=/etc/registry/tls/registry.crt
 ConditionPathExists=/etc/registry/tls/registry.key
 
 [Service]
 TimeoutStartSec=0
 ExecStartPre=-/usr/bin/docker rm -f registry
-ExecStart=/usr/bin/docker run --name registry --log-driver=journald -p 443:5000 -v /var/lib/registry-disk/volumes/registry/_data:/var/lib/registry -v /etc/registry/tls/registry.crt:/certs/registry.crt:ro -v /etc/registry/tls/registry.key:/certs/registry.key:ro -e REGISTRY_STORAGE_DELETE_ENABLED=true -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/registry.crt -e REGISTRY_HTTP_TLS_KEY=/certs/registry.key registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-ExecStop=/usr/bin/docker stop registry
+ExecStart=/usr/bin/docker run --name registry --log-driver=journald -p 443:5000 -v /var/lib/registrydisk/volumes/registry/_data:/var/lib/registry -v /etc/registry/tls/registry.crt:/certs/registry.crt:ro -v /etc/registry/tls/registry.key:/certs/registry.key:ro -e REGISTRY_STORAGE_DELETE_ENABLED=true -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/registry.crt -e REGISTRY_HTTP_TLS_KEY=/certs/registry.key registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+ExecStop=-/usr/bin/docker stop registry
 ExecStopPost=-/usr/bin/docker rm -f registry
 Restart=always
 RestartSec=5s
@@ -297,7 +297,7 @@ the old host's package (version 1.3.1, defaults, no systemd collector); the
 existing `prometheus-ext.yaml` target remains
 `vmcent74docker.homelab.somemissing.info:9100`, so the scrape config is
 unchanged. Metrics reset/relabel as expected for a rebuilt host (new uname,
-mountpoint label `/var/lib/registry-disk`, etc.).
+mountpoint label `/var/lib/registrydisk`, etc.).
 
 ## Architecture
 
@@ -425,7 +425,7 @@ container remains as route rollback until then.
      to `vmflatregistry01` as a second disk, and start `vmflatregistry01`.
    - Wait for DHCP to assign `172.16.1.128` (same MAC/static lease), confirm
      Flatcar SSH (`core`) and verify `/dev/disk/by-uuid/...` mounted at
-     `/var/lib/registry-disk`.
+     `/var/lib/registrydisk`.
    - Copy cert/key into `/etc/registry/tls` via SSH stdin with root-only modes;
      `systemctl start registry`; confirm `systemctl is-enabled registry` and
      `docker ps` shows only `registry` and `node-exporter`.
@@ -533,7 +533,7 @@ container remains as route rollback until then.
   plus its `.tick/.tock` snapshots after confirming `docker-data01` is detached
   and not referenced. Keep `volume-high/docker-data01`.
 - On the new VM, stop registry briefly, delete all old Docker directories/other
-  volumes on `/var/lib/registry-disk` except `volumes/registry/_data` (old
+  volumes on `/var/lib/registrydisk` except `volumes/registry/_data` (old
   containers/images/layers, `prometheus-data`, `jellyfin-data2`, `selfoss`,
   `kapacitor-data`, `telegraf-certs`, etc.); optionally `fstrim` the mount and
   verify `df`/registry catalog; restart registry and smoke-test.
@@ -554,7 +554,7 @@ container remains as route rollback until then.
 - Pick and record the exact Flatcar stable release/image version and signature
   verification steps; confirm fw_cfg delivery via libvirt on the NAS (q35,
   acpi enabled) and root auto-grow to 20 GiB. Verify the existing `docker-data01`
-  ext4 disk mounts read-write at `/var/lib/registry-disk` by UUID and that no
+  ext4 disk mounts read-write at `/var/lib/registrydisk` by UUID and that no
   Ignition filesystem entry could format it.
 - Write `infra/flatcar/registry.bu.yaml` (secret-free) and the provisioning
   script/runbook (`vmflatregistry01` domain XML/virt-install invocation, Ignition
