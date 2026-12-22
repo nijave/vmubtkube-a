@@ -3913,8 +3913,8 @@ data:
           {
             "current": {
               "selected": false,
-              "text": "details.default.svc.cluster.local",
-              "value": "details.default.svc.cluster.local"
+              "text": "immich-server.immich.svc.cluster.local",
+              "value": "immich-server.immich.svc.cluster.local"
             },
             "datasource": {
               "type": "prometheus",
