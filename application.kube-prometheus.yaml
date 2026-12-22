@@ -63,6 +63,9 @@ spec:
           env:
             GF_TRACING_OPENTELEMETRY_OTLP_ADDRESS: otel-collector.k8s.somemissing.info:4317
             GF_TRACING_OPENTELEMETRY_OTLP_PROPAGATION: w3c
+            # The collector's OTLP receiver is TLS-only (otel-collector-tls);
+            # Grafana's OTLP exporter defaults to insecure/plaintext.
+            GF_TRACING_OPENTELEMETRY_OTLP_INSECURE: "false"
           grafana.ini:
             server:
               protocol: https
