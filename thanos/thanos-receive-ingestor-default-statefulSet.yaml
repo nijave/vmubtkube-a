@@ -30,7 +30,9 @@ spec:
         app.kubernetes.io/version: v0.42.5
         controller.receive.thanos.io: thanos-receive-controller
         controller.receive.thanos.io/hashring: default
+        istio.io/dataplane-mode: ambient
     spec:
+      automountServiceAccountToken: false
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
