@@ -139,12 +139,16 @@ Unscheduled but agreed-relevant; roughly by value:
   give each meshed workload an Istio `AuthorizationPolicy` with source
   principals and destination ports and no Calico `NetworkPolicy`; keep
   `NetworkPolicy` only for unmeshed workloads, transitional `ipBlock` callers,
-  and `bypass-inbound-capture` boundary workloads. Enroll by namespace
-  (`istio.io/dataplane-mode: ambient` on the Namespace), and only after every
-  pod in it has an ALLOW policy. See "NetworkPolicy and AuthorizationPolicy
-  pattern" in `docs/istio-ambient-runbook.md`. Still-unmeshed namespaces with
-  plaintext/no-auth services include `thanos`, `hyperdx`, `woodpecker`,
-  `monitoring`, and `argocd`.
+  and `bypass-inbound-capture` boundary workloads. For enrollment, label the
+  namespace `istio.io/dataplane-mode: ambient` when most of its pods qualify,
+  opt individual pods out with `istio.io/dataplane-mode: none`, or use
+  pod-level opt-in when only a small part qualifies; every pod in a labeled
+  namespace must have its own ALLOW policy (or be opted out) because of
+  mesh-wide default deny, and a namespace label also captures CronJobs,
+  VolSync movers and other short-lived pods. See "NetworkPolicy and
+  AuthorizationPolicy pattern" in `docs/istio-ambient-runbook.md`.
+  Still-unmeshed namespaces with plaintext/no-auth services include `hyperdx`,
+  `woodpecker`, `monitoring`, and `argocd`.
 - **Pod Security Standards**: no namespace has PSA labels. Start
   `warn=restricted` everywhere; `enforce=baseline` where workloads allow
   (buildkit and gluetun need exemptions).

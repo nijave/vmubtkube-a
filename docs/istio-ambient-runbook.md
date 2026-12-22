@@ -9,10 +9,11 @@ Synced/Healthy. No manifest changes came out of the audit.
 
 This runbook originally documented the Vikunja stack; it now also covers the
 later ambient enrollments: the CNPG default cluster (section 7), Immich,
-WeKnora, and the Thanos stack (section 8). The inventory and policy lists in
-sections 1–2 were refreshed by the 2026-12-22 CNPG audit and the 2026-12-22
-Thanos audit; section 3 keeps the original 2026-12-21 Vikunja-stack audit
-rows, adds the CNPG rows, and points to the Thanos matrix in section 8.
+WeKnora, and the completed Thanos stack (section 8). The inventory and policy
+lists in sections 1–2 and the Phase 0 operational notes in section 6 were
+refreshed by the 2026-12-22T20:26–20:38Z Phase 0 audit; section 3 keeps the
+original 2026-12-21 Vikunja-stack audit rows, adds the CNPG and Thanos rows,
+and points to sections 7–8 for detail.
 
 ## Policy selection guidance
 
@@ -109,13 +110,18 @@ policy on this cluster.
    then make the `AuthorizationPolicy` principal-only (no `ipBlocks`), then
    delete the NetworkPolicy. Never delete the NetworkPolicy while an
    `ipBlock` rule is the only Istio rule for a port.
-6. **Enrollment target is the namespace.** Label the Namespace
-   `istio.io/dataplane-mode: ambient`, with a pod-level
-   `istio.io/dataplane-mode: none` opt-out for the rare pod that must stay
-   out. With pod-level labels, a chart or template change can silently drop
-   the label and un-enroll a pod. Current state: pod-level labels everywhere
-   and no namespace is labeled. Switch a namespace only after every pod in it
-   has an ALLOW policy. `hostNetwork` pods are never captured by ambient.
+6. **Enrollment target: namespace label for the common case, pod-level
+   opt-in for the exception.** Label the Namespace
+   `istio.io/dataplane-mode: ambient` when most of its pods have a reason to
+   be meshed, opt individual pods out with `istio.io/dataplane-mode: none`,
+   or use pod-level opt-in when only a small part of the namespace qualifies.
+   Every pod in a labeled namespace must either have its own ALLOW policy (or
+   be opted out) because of mesh-wide default deny. A namespace label also
+   captures CronJobs, VolSync movers and other short-lived pods, so each
+   phase must account for them. With pod-level labels, a chart or template
+   change can silently drop the label and un-enroll a pod. Phase 0 remains
+   pod-level with no namespace labels; later design phases perform the
+   namespace switches. `hostNetwork` pods are never captured by ambient.
 7. **When Istio is unhealthy:** if ztunnel is down on a node, the in-pod
    redirect rules stay in place with nothing listening, so traffic to and
    from enrolled pods on that node fails closed. On new nodes, istiod's node
@@ -140,14 +146,20 @@ policy on this cluster.
 
 ## 1. Enrolled workloads and identities
 
-Enrollment is pod-level only (`istio.io/dataplane-mode: ambient` on the pod
-template). **No namespace is enrolled** (`projectcontour` and `default`
-namespace labels stay off), and there are **no waypoints and no Gateway API
+Phase 0 enrollment is pod-level (`istio.io/dataplane-mode: ambient` on the
+pod template). **No namespace is labeled yet** (`projectcontour` and
+`default` namespace labels stay off; later design phases perform namespace
+switches under rule 6), and there are **no waypoints and no Gateway API
 CRDs** — L4 ztunnel policy only.
 
-Live state at the 2026-12-22 Thanos audit (35 ambient-labeled pods = 34
-Running plus the completed Vikunja bootstrap hook pod; no namespaces
-labeled):
+Live state at the 2026-12-22T20:26–20:38Z Phase 0 audit (35 ambient-labeled
+pods = 34 Running plus the completed Vikunja bootstrap hook pod; no
+namespaces labeled). Every Running ambient pod carries
+`ambient.istio.io/redirection=enabled` and no pod carries
+`cni.projectcalico.org/allowedSourcePrefixes`. The 35-pod count was the
+plan-time HPA-minimum observation — query (2–5), router (2–10) and store
+(2–5) HPAs can raise it, so re-audit the live inventory and verify the full
+UID set rather than treating 35 as fixed:
 
 - `projectcontour`: 5 Envoy DaemonSet pods (SA `envoy`), 2
   `python-envoy-authz` pods (SA `python-envoy-authz`).
@@ -194,11 +206,12 @@ Envoy has `app=envoy`.
 
 ## 2. Policies and rollout order
 
-### AuthorizationPolicies (21 live at the 2026-12-22 Thanos audit; all `ZtunnelAccepted=True`)
+### AuthorizationPolicies (21 live at the 2026-12-22 Phase 0 audit; all `ZtunnelAccepted=True`)
 
 The two policies below were the entire set at the original 2026-12-21
 Vikunja-stack audit. The live cluster now has 21 AuthorizationPolicies, all
-`ZtunnelAccepted=True`, grouped by namespace:
+`ZtunnelAccepted=True` and all active on their enrolled selectors (none are
+pre-staged or inert), grouped by namespace:
 
 - `default`: `cnpg-default-allow` (CNPG, section 7), `vikunja-allow`
 - `immich`: `immich-machine-learning-allow`, `immich-postgres-allow`,
@@ -297,6 +310,16 @@ across root YAML, `vendored/`, and rendered `vendored/contour` +
 | 12 | Prometheus (`monitoring`, unmeshed) | CNPG pods | `9187` | Unmeshed (plaintext) | Metrics scrape; narrowed by the NetworkPolicy `monitoring` selector and allowed by the `ipBlock` rule (section 7) |
 | 13 | Kubelet probes (link-local) | CNPG pods | `8000` | Unmeshed (link-local) | SNAT'd to `169.254.7.127/32`; NetworkPolicy link-local rule only (section 7) |
 | 14 | CNPG Barman plugin sidecar | S3 (`vmubthh01.s.nickv.me`) | `443` | Unmeshed (egress) | Outbound HTTPS; no egress policy (section 7) |
+| 15 | `thanos-query` (`thanos/sa/thanos-query`) | `thanos-store-0`/`-1` and `thanos-receive-ingestor-default-0…4` | `10901` | HBONE | Allowed by `thanos-store-allow` and `thanos-receive-ingestor-default-allow` principals; 7 outbound `10901` connections per query pod (2 stores + 5 ingestors); ztunnel allowed log `dst.hbone_addr=…:10901` |
+| 16 | `thanos-receive-router` (`thanos/sa/thanos-receive-router`) | ingestors `0…4` | `10901` | HBONE | Allowed by the ingestor principal; all 5 ingestors per router pod; each ingestor has 4 inbound `10901` connections (2 query + 2 router pods) |
+| 17 | `thanos-store` (`thanos/sa/thanos-store`) | both memcached caches | `11211` | HBONE | Allowed by the `thanos-store` principal on both cache policies; positive Job-owned probe returned `VERSION 1.6.46`; ztunnel allowed logs `…/sa/thanos-store` → `…/sa/(caching-bucket-memcached|index-cache-memcached)`, `dst.hbone_addr=…:11211` |
+| 18 | Grafana (`prom-grafana-0`, unmeshed) and LAN clients | `thanos-query` ClusterIP | `9090` | Plaintext | `thanos-query-allow` PodCIDR `192.168.224.0/20` `ipBlock`; query has no NetworkPolicy; no query/router inbound `10901` observed |
+| 19 | Prometheus (`monitoring`, unmeshed `prom-kp-prometheus`) | all 7 NetworkPolicy-covered Thanos workloads | `10902`, `8080`, `9150` | Plaintext | Narrowed by the `monitoring` selector NetworkPolicy and allowed by the AuthorizationPolicy `ipBlock`; 13/13 Thanos `up` targets == 1 and both memcached targets `up == 1`; remote-write failed counters all 0 |
+| 20 | Remote-write clients: `prom-kp-prometheus` (tenant `vmubtkube-a`), `prometheus-ext` (`ext`), `otel-agent-trace-connector`, external `docker01` Prometheus (SNATed inside `192.168.224.0/20`, observed `192.168.231.192`) | `thanos-receive-router` | `19291` | Plaintext | Allowed by `thanos-receive-router-allow` PodCIDR `ipBlock` and router NetworkPolicy `19291` rule; all three tenants fresh and non-empty |
+| 21 | Kubelet probes (link-local `169.254.7.127/32`) | memcached (`11211` TCP + `9150` HTTP); router/ingestor/store/compact (`10902`); query (`9090`) | `11211`, `9150`, `10902`, `9090` | Unmeshed (link-local) | NetworkPolicy link-local rules only; memcached TCP/HTTP probes and HTTP `10902`/`9090` probes pass (query has no NetworkPolicy; controller has no probes so its `8080` link-local rule is precautionary) |
+| 22 | `kubectl port-forward` | `thanos-receive-ingestor-default-0` | `19291` | Kubelet/CRI bypass | Diagnostic `curl /api/v1/status/tsdb` returned HTTP 200 (2,178 bytes) despite no ingress allow rule; never add a permanent `19291` allow |
+| 23 | `thanos-store`/`thanos-compact`/ingestors; query/router/store/ingestors/compact; `thanos-receive-controller` | S3 `172.16.1.118:9001`; OTel collector `4317`; Kubernetes API | `9001`, `4317`, `443` | Unmeshed (egress) | Outbound; no egress policy (controller token retained for API watches/writes to `ConfigMap/thanos-receive-generated`) |
+| 24 | — | no ingestor↔ingestor peer traffic; no query/router inbound gRPC `10901`; no production ingestor `19291` ingress | — | — | None observed at audit; no additional AuthorizationPolicy or `19291` allow rule needed |
 
 **Audit conclusion:** the 2026-12-21 Vikunja-stack audit found no additional
 AuthorizationPolicy was needed for that stack. The repo/rendered inventory
@@ -324,9 +347,39 @@ ztunnel policy; no Calico inner-port enforcement was claimed for HBONE.
 
 The Thanos stack was enrolled later in five rollout PRs (#1837 pre-staged
 policies, #1842 query/router, #1844 store/compact/controller, #1850
-receive-ingestors, #1864 memcached caches) plus this docs audit PR, and
-audited live on 2026-12-22T19:39–19:41Z; its traffic matrix, policy tables,
-probes, and validation commands are in section 8.
+receive-ingestors, #1864 memcached caches); rows 15–24 summarize its observed
+traffic, and section 8 records the full matrix, policy tables, probes, and
+validation commands. Audited live on 2026-12-22T20:26–20:38Z (same 15 Running
+pods as the 2026-12-22T19:39–19:41Z Thanos audit), only the expected callers
+were observed and **no additional AuthorizationPolicy is needed**: query →
+store/ingestors and router → ingestors on `10901` HBONE, store → both
+memcached caches on `11211` HBONE, Grafana/LAN → query `9090`, Prometheus
+scrapes on the transitional `ipBlock` ports, remote-write clients including
+external `docker01` SNATed inside `192.168.224.0/20`, S3/OTel/controller API
+egress, and link-local probes; no ingestor peer traffic and no query/router
+inbound gRPC.
+
+**Phase 0 audit conclusion (2026-12-22T20:26–20:38Z):** 35 ambient-labeled
+pods (34 Running + the completed `vikunja-bootstrap-user` hook pod), no
+namespace labels, 21 AuthorizationPolicies all `ZtunnelAccepted=True`, and
+all 34 Running ambient pods annotated `ambient.istio.io/redirection=enabled`.
+The rollout-only `kubectl.kubernetes.io/restartedAt` annotation is absent from
+both the CNPG `default/default` and Immich `immich/immich` Clusters (Immich
+cleanup PR #1869; both report `Cluster in healthy state`, `readyInstances 2`).
+New non-bootstrap nodes register with `cni.istio.io/not-ready:NoSchedule`
+(external local k8s repo commit `d94a043454849fdfff36916571f9d098c9f1d740`);
+existing node taints are unchanged and istiod's untaint controller is enabled.
+The `IstioPodNotCaptured` capture alert and its KSM allowlists are live
+(PR #1871 merged during the audit window): on both Prometheus replicas the
+rule is present (`inactive`, health `ok`) with `ALERTS` length 0; deduplicated
+KSM label count 35 and annotation count 34 match the live ambient/Running UID
+sets; deduplicated `count(count by (namespace) (kube_namespace_labels))` is
+27 namespaces (raw `count(kube_namespace_labels)` = 54 because KSM has two
+replicas) and `count(count by (namespace) (kube_namespace_labels{label_istio_io_dataplane_mode=~".+"}))`
+is 0 (no ambient-labeled namespace series);
+the alert-only KSM metrics are dropped from Thanos remote write (Thanos query
+returns 0 series). Conclusion: no additional AuthorizationPolicy needed; full
+evidence in sections 7–8.
 
 ## 4. Validation commands
 
@@ -334,13 +387,21 @@ Inventory/state checks:
 
 ```bash
 kubectl get pods -A -l istio.io/dataplane-mode=ambient -o wide
-# Expected: the current ambient-labeled pods from section 1 (35 at the
-# 2026-12-22 Thanos audit: 34 Running + the completed Vikunja bootstrap
-# hook, 15 of them the Thanos stack — section 8); no namespaces labeled.
-kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, .spec.action] | @tsv'
+# Expected: the current ambient-labeled pods from section 1 (35 at plan-time
+# HPA minimums at the 2026-12-22 Phase 0 audit: 34 Running + the completed
+# Vikunja bootstrap hook, 15 of them the Thanos stack — section 8);
+# query/router/store HPAs may add replicas, so verify the live UID set rather
+# than treating 35 as fixed; no namespaces labeled.
+kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.labels["istio.io/dataplane-mode"]=="ambient") | [.metadata.namespace,.metadata.name,.status.phase,(.metadata.annotations["ambient.istio.io/redirection"]//"missing")] | @tsv' | sort
+# Expected: 34 Running rows all "enabled" + the completed bootstrap hook
+# "missing"; no cni.projectcalico.org/allowedSourcePrefixes on any ambient pod.
+kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.labels["istio.io/dataplane-mode"]=="ambient") | .metadata.annotations["cni.projectcalico.org/allowedSourcePrefixes"] // empty' | wc -l
+# Expected: 0.
+kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, .spec.action, ([.status.conditions[]? | .type+"="+.status] | join(","))] | @tsv'
 # Expected: the 21 AuthorizationPolicies listed in section 2, all
-# ZtunnelAccepted=True (default: cnpg-default-allow, vikunja-allow; immich: 4;
-# istio-system: allow-nothing; projectcontour: 2; thanos: 8; weknora: 4).
+# ZtunnelAccepted=True and all active on enrolled selectors (default:
+# cnpg-default-allow, vikunja-allow; immich: 4; istio-system: allow-nothing;
+# projectcontour: 2; thanos: 8; weknora: 4).
 kubectl -n default get networkpolicy vikunja
 kubectl -n projectcontour get networkpolicy python-envoy-authz
 # Expected: NotFound for both — neither workload has a NetworkPolicy; the
@@ -348,17 +409,93 @@ kubectl -n projectcontour get networkpolicy python-envoy-authz
 # transitional NetworkPolicy/cnpg-default — see section 7.)
 ```
 
+Capture alert / KSM intent-source checks (Phase 0 alert live after PR #1871
+merged and ArgoCD `kube-prometheus` Synced/Healthy; run against both
+Prometheus replicas):
+
+```bash
+kubectl -n monitoring get prometheusrule istio-alerts -o json \
+  | jq -r '.spec.groups[].rules[] | select(.alert=="IstioPodNotCaptured") | [.alert,.labels.severity,.for] | @tsv'
+# Expected: IstioPodNotCaptured	warning	5m.
+kubectl -n monitoring get deploy prom-kube-state-metrics -o json \
+  | jq -r '.spec.template.spec.containers[0].args[]' | grep -E 'metric-(labels|annotations)-allowlist'
+# Expected: --metric-labels-allowlist=pods=[istio.io/dataplane-mode],namespaces=[istio.io/dataplane-mode]
+# and --metric-annotations-allowlist=pods=[ambient.istio.io/redirection].
+# kube-state-metrics has two replicas; deduplicate by (namespace, pod, uid)
+# before counting — raw counts are doubled.
+# Build live UID sets once, then run the same checks on both replicas:
+kubectl get pods -A -o json \
+  | jq -r '.items[] | select(.metadata.labels["istio.io/dataplane-mode"]=="ambient") | [.metadata.namespace,.metadata.name,.metadata.uid] | @tsv' | sort > /tmp/live-ambient-pods.tsv
+kubectl get pods -A -o json \
+  | jq -r '.items[] | select(.status.phase=="Running" and (.spec.hostNetwork|not) and (.metadata.labels["istio.io/dataplane-mode"]=="ambient")) | [.metadata.namespace,.metadata.name,.metadata.uid] | @tsv' | sort > /tmp/live-running-ambient-pods.tsv
+POD=prometheus-prom-kp-prometheus-0
+PORT=19090
+kubectl -n monitoring port-forward pod/$POD $PORT:9090 >/tmp/prom-pf.log 2>&1 &
+PROMF=$!
+trap 'kill "$PROMF" 2>/dev/null || true' EXIT
+sleep 1
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=count(count by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="ambient"}))' \
+  | jq -r '.data.result[0].value[1] // "missing"'
+# Expected: 35 (the live ambient-labeled pod count; HPA replicas update it).
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=count(count by (namespace, pod, uid) (kube_pod_annotations{annotation_ambient_istio_io_redirection="enabled"}))' \
+  | jq -r '.data.result[0].value[1] // "missing"'
+# Expected: 34 (every Running ambient pod; completed bootstrap pod lacks it).
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=count(count by (namespace) (kube_namespace_labels))' \
+  | jq -r '.data.result[0].value[1] // "missing"'
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=count(count by (namespace) (kube_namespace_labels{label_istio_io_dataplane_mode=~".+"}))' \
+  | jq -r '.data.result[0].value[1] // "0"'
+# Expected: 27 namespaces (deduplicated; raw count(kube_namespace_labels) is
+# 54 because KSM has two replicas); ambient-labeled namespace count 0.
+# Full UID-set check (diff -u must be empty); compare each replica's TSV with
+# the live TSV:
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=max by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="ambient"} == 1)' \
+  | jq -r '.data.result[] | [.metric.namespace,.metric.pod,.metric.uid] | @tsv' | sort > "/tmp/ksm-labels-$POD.tsv"
+diff -u /tmp/live-ambient-pods.tsv "/tmp/ksm-labels-$POD.tsv"
+# Expected: empty diff (35 rows, equal to live ambient-labeled pod UIDs).
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=max by (namespace, pod, uid) (kube_pod_annotations{annotation_ambient_istio_io_redirection="enabled"} == 1)' \
+  | jq -r '.data.result[] | [.metric.namespace,.metric.pod,.metric.uid] | @tsv' | sort > "/tmp/ksm-annotations-$POD.tsv"
+diff -u /tmp/live-running-ambient-pods.tsv "/tmp/ksm-annotations-$POD.tsv"
+# Expected: empty diff (34 rows, equal to live Running ambient pod UIDs).
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/rules" \
+  | jq -r '.data.groups[] | select(.name=="istio") | .rules[] | select(.name=="IstioPodNotCaptured") | [.name,.state,.health] | @tsv'
+# Expected: IstioPodNotCaptured	inactive	ok normally; firing only if a real uncaptured pod exists.
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=ALERTS{alertname="IstioPodNotCaptured"}' | jq '.data.result | length'
+# Expected: 0.
+kill "$PROMF" 2>/dev/null || true
+trap - EXIT
+```
+
+Repeat the same block with `POD=prometheus-prom-kp-prometheus-1` and a
+different local `PORT` (e.g. `19091`) — the block kills its own port-forward
+on exit, so the second run is independent — including both `diff -u` UID-set
+checks; each replica's TSV must diff empty against the live ambient/Running TSV sets,
+and both replicas must independently report the rule healthy/inactive with
+`ALERTS` empty. The alert-only KSM metrics are dropped from Thanos remote
+write: querying `kube_pod_labels`, `kube_pod_annotations`, and
+`kube_namespace_labels` through `thanos-query` returns status success with 0
+series.
+
 ztunnel workload identity via `config_dump` (never print or store the full
 dump — it contains workload certificates):
 
 ```bash
 ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
 kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+ZTPF=$!
+trap 'kill "$ZTPF" 2>/dev/null || true' EXIT
 curl -fsS http://127.0.0.1:15000/config_dump \
   | jq -r '.workloads[] | select(.namespace == "projectcontour" and .serviceAccount == "envoy") | [.name, .serviceAccount, .protocol] | @tsv'
 # Expected: 5 envoy rows, protocol HBONE. One dump serializes the cluster-wide
 # workload store, so any ztunnel pod should list all enrolled workloads.
-kill %1  # stop the port-forward when done
+kill "$ZTPF" 2>/dev/null || true
+trap - EXIT
 ```
 
 HBONE access-log / deny-log evidence (record identities and `dst.hbone_addr`,
@@ -448,8 +585,9 @@ and CNPG negative probes) is in section 7; the same rules of evidence apply —
 filter the dump and never print or save the full output (it contains workload
 certificates). Thanos-specific validation (identity/automount check, filtered
 ztunnel dump and access/deny log filters, Prometheus/Thanos freshness,
-policy `yq` assertions, and the Job-owned probe procedure) is in section 8;
-the same rules apply.
+`up == 1` targets, historical read, per-store cache hits/errors, policy `yq`
+assertions, and the approved Job-owned probe procedure with cleanup) is in
+section 8; the same rules apply.
 
 ## 5. Rollback order
 
@@ -571,6 +709,45 @@ Full uninstall (only after every enrollment is reverted):
   permanent `19291` rule. No egress restrictions;
   `workloadSourceSpoofing` stays Disabled. Legacy query ClusterIP and
   plaintext remote-write exposure and follow-ups: section 8.
+- **`IstioPodNotCaptured` capture alert** (`istio-alerts.yaml`, Phase 0):
+  intent comes only from a pod or namespace label
+  `istio.io/dataplane-mode: ambient` (pod label
+  `istio.io/dataplane-mode: none` opts out; never inferred from policies).
+  The capture signal is `ambient.istio.io/redirection=enabled` written by
+  istio-cni; `hostNetwork` and completed pods are ignored. The
+  kube-state-metrics label/annotation allowlists supply `kube_pod_labels`,
+  `kube_namespace_labels`, and `kube_pod_annotations`, are reduced across KSM
+  replicas, and are dropped from remote write (queryable only on local
+  Prometheus `prometheus_vmubtkube-a`, not through Thanos).
+  `ENABLE_AMBIENT_DETECTION_RETRY=false` means a failed creation check leaves
+  a pod uncaptured; response is to check istio-cni logs on the node and
+  recreate the pod, not delete the alert. Accepted Phase 0 limitations: a
+  chart upgrade that drops a pod's last ambient label also drops declared
+  intent, so the alert cannot see that pod (namespace labeling in design
+  Phases 2–3 closes this for candidate namespaces; a static selector list
+  for pod opt-in workloads such as `media` is deferred to a later phase); if
+  an unplanned reboot loses in-pod capture rules while the
+  `redirection=enabled` annotation remains (rule 7), the annotation-based
+  alert cannot detect that either; and the annotation signal is verified on
+  every Running ambient pod including `bypass-inbound-capture` pods (Envoy
+  and `weknora-frontend`) — if a future Istio upgrade stops annotating bypass
+  pods, the alert needs another capture signal.
+- **New-node taint** (`cni.istio.io/not-ready:NoSchedule`): future
+  non-bootstrap nodes register with
+  `--register-with-taints=cni.istio.io/not-ready:NoSchedule` (canonical
+  empty-value `key:effect` form) via `KUBELET_EXTRA_ARGS` in
+  `~/Documents/workspace/infra/k8s/k8s-setup-user-data.sh` (commit
+  `d94a043454849fdfff36916571f9d098c9f1d740` in the local-only repo). The
+  bootstrap node (hostname ending `01`, fresh `kubeadm init`) is deliberately
+  excluded so istiod/CoreDNS/ArgoCD can schedule before any istiod exists to
+  untaint it. Istiod's untaint controller removes the taint on joining nodes
+  once istio-cni and ztunnel are Ready, which depends on `ztunnel` and
+  `istio-cni-node` tolerating all `NoSchedule` taints (verified live; a chart
+  upgrade dropping that toleration would leave new nodes tainted forever).
+  Existing nodes are unchanged; a fresh-cluster rebuild with tainted workers
+  also requires the bootstrap path recorded in `docs/outstanding.md` (initial
+  workers untainted, or ArgoCD/istiod installed independently until istiod
+  runs). The new-node join check is deferred to the design's Phase 4.
 - **Calico `NetworkPolicy` appears only in the pattern's NetworkPolicy
   cases** (see "NetworkPolicy and AuthorizationPolicy pattern" above):
   unmeshed workloads, transitional `ipBlock` callers, and
@@ -625,10 +802,9 @@ only to narrow the unmeshed callers.
 - `default/vikunja-bootstrap-user` hook Job pod (completed): SA `vikunja`,
   ambient, labeled `app.kubernetes.io/component: vikunja-bootstrap`,
   automount false; reaches Postgres over HBONE as `default/sa/vikunja`.
-- Pod-level enrollment only: `spec.inheritedMetadata.labels:
-  istio.io/dataplane-mode: ambient` on the Cluster; no namespace label —
-  runbook rule 6 defers namespace enrollment until every pod in the
-  namespace has its own ALLOW policy.
+- Phase 0 enrollment is pod-level: `spec.inheritedMetadata.labels:
+  istio.io/dataplane-mode: ambient` on the Cluster; no namespace label yet
+  (rule 6: later design phases perform namespace switches).
 - Unmeshed: CNPG operator (`cnpg-system/cnpg-controller-manager`),
   barman-cloud plugin deployment (`cnpg-system`), Prometheus (`monitoring`).
 
@@ -735,9 +911,12 @@ kubectl -n default get pods -l cnpg.io/cluster=default \
 # output (it contains workload certificates)
 ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
 kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+ZTPF=$!
+trap 'kill "$ZTPF" 2>/dev/null || true' EXIT
 curl -fsS http://127.0.0.1:15000/config_dump \
   | jq -r '.workloads[] | select(.name == "default-1" or .name == "default-2") | [.name, .namespace, .serviceAccount, .protocol] | @tsv'
-kill %1
+kill "$ZTPF" 2>/dev/null || true
+trap - EXIT
 # Expected: default-1/default-2, namespace default, SA cnpg-default, HBONE.
 
 # ztunnel access / deny evidence (identities only, never certificates)
@@ -825,9 +1004,10 @@ restart, then remove the annotation after the rollout completes. Preserve
 the `ServiceAccount/cnpg-default` manifest; revert only the
 policies/bootstrap-Job changes of PR 1 if desired.
 
-Thanos stack (section 8): six PRs in strict reverse order — **PR 6 (docs
-audit) → PR 5 (memcached) → PR 4 (ingestors) → PR 3
-(store/compact/controller) → PR 2 (query/router) → PR 1 (policies)**. Roll
+Thanos stack (section 8): six PRs in strict reverse order — **PR 6
+(docs-only Thanos audit, now this Phase 0 runbook PR; revert is a no-op) →
+PR 5 (memcached) → PR 4 (ingestors) → PR 3 (store/compact/controller) →
+PR 2 (query/router) → PR 1 (policies)**. Roll
 each workload back by removing its ambient label or chart `podLabels`
 (and restoring the automount edits) and waiting for its rollout to finish
 unmeshed before moving to the next: removing the ambient label unselects
@@ -885,13 +1065,18 @@ Enrolled across five rollout PRs — #1837 (pre-staged
 #1842 (query/router), #1844 (store/compact/receive-controller), #1850
 (receive-ingestors), #1864 (both memcached caches; design
 `docs/superpowers/specs/2026-12-21-istio-thanos-design.md`, plan
-`docs/superpowers/plans/2026-12-21-istio-thanos.md`) — plus this docs audit
-PR, which changes no manifests. Audited read-only on 2026-12-22T19:39–19:41Z
-after PR #1864 merged. One policy layer per the pattern above: the eight
-ALLOW AuthorizationPolicies are the only access policy on the meshed Thanos
-workloads (required by the mesh-wide `istio-system/allow-nothing` default
-deny); the seven transitional NetworkPolicies remain only to narrow the
-unmeshed Prometheus metrics `ipBlock` caller, and `thanos-query` has none.
+`docs/superpowers/plans/2026-12-21-istio-thanos.md`). The Thanos audit PR 6 is
+this docs-only Phase 0 runbook PR (its initial audit landed as PR #1866 and
+is reconciled here), which changes no functional manifests. Audited read-only on
+2026-12-22T19:39–19:41Z and re-audited for Phase 0 on
+2026-12-22T20:26–20:38Z after PR #1864 merged (alert/KSM checks were re-run
+after PR #1871 merged). One policy layer per the
+pattern above: the eight ALLOW AuthorizationPolicies are the only access
+policy on the meshed Thanos workloads (required by the mesh-wide
+`istio-system/allow-nothing` default deny); the seven transitional
+NetworkPolicies remain only to narrow the unmeshed Prometheus metrics
+`ipBlock` caller, and `thanos-query` has none. No policy changes were made
+in the audit PR.
 
 ### Enrolled workloads and identities
 
@@ -910,8 +1095,9 @@ there are no waypoints or Gateway API objects. 15 Running pods at audit:
 | `caching-bucket-memcached` Deployment | 1 — `caching-bucket-memcached-7db6dc7889-wfhxh` (`192.168.237.236`) | `caching-bucket-memcached` → `cluster.local/ns/thanos/sa/caching-bucket-memcached` | Chart `cloudpirates/memcached` 0.14.15 via `application.thanos-caching-bucket.yaml`; automount false; 2/2 containers, 0 restarts |
 | `index-cache-memcached` Deployment | 1 — `index-cache-memcached-5b86bc7fd-4xdq7` (`192.168.232.146`) | `index-cache-memcached` → `cluster.local/ns/thanos/sa/index-cache-memcached` | Chart `cloudpirates/memcached` 0.14.15 via `application.thanos-index-cache.yaml`; automount false; 2/2 containers, 0 restarts |
 
-Namespace `thanos` enrollment stays deferred per pattern rule 6: every
-Thanos pod now has its own ALLOW policy, but enrollment remains pod-level.
+Namespace `thanos` is not labeled in Phase 0: all eight workload kinds are
+enrolled pod-level and later design phases perform namespace switches under
+rule 6.
 Not enrolled: every pod in `monitoring` (`prom-kp-prometheus`,
 `prometheus-ext`, `prom-grafana`, `otel-agent-trace-connector`), the
 external docker01 Prometheus, and the rest of the cluster.
@@ -1049,8 +1235,9 @@ callers were observed; no additional AuthorizationPolicy is needed.
 - Positive probe: Job-owned (store labels + ambient label, SA
   `thanos-store`) `VERSION` probe succeeded against both caches with the
   ztunnel allowed logs cited above.
-- Negative probes (Task 5; all Job-owned with never-true readinessGate and
-  automount false; all cleaned up — no probe Jobs/pods remain):
+- Negative probes (Task 5, with explicit human approval before applying; all
+  Job-owned with never-true readinessGate and automount false; all cleaned
+  up — no probe Jobs/pods remain):
   - Ambient Job in `thanos` with store labels and the wrong SA `default` →
     both caches `11211`: destination ztunnel denial `allow policies exist,
     but none allowed` naming source
@@ -1065,6 +1252,58 @@ callers were observed; no additional AuthorizationPolicy is needed.
     ClusterIPs `9150`: wget timeouts/rc=1, no ztunnel logs — denied at the
     Calico NetworkPolicy layer.
 
+### Phase 0 re-audit evidence (2026-12-22T20:26–20:38Z)
+
+- All 15 Running Thanos pods retain the identities/IPs above; every one is
+  ambient with `ambient.istio.io/redirection=enabled` and no
+  `cni.projectcalico.org/allowedSourcePrefixes`; automount false on all
+  except the retained `thanos-receive-controller` token.
+- Cluster-wide: 35 ambient-labeled pods (34 Running + completed
+  `default/vikunja-bootstrap-user-vn7w9`), no namespace labels, 21
+  AuthorizationPolicies all `ZtunnelAccepted=True`.
+- ztunnel config dump lists 15/15 Thanos workloads `HBONE` with the expected
+  ServiceAccounts; ztunnel DaemonSet 8/8 pods show CPU <= 100m (limit 500m)
+  and normal memory; ztunnel logs since 30m show allowed
+  query/router → ingestor and query → store `10901` connections and no
+  unexpected `allow policies exist, but none allowed` denials.
+- Live NetworkPolicies: 7 Thanos policies all
+  `istio.io/dataplane-mode: ambient`, `Ingress` only, 0 from-less rules,
+  5 rules with outer `15008`, 0 exposing `10901`, 0 exposing `11211` except
+  the two link-local `169.254.7.127/32` probe rules; no `thanos-query`
+  NetworkPolicy.
+- Prometheus/Thanos: both memcached scrape targets `up == 1`
+  (`count(... == 1) == 2`); all 13 Thanos `up` targets == 1; per-tenant `up`
+  results `vmubtkube-a` 183, `ext` 16, `docker01` 3; all three tenant
+  freshness timestamps < 600s (0.28s / 2.89s / 11.75s), no warnings or
+  partial responses; a 24h historical `up` query returned success with 203
+  series and no warnings; per-store-pod 1h cache hits increasing
+  (bucket ~1029 / ~1261, index ~2140 / ~2128) with requests/hits rising
+  between samples and all cache/operation failure counters 0; no store log
+  errors.
+- CNPG `default` and Immich `immich` Clusters report `Cluster in healthy
+  state`, readyInstances 2, and empty `kubectl.kubernetes.io/restartedAt`
+  annotations (Immich cleanup PR #1869); all 7 CNPG/Immich pods are captured
+  with `redirection=enabled`; CNPG/Immich PodMonitor targets `up == 1`.
+- Capture alert/KSM allowlists (re-run after PR #1871 merged and ArgoCD
+  `kube-prometheus` Synced/Healthy): `IstioPodNotCaptured` rule present
+  (count 1), `inactive`/`ok` on both `prometheus-prom-kp-prometheus-0` and
+  `-1`, `ALERTS` length 0; KSM args include
+  `--metric-labels-allowlist=pods=[istio.io/dataplane-mode],namespaces=[istio.io/dataplane-mode]`
+  and `--metric-annotations-allowlist=pods=[ambient.istio.io/redirection]`;
+  on both replicas the deduplicated `kube_pod_labels` UID count is 35 and the
+  `kube_pod_annotations` UID count is 34, with byte-identical UID sets
+  between replicas, the label set equal to live ambient pods and the
+  annotation set equal to live Running ambient pods; deduplicated
+  `count(count by (namespace) (kube_namespace_labels))` is 27 namespaces (raw
+  `count(kube_namespace_labels)` = 54 because KSM has two replicas) and
+  `count(count by (namespace) (kube_namespace_labels{label_istio_io_dataplane_mode=~".+"}))`
+  is 0; Thanos query returns no
+  series for `kube_pod_labels`, `kube_pod_annotations`, or
+  `kube_namespace_labels` (remote-write drop confirmed).
+- Existing node taints unchanged (only control-plane a01–a03 carry
+  `NoSchedule`); new non-bootstrap node taint configured in external k8s
+  commit `d94a043454849fdfff36916571f9d098c9f1d740`.
+
 ### Validation commands
 
 ```bash
@@ -1078,9 +1317,12 @@ kubectl -n thanos get pods -o json | jq -r '.items[] | [.metadata.name, .spec.se
 # output (it contains workload certificates)
 ZTUNNEL=$(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[0].metadata.name}')
 kubectl -n istio-system port-forward "pod/$ZTUNNEL" 15000:15000 >/tmp/ztunnel-portforward.log 2>&1 &
+ZTPF=$!
+trap 'kill "$ZTPF" 2>/dev/null || true' EXIT
 curl -fsS http://127.0.0.1:15000/config_dump \
   | jq -r '.workloads[] | select(.namespace == "thanos") | [.name, .serviceAccount, .protocol] | @tsv' | sort
-kill %1
+kill "$ZTPF" 2>/dev/null || true
+trap - EXIT
 # Expected: 15 rows, protocol HBONE, SAs as in the table above.
 
 # ztunnel access / deny evidence (identities and dst.hbone_addr only, never
@@ -1109,12 +1351,50 @@ yq ea '[select(.kind=="AuthorizationPolicy") | .spec.rules[] | select(.from[]?.s
 # 10901/11211).
 
 # Prometheus/Thanos freshness and target health (from the monitoring
-# Prometheus or the query API):
-#   - all 13 Thanos `up` targets == 1; both memcached metrics targets up == 1
-#   - per-tenant remote-write series counts non-zero and current
-#     (vmubtkube-a 184, ext 16, docker01 3 at audit); a historical query 24h
-#     back succeeds (203 series at audit)
-#   - Prometheus remote-write failed counters (samples/histograms/exemplars) == 0
+# Prometheus or the query API; use local Prometheus for local `up` and the
+# Thanos query ClusterIP for tenant/Thanos queries):
+Q=$(kubectl -n thanos get svc thanos-query -o jsonpath='{.spec.clusterIP}')
+POD=prometheus-prom-kp-prometheus-0
+PORT=19090
+kubectl -n monitoring port-forward pod/$POD $PORT:9090 >/tmp/prom-pf.log 2>&1 &
+PROMF=$!
+trap 'kill "$PROMF" 2>/dev/null || true' EXIT
+sleep 1
+# Both memcached targets must be up == 1, not merely present:
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=count(up{pod=~"(caching-bucket-memcached|index-cache-memcached).*"} == 1)' \
+  | jq -r '.data.result[0].value[1]'   # expected 2
+# All three tenants return data, fresh (< 600s) and no warnings:
+for c in vmubtkube-a ext docker01; do
+  curl -fsSG "http://${Q}:9090/api/v1/query" --data-urlencode "query=up{cluster=\"$c\"}" \
+    | jq -c '{status, n:(.data.result|length), warnings:(.warnings//[])}'
+done
+curl -fsSG "http://${Q}:9090/api/v1/query" \
+  --data-urlencode 'query=time() - max by (cluster) (timestamp(up{cluster=~"vmubtkube-a|ext|docker01"}))' \
+  | jq -c '{status, warnings:(.warnings//[]), rs:[.data.result[]|{cluster:.metric.cluster,v:.value[1]}]}'
+# Historical instant query 24h old returns data and no warnings:
+curl -fsSG "http://${Q}:9090/api/v1/query" --data-urlencode 'query=up' \
+  --data-urlencode "time=$(date -u -d '24 hours ago' +%s)" \
+  | jq -c '{status, n:(.data.result|length), warnings:(.warnings//[])}'
+# Per-store-pod bucket and index cache hits increase (and requests rise);
+# cache operation failure counters are 0:
+curl -fsSG "http://${Q}:9090/api/v1/query" \
+  --data-urlencode 'query=sum by (pod) (increase(thanos_store_bucket_cache_operation_hits_total[1h]))' \
+  | jq -c '{status, rs:[.data.result[]|{pod:.metric.pod,v:.value[1]}]}'
+curl -fsSG "http://${Q}:9090/api/v1/query" \
+  --data-urlencode 'query=sum by (pod) (increase(thanos_store_index_cache_hits_total[1h]))' \
+  | jq -c '{status, rs:[.data.result[]|{pod:.metric.pod,v:.value[1]}]}'
+curl -fsSG "http://${Q}:9090/api/v1/query" \
+  --data-urlencode 'query=sum by (pod) (increase(thanos_memcached_operation_failures_total[1h]))' \
+  | jq -c '{status, rs:[.data.result[]|{pod:.metric.pod,v:.value[1]}]}'
+# Expected at Phase 0 re-audit: bucket ~1029/~1261, index ~2140/~2128 per
+# 1h, failures 0; all 13 Thanos `up` targets == 1.
+# Prometheus remote-write failed counters (samples/histograms/exemplars) == 0
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=sum(prometheus_remote_storage_samples_failed_total + prometheus_remote_storage_histograms_failed_total + prometheus_remote_storage_exemplars_failed_total)' \
+  | jq -r '.data.result[0].value[1] // "0"'
+kill "$PROMF" 2>/dev/null || true
+trap - EXIT
 ```
 
 Job-owned probes: use the reusable helper (`/tmp/istio-probe-job.sh`,
@@ -1139,9 +1419,10 @@ per the section 4 rules of evidence.
 
 ### Rollback
 
-Strict reverse order — **PR 6 (this docs audit) → PR 5 (memcached) →
-PR 4 (ingestors) → PR 3 (store/compact/controller) → PR 2 (query/router) →
-PR 1 (policies)**. Roll each workload back by removing its ambient label or
+Strict reverse order — **PR 6 (Thanos audit, now this docs-only Phase 0
+runbook PR) → PR 5 (memcached) → PR 4 (ingestors) → PR 3
+(store/compact/controller) → PR 2 (query/router) → PR 1 (policies)**. Roll
+each workload back by removing its ambient label or
 chart `podLabels` (and restoring the automount edits) and waiting for the
 rollout to finish unmeshed before moving to the next: removing the ambient
 label unselects the workload from the ambient-scoped NetworkPolicies, so
@@ -1153,7 +1434,8 @@ policy while it remains ambient denies its traffic instead of opening it;
 removing `allow-nothing` itself restores default-allow for enrolled
 workloads without their own ALLOW policy (a security relaxation). No
 ServiceAccount or data migration: `thanos-receive-controller` keeps its
-token and the memcached chart ServiceAccounts stay in place.
+token and the memcached chart ServiceAccounts stay in place. Reverting PR 6
+is a docs-only no-op.
 
 ### Operational notes
 

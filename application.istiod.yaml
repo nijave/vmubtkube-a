@@ -57,10 +57,12 @@ spec:
         # taint from a node once istio-cni and ztunnel are both Ready there
         # (PILOT_NODE_UNTAINT_CHECK_ZTUNNEL defaults to true in ambient), so
         # workload pods cannot schedule onto a new node before ambient capture
-        # works. The controller only removes the taint; nodes must register
-        # with it (kubelet --register-with-taints=cni.istio.io/not-ready=:NoSchedule,
-        # set in the node bootstrap config outside this repository). Until
-        # they do, this is inert apart from granting istiod `patch` on nodes.
+        # works. The controller only removes the taint. Phase 0 adds it only
+        # to non-bootstrap new nodes via the external provisioning repo
+        # (~/Documents/workspace/infra/k8s/k8s-setup-user-data.sh, using the
+        # canonical --register-with-taints=cni.istio.io/not-ready:NoSchedule
+        # kubelet form); the bootstrap node stays untainted so a fresh
+        # kubeadm init can schedule istiod/CoreDNS/ArgoCD before istiod exists.
         taint:
           enabled: true
         # Tracing via the central OpenTelemetry collector in `monitoring`
