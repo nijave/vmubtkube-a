@@ -1,0 +1,27 @@
+# Declarative WeKnora model config: WeKnora reads BUILTIN_MODELS_CONFIG
+# (/etc/weknora/builtin_models.yaml, mounted from this ConfigMap) at startup
+# and reconciles the entries into its `models` table.
+# The API key is an env placeholder resolved from the container environment
+# (OPENROUTER_API_KEY, supplied by ExternalSecret weknora-openrouter-api-key).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: weknora-builtin-models
+  namespace: weknora
+data:
+  builtin_models.yaml: |
+    builtin_models:
+      - id: builtin-qwen3-embedding-8b
+        type: Embedding
+        source: remote
+        is_default: true
+        name: qwen/qwen3-embedding-8b
+        description: Qwen3 Embedding 8B via OpenRouter
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          embedding_parameters:
+            dimension: 2048
+            truncate_prompt_tokens: 0
+            supports_dimension_override: true

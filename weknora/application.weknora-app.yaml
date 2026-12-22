@@ -48,6 +48,29 @@ spec:
             # DISABLE_REGISTRATION=true.
             - name: WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL
               value: nick@venenga.com
+            # Declarative builtin model config; reconciled into the models
+            # table at startup.
+            - name: BUILTIN_MODELS_CONFIG
+              value: /etc/weknora/builtin_models.yaml
+            # Resolves the ${OPENROUTER_API_KEY} placeholder in
+            # builtin_models.yaml; synced from Bitwarden.
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: weknora-openrouter-api-key
+                  key: OPENROUTER_API_KEY
+          extraVolumes:
+            - name: builtin-models
+              configMap:
+                name: weknora-builtin-models
+          extraVolumeMounts:
+            - name: builtin-models
+              mountPath: /etc/weknora
+              readOnly: true
+          # Restart the app when the model config or its API key changes.
+          podAnnotations:
+            configmap.reloader.stakater.com/reload: weknora-builtin-models
+            secret.reloader.stakater.com/reload: weknora-openrouter-api-key
           resources:
             requests:
               cpu: 100m
