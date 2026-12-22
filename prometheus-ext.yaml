@@ -89,6 +89,21 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
+  name: prometheus-ext-alertmanager-configs
+  namespace: monitoring
+  annotations:
+    # Same opt-out as prometheus-ext-scrape-configs below.
+    k8s.somemissing.info/argocd-manage-secret-data: "true"
+stringData:
+  alertmanager-configs.yaml: |
+    - api_version: v2
+      static_configs:
+      - targets:
+        - prom-kp-alertmanager.monitoring.svc.cluster.local.:9093
+---
+apiVersion: v1
+kind: Secret
+metadata:
   name: prometheus-ext-scrape-configs
   namespace: monitoring
   annotations:
@@ -196,15 +211,12 @@ spec:
     cluster: ext
     prometheus: ext
   # Route fired VM-stack alerts to the shared in-cluster Alertmanager.
-  # Without spec.alerting the rules fired inside ext but were never sent
-  # anywhere: no notifications (MailServiceUnitDown is critical) and
-  # nothing in the Alertmanager UI or Grafana's alert list.
-  alerting:
-    alertmanagers:
-    - apiVersion: v2
-      name: prom-kp-alertmanager
-      namespace: monitoring
-      port: http-web
+  # Static target on purpose: spec.alerting.alertmanagers always generates
+  # Kubernetes service discovery, and this ServiceAccount has no RBAC for
+  # it (this Prometheus only monitors things outside the cluster).
+  additionalAlertManagerConfigs:
+    name: prometheus-ext-alertmanager-configs
+    key: alertmanager-configs.yaml
   affinity:
     podAntiAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:
