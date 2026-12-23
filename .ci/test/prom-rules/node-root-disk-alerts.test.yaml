@@ -1,0 +1,34 @@
+# Unit tests for node-filesystem-alerts.yaml's PrometheusRule
+# "node-root-disk-alerts". Run: sh .ci/validate-prom-rules.sh
+rule_files: [monitoring/node-root-disk-alerts.yaml]
+evaluation_interval: 5m
+tests:
+  - name: a full root disk fires after 6h, others stay quiet
+    interval: 5m
+    input_series:
+      # n1: 82% used. n2: 79% used. n3: 90% used, cleaned to 65% after 5h.
+      - {series: 'node_filesystem_size_bytes{job="node-exporter",instance="n1:9100",mountpoint="/"}', values: '100x100'}
+      - {series: 'node_filesystem_avail_bytes{job="node-exporter",instance="n1:9100",mountpoint="/"}', values: '18x100'}
+      - {series: 'node_uname_info{job="node-exporter",instance="n1:9100",nodename="node-1"}', values: '1x100'}
+      - {series: 'node_filesystem_size_bytes{job="node-exporter",instance="n2:9100",mountpoint="/"}', values: '100x100'}
+      - {series: 'node_filesystem_avail_bytes{job="node-exporter",instance="n2:9100",mountpoint="/"}', values: '21x100'}
+      - {series: 'node_uname_info{job="node-exporter",instance="n2:9100",nodename="node-2"}', values: '1x100'}
+      - {series: 'node_filesystem_size_bytes{job="node-exporter",instance="n3:9100",mountpoint="/"}', values: '100x100'}
+      - {series: 'node_filesystem_avail_bytes{job="node-exporter",instance="n3:9100",mountpoint="/"}', values: '10x60 35x39'}
+      - {series: 'node_uname_info{job="node-exporter",instance="n3:9100",nodename="node-3"}', values: '1x100'}
+      # Other mounts are out of scope.
+      - {series: 'node_filesystem_size_bytes{job="node-exporter",instance="n2:9100",mountpoint="/boot"}', values: '100x100'}
+      - {series: 'node_filesystem_avail_bytes{job="node-exporter",instance="n2:9100",mountpoint="/boot"}', values: '5x100'}
+    alert_rule_test:
+      - {eval_time: 5h55m, alertname: NodeRootDiskHigh, exp_alerts: []}
+      - eval_time: 6h5m
+        alertname: NodeRootDiskHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, job: node-exporter, instance: 'n1:9100', mountpoint: /, nodename: node-1}
+            exp_annotations:
+              summary: Root disk on node-1 has been over 80% used for 6 hours.
+              description: >-
+                The root disk on node-1 is 82% used. The kubelet should remove
+                unused images from 75%, and it evicts pods at 85%. Check
+                /var/lib/containers, /var/log/journal and, on control plane
+                nodes, /etc/kubernetes/tmp.
