@@ -80,4 +80,4 @@ data:
     kind: KubeletConfiguration
     imageGCHighThresholdPercent: 75
     imageGCLowThresholdPercent: 65
-    imageMaximumGCAge: 72h
+    imageMaximumGCAge: 24h
