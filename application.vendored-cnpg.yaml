@@ -10,7 +10,7 @@ spec:
   destination:
     server: https://kubernetes.default.svc
   source:
-    path: vendored/cnpg/base
+    path: vendored/cnpg
     repoURL: ssh://git@github.com/nijave/vmubtkube-a.git
     targetRevision: HEAD
   syncPolicy:
