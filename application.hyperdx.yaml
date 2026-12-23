@@ -45,11 +45,30 @@ spec:
                   protocols:
                     grpc:
                       max_recv_msg_size_mib: 32
+              # HyperDX holds logs and traces only; metrics belong in Prometheus,
+              # which already scrapes ClickHouse and this collector. The hub's
+              # remote config owns the metrics pipeline's receivers and exporters
+              # and always writes to ClickHouse, but leaves processors to this
+              # file, so drop every metric here.
+              processors:
+                filter/drop_metrics:
+                  error_mode: propagate
+                  metrics:
+                    metric:
+                      - "true"
+              service:
+                pipelines:
+                  metrics:
+                    processors: [memory_limiter, filter/drop_metrics, batch]
         clickhouse:
           enabled: false
         mongodb:
           enabled: false
         hyperdx:
+          # On by default in the chart. It adds a remote-write exporter for a
+          # ClickHouse /write handler that this cluster does not configure.
+          promql:
+            enabled: false
           config:
             FRONTEND_URL: "http://hyperdx.k8s.somemissing.info"
             CLICKHOUSE_ENDPOINT: "tcp://clickhouse-hyperdx:9000?dial_timeout=10s"
@@ -200,8 +219,7 @@ data:
         "spanIdExpression": "SpanId",
         "connection": "Local ClickHouse",
         "traceSourceId": "Traces",
-        "sessionSourceId": "Sessions",
-        "metricSourceId": "Metrics"
+        "sessionSourceId": "Sessions"
       },
       {
         "from": { "databaseName": "otel", "tableName": "otel_traces" },
@@ -226,23 +244,6 @@ data:
         "statusMessageExpression": "StatusMessage",
         "connection": "Local ClickHouse",
         "logSourceId": "Logs",
-        "sessionSourceId": "Sessions",
-        "metricSourceId": "Metrics"
-      },
-      {
-        "from": { "databaseName": "otel", "tableName": "" },
-        "kind": "metric",
-        "timestampValueExpression": "TimeUnix",
-        "name": "Metrics",
-        "resourceAttributesExpression": "ResourceAttributes",
-        "metricTables": {
-          "gauge": "otel_metrics_gauge",
-          "histogram": "otel_metrics_histogram",
-          "sum": "otel_metrics_sum"
-        },
-        "connection": "Local ClickHouse",
-        "logSourceId": "Logs",
-        "traceSourceId": "Traces",
         "sessionSourceId": "Sessions"
       },
       {
@@ -262,8 +263,7 @@ data:
         "spanIdExpression": "SpanId",
         "connection": "Local ClickHouse",
         "logSourceId": "Logs",
-        "traceSourceId": "Traces",
-        "metricSourceId": "Metrics"
+        "traceSourceId": "Traces"
       }
     ]
     JSON
