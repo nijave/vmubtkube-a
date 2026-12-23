@@ -234,6 +234,8 @@ spec:
         app: otel-agent-gateway
         # Shared by both tiers; the PodMonitor selects on it.
         app.kubernetes.io/part-of: otel-agent-trace-connector
+        # Capture the gateway pods in the ambient mesh (label-only).
+        istio.io/dataplane-mode: ambient
     spec:
       serviceAccountName: otel-agent-gateway
       # Time to drain the sending queue on a graceful stop.
