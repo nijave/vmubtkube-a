@@ -204,6 +204,9 @@ spec:
   replicas: 2
   serviceName: prometheus-ext
   serviceAccountName: prometheus-ext
+  # No Kubernetes SD or API calls; static scrape/alertmanager/remote-write configs only.
+  # The ServiceAccount object stays (and its RBAC is optional cleanup).
+  automountServiceAccountToken: false
   prometheusExternalLabelName: ""
   replicaExternalLabelName: prometheus_replica
   externalLabels:
