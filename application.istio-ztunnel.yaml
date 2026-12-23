@@ -33,6 +33,12 @@ spec:
     helm:
       releaseName: ztunnel
       valuesObject:
+        # On an upgrade the new ztunnel takes new connections (chart default
+        # maxSurge 1) while the old one drains existing ones. ztunnel closes
+        # whatever is still open 5s before this limit; the chart passes the
+        # value to it as TERMINATION_GRACE_PERIOD_SECONDS. A node reboot is
+        # not slowed: kubelet shutdownGracePeriodCriticalPods caps it at 30s.
+        terminationGracePeriodSeconds: 300
         resources:
           requests:
             cpu: 50m

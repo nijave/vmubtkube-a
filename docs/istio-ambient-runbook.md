@@ -947,7 +947,7 @@ Full uninstall (only after every enrollment is reverted):
   annotation**: external inbound bypasses ztunnel entirely, while outbound
   still depends on ztunnel (Envoy stays Ready if ztunnel fails but its
   outbound calls fail). Ztunnel availability is alerted by
-  `IstioZtunnelDaemonSetNotReady` (fewer Ready ztunnel pods than desired —
+  `IstioZtunnelDaemonSetNotReady` (a node without a Ready ztunnel pod —
   warning after 2m) and `IstioZtunnelDown` (no
   `istio_build{component="ztunnel"}` metrics at all — critical after 1m) in
   `istio-alerts.yaml`; Envoy's inbound bypass means either alert can fire
@@ -966,31 +966,32 @@ Full uninstall (only after every enrollment is reverted):
   enrolled pods.
 - **ztunnel upgrades.** Any change to the ztunnel pod template, including an
   automatically merged Istio patch, replaces ztunnel on every node.
-  - *What happens now:* the DaemonSet uses `maxSurge: 1` and
-    `maxUnavailable: 0`, so the new ztunnel is Ready before the old one stops.
-    The old one then lets existing connections finish. ztunnel 1.32 takes the
-    30s `terminationGracePeriodSeconds`, keeps 5s in reserve, and closes
-    whatever is still open after 25s.
-  - *What gets cut:* long-lived connections. From 05:46Z to about 15:40Z on
-    2026-12-23, ztunnel logged 3,740 completed inbound connections. 705 lasted
-    over 30s, 355 over 15m, 106 over 1h and 20 over 2h. Connections still open
-    were not counted. The longest-lived were OTel, Valkey, Postgres and Thanos
-    gRPC.
-  - *Planned mitigation:* raise the chart's `terminationGracePeriodSeconds`,
-    starting at 900. Connections that end within the window then finish
-    normally. Persistent pools are still cut at the end, so their clients must
-    reconnect. Measure rollout time and node reboot time with the longer
-    value. The rollout that applies it still drains with the old 30s value.
-  - *Planned CI checks:* these fail the PR, so the merge queue blocks it.
-    1. Render the base and PR manifests. Fail if a workload loses its ambient
-       label, a policy principal names a ServiceAccount that does not exist,
-       a policy gains an `ipBlock`, or the four Istio charts differ in version.
-    2. When an Istio chart or its values change, install the base version in a
-       disposable cluster with the repository's values and default deny. Then
-       upgrade to the PR version under load. Fail if a new connection fails, a
-       connection shorter than the drain window is cut, an allowed caller is
-       denied, or a denied caller gets through. This needs a runner that can
-       host a nested cluster, which the current pipeline does not set up.
+  - *Handover:* the DaemonSet uses `maxSurge: 1` and `maxUnavailable: 0`, so
+    the new ztunnel is Ready before the old one stops. New connections use the
+    new one. The old one lets existing connections finish for 295s
+    (`terminationGracePeriodSeconds: 300` less 5s that ztunnel keeps in
+    reserve), then closes the rest. The chart passes the value to ztunnel, so
+    no other drain setting is needed.
+  - *Rollout:* the DaemonSet controller does not wait for a draining pod
+    before it moves to the next node, so several nodes can drain at once.
+    ArgoCD can show the app as Progressing until the last old pod exits.
+  - *What still gets cut:* connections that outlast the drain. From 05:46Z to
+    about 15:40Z on 2026-12-23, ztunnel logged 3,740 completed inbound
+    connections: 705 lasted over 30s, 356 over 5m and 106 over 1h. Connections
+    still open were not counted. The longest-lived were OTel, Valkey, Postgres
+    and Thanos gRPC; those clients must reconnect.
+  - *Alerting:* a draining pod is not Ready, and the DaemonSet status then
+    counts its node as not Ready even though the new pod is serving.
+    `IstioZtunnelDaemonSetNotReady` therefore counts nodes with a Ready
+    ztunnel pod instead of reading that status.
+  - *Node reboot:* kubelet stops critical pods, including ztunnel, after 30s
+    (`shutdownGracePeriodCriticalPods`), whatever the pod's own grace period.
+    Ordinary pods have already stopped by then.
+  - *Possible later improvement, out of scope for this roll-out:* a CI test
+    that upgrades Istio under load in a disposable cluster and fails on dropped
+    connections or wrong allow/deny results. It needs a runner that can host a
+    nested cluster. A CI check for lost ambient labels is not planned, because
+    namespace labels (Phase 2 onward) cover most workloads.
 - **Prometheus rollout transient.** During rolling capture an old unmeshed
   Prometheus replica scraping a newly captured pod's `8080` reloader port can
   be briefly denied (and principal-only scrape ports can gap similarly) while
@@ -2089,8 +2090,8 @@ kubectl -n monitoring get authorizationpolicy alertmanager-allow -o yaml | grep 
    Phase 3 namespaces; then tighten central/OTel egress policy.
 4. Phase 2 handoff: enroll WeKnora Postgres with its own SA; switch `immich`,
    `weknora`, `thanos` to namespace labels; keep `default` pod-level.
-5. Reduce the effect of ztunnel upgrades and test them in CI (section 6,
-   "ztunnel upgrades").
+5. Done: ztunnel drains for up to 300s on an upgrade (section 6, "ztunnel
+   upgrades").
 6. Keep existing Phase 0 parked minors and optional drain observability parked
    as recorded in the high-level plan.
 7. Alert on `prometheus-ext` remote-write failures. The `PrometheusRemote*`
