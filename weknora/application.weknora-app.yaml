@@ -41,6 +41,16 @@ spec:
           extraEnv:
             - name: FRONTEND_BASE_URL
               value: https://weknora.k8s.somemissing.info
+            # Document summaries, questions, Wiki pages and auto-tagging.
+            # Background tasks fall back to zh-CN when this is unset; the
+            # corpus is English. UI locale stays controlled by the frontend.
+            - name: WEKNORA_LANGUAGE
+              value: en-US
+            # Allow server-side web search to reach the in-cluster SearXNG
+            # service. Kept as EXTRA so the runtime ssrf.whitelist setting can
+            # still be administered separately.
+            - name: SSRF_WHITELIST_EXTRA
+              value: searxng.default.svc.cluster.local
             # Promotes this account to system admin when it registers, or at
             # app start if it registered earlier, while no system admin
             # exists. On a fresh database, temporarily unset
@@ -66,13 +76,24 @@ spec:
             - name: builtin-models
               configMap:
                 name: weknora-builtin-models
+            - name: builtin-agents
+              configMap:
+                name: weknora-builtin-agents
           extraVolumeMounts:
             - name: builtin-models
               mountPath: /etc/weknora
               readOnly: true
-          # Restart the app when the model config or its API key changes.
+            # Upstream loads builtin agent definitions from
+            # /app/config/builtin_agents.yaml at startup. Override that file so
+            # Quick Answer and Smart Reasoning enable image/audio uploads and
+            # web fetch without patching the image.
+            - name: builtin-agents
+              mountPath: /app/config/builtin_agents.yaml
+              subPath: builtin_agents.yaml
+              readOnly: true
+          # Restart the app when the model/agent config or API key changes.
           podAnnotations:
-            configmap.reloader.stakater.com/reload: weknora-builtin-models
+            configmap.reloader.stakater.com/reload: weknora-builtin-models,weknora-builtin-agents
             secret.reloader.stakater.com/reload: weknora-openrouter-api-key
           resources:
             requests:
