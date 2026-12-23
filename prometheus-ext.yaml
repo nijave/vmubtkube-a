@@ -207,6 +207,9 @@ spec:
   # No Kubernetes SD or API calls; static scrape/alertmanager/remote-write configs only.
   # The ServiceAccount object stays (and its RBAC is optional cleanup).
   automountServiceAccountToken: false
+  podMetadata:
+    labels:
+      istio.io/dataplane-mode: ambient
   prometheusExternalLabelName: ""
   replicaExternalLabelName: prometheus_replica
   externalLabels:
