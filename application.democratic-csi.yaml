@@ -271,6 +271,12 @@ spec:
             extraEnv:
               - name: NODE_OPTIONS
                 value: "--heapsnapshot-signal=SIGWINCH --diagnostic-dir=/tmp"
+              # Read the filesystem type from the disk. The default (lsblk) reads
+              # the udev database, which can be empty just after growpart
+              # touches a partitioned volume; the driver then takes the volume
+              # for a blank one and runs mkfs over its data.
+              - name: FILESYSTEM_TYPE_DETECTION_STRATEGY
+                value: blkid
           driverRegistrar:
             image:
               # renovate: datasource=docker depName=registry.k8s.io/sig-storage/csi-node-driver-registrar
