@@ -9,7 +9,9 @@
 # PodCIDR remote-write path while its NetworkPolicy exists). Every policy here
 # also pre-stages an outer-only HBONE 15008 rule from monitoring Prometheus pods
 # (inert while Prometheus is unmeshed); policies with meshed callers allow HBONE
-# outer 15008 from those callers plus 169.254.7.127/32 (kubelet probe SNAT).
+# outer 15008 from those callers plus 169.254.7.127/32 (kubelet probe SNAT). The
+# router also pre-stages outer 15008 from otel-agent-trace-connector pods for
+# its remote-write after the connector is captured (inert while unmeshed).
 # Inner 10901/11211 stay in AuthorizationPolicy only; no egress rules.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -46,6 +48,19 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
+    # Pre-staged HBONE outer port for otel-agent-trace-connector remote-write
+    # after its ambient capture; inert while the connector is unmeshed. Inner
+    # 19291 stays covered by the ipBlock rule above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: otel-agent-trace-connector
       ports:
         - protocol: TCP
           port: 15008

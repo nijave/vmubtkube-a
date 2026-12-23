@@ -33,6 +33,9 @@ spec:
       valuesObject:
         fullnameOverride: otel-collector
         mode: deployment
+        # No Kubernetes API use in its config; no token needed.
+        serviceAccount:
+          automountServiceAccountToken: false
         image:
           repository: docker.io/otel/opentelemetry-collector-k8s
 

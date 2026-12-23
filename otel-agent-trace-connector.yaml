@@ -197,6 +197,12 @@ data:
           processors: [resource/coding_agent, delta_to_cumulative, batch]
           exporters: [prometheus_remote_write]
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-agent-trace-connector
+  namespace: monitoring
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -229,6 +235,8 @@ spec:
         # Shared by both tiers; the PodMonitor selects on it.
         app.kubernetes.io/part-of: otel-agent-trace-connector
     spec:
+      serviceAccountName: otel-agent-trace-connector
+      automountServiceAccountToken: false
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -310,7 +318,10 @@ spec:
 ---
 # Pod IPs are reachable from the LAN like Service IPs, so close tier 2 to
 # everything except the gateway (OTLP) and Prometheus (self-metrics). Kubelet
-# probes from the node are always allowed.
+# probes from the node are always allowed. This workload-owned policy is
+# deleted at retirement; the 15008 and link-local 13133 rules below are
+# pre-staged temporary allowances for the ambient capture and stay until then
+# so reverting the capture PR cannot strip them from still-captured replicas.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -337,6 +348,32 @@ spec:
       ports:
         - protocol: TCP
           port: 8888
+    # Pre-staged HBONE outer port from the tier-1 gateway and Prometheus
+    # (inert while the connector is unmeshed) and the kubelet-probe link-local
+    # health port; kept until retirement so capture rollback stays label-only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app: otel-agent-gateway
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 13133
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
