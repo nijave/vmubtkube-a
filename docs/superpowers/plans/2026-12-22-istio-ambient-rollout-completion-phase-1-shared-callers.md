@@ -108,7 +108,7 @@ curl -fsSG "http://127.0.0.1:$port/api/v1/query" \
 
 Assertion convention: shell assertions use `false` instead of `exit 1` so an interactive verification shell is not closed; stop and fix on any failed assertion.
 
-For per-Prometheus target checks, port-forward each pod on a unique local port (`prometheus-prom-kp-prometheus-0`, `-1`, `prometheus-ext-0`, `-1`) and save `/api/v1/targets`; check individual health and missing targets against the independently derived expected inventory below. For Thanos tenant checks, use a temporary port-forward to `svc/thanos-query` (trap cleanup); query `up{cluster=...}` with `dedup=false` and require both `prometheus_replica` writers with freshness below 600s (for `vmubtkube-a` and `ext`), plus the existing `docker01` freshness/count check. The `26` target figure is only the original Phase 0 destination regression subset; do not use it as the current meshed-target count.
+For per-Prometheus target checks, port-forward each pod on a unique local port (`prometheus-prom-kp-prometheus-0`, `-1`, `prometheus-ext-0`, `-1`) and save `/api/v1/targets`; check individual health and missing targets against the independently derived expected inventory below. For Thanos tenant checks, use a temporary port-forward to `svc/thanos-query` (trap cleanup); query `up{cluster=...}` with `dedup=false` and require both `prometheus_replica` writers with freshness below 600s (for `vmubtkube-a` and `ext`) (the `docker01` tenant was retired on 2026-12-23; do not expect data from it). The `26` target figure is only the original Phase 0 destination regression subset; do not use it as the current meshed-target count.
 
 ### Independent Phase 1 caller/destination inventory and KSM UID check
 
@@ -2002,7 +2002,8 @@ Revert PR; remove `alertmanagerSpec.podMetadata.labels`; StatefulSet pod rolls u
 **Files:**
 - Modify: `istio-authorizationpolicy-cnpg-default.yaml` (remove both `ipBlocks` rules; keep principals; update header)
 - Modify: `immich/istio-authorizationpolicies.yaml` (remove `ipBlocks` from `immich-postgres-allow` and `immich-server-allow`; keep principals; update header)
-- Modify: `thanos/istio-authorizationpolicies.yaml` (remove all phase-1 `ipBlocks`; replace query `9090` and router `19291` with from-less design rule 2 open rules; keep principal rules)
+- Modify: `thanos/istio-authorizationpolicies.yaml` (remove all phase-1 `ipBlocks`; replace query `9090` with a from-less design rule 2 open rule; router `19291` becomes principal-only; keep principal rules)
+- Modify: `thanos/thanos-receive-router-service.yaml` (remove the `external-dns.kubernetes.io/hostname` annotation and the `remote-write-http` port `80`)
 - Delete: `thanos/networkpolicies.yaml` (all 7 Thanos NPs)
 - Delete: `immich/networkpolicies.yaml` (both Immich NPs)
 - Modify: `cluster.default.yaml` (delete `NetworkPolicy/cnpg-default` document and its transitional comment; keep all other resources)
@@ -2040,14 +2041,8 @@ In `thanos/istio-authorizationpolicies.yaml`:
               - "9090"
 ```
 
-- `thanos-receive-router-allow`: delete both `ipBlocks` rules (`19291`, `10902`); add design rule 2 open `19291` rule (keep ext/kp/connector principals on `19291` and kp principal on `10902`):
-
-```yaml
-    - to:
-        - operation:
-            ports:
-              - "19291"
-```
+- `thanos-receive-router-allow`: delete both `ipBlocks` rules (`19291`, `10902`); keep the ext/kp/connector principals on `19291` and the kp principal on `10902`. Do **not** add an open `19291` rule: the only external writer, the `docker01` Prometheus, was retired on 2026-12-23. Before the change, confirm that no unmeshed client still writes: every established `19291` connection on the router pods must come from a captured `prom-kp-prometheus`, `prometheus-ext` or `otel-agent-trace-connector` pod IP. If another client appears, stop.
+- `thanos/thanos-receive-router-service.yaml`: remove the `external-dns.kubernetes.io/hostname: prom-remote-write.k8s.somemissing.info` annotation and the `remote-write-http` port `80`. In-cluster writers use the Service name on `19291`.
 
 - `thanos-store-allow`, `thanos-compact-allow`, `thanos-receive-controller-allow`, `thanos-receive-ingestor-default-allow`, both memcached policies: delete their `ipBlocks` rules; keep all principal rules. Update comments to describe design rule 2 LAN and principal-only metrics.
 
@@ -2076,7 +2071,10 @@ test -f cluster.default.yaml && test -f otel-agent-trace-connector.yaml
 if rg -n 'kind: NetworkPolicy' cluster.default.yaml otel-agent-trace-connector.yaml; then
   echo "unexpected NetworkPolicy remains"; false
 fi
-git add istio-authorizationpolicy-cnpg-default.yaml immich/istio-authorizationpolicies.yaml thanos/istio-authorizationpolicies.yaml cluster.default.yaml otel-agent-trace-connector.yaml
+if rg -n 'external-dns|remote-write-http' thanos/thanos-receive-router-service.yaml; then
+  echo "unexpected router hostname or port 80 remains"; false
+fi
+git add istio-authorizationpolicy-cnpg-default.yaml immich/istio-authorizationpolicies.yaml thanos/istio-authorizationpolicies.yaml thanos/thanos-receive-router-service.yaml cluster.default.yaml otel-agent-trace-connector.yaml
 git rm thanos/networkpolicies.yaml immich/networkpolicies.yaml
 git diff --cached --check
 sh .ci/validate.sh
@@ -2085,10 +2083,10 @@ git commit -m "feat(istio): retire Phase 1 PodCIDR allowances and transitional N
 git push -u origin feat/istio-phase1-retire
 gh pr create --base main --head feat/istio-phase1-retire \
   --title "feat(istio): retire Phase 1 PodCIDR allowances and NetworkPolicies" \
-  --body "Removes the remaining Phase 1 source ipBlocks from default/immich/thanos AuthorizationPolicies, replaces thanos-query:9090 and thanos-receive-router:19291 with design rule 2 open rules, and deletes the 11 Phase 1 NetworkPolicies (default/cnpg-default, immich-server/postgres, seven thanos NPs, otel-agent-trace-connector). All callers are captured and verified via principals. Spec: docs/superpowers/specs/2026-12-22-istio-ambient-rollout-completion-phase-1-shared-callers-design.md"
+  --body "Removes the remaining Phase 1 source ipBlocks from default/immich/thanos AuthorizationPolicies, replaces thanos-query:9090 with a design rule 2 open rule, makes thanos-receive-router:19291 principal-only and removes its LAN hostname, and deletes the 11 Phase 1 NetworkPolicies (default/cnpg-default, immich-server/postgres, seven thanos NPs, otel-agent-trace-connector). All callers are captured and verified via principals. Spec: docs/superpowers/specs/2026-12-22-istio-ambient-rollout-completion-phase-1-shared-callers-design.md"
 ```
 
-Expected: `rg` assertion finds no `ipBlocks:` in AP files; query/router YAML shows both principal rules and from-less open rule; both NP files absent; `cluster.default.yaml`/connector YAML have no `NetworkPolicy`; validators pass. Wait for merge and ArgoCD sync (`vmubtkube-a`, `immich`, `thanos`).
+Expected: `rg` assertion finds no `ipBlocks:` in AP files; query YAML shows principal rules and a from-less open rule; router YAML shows principal rules only; both NP files absent; `cluster.default.yaml`/connector YAML have no `NetworkPolicy`; validators pass. Wait for merge and ArgoCD sync (`vmubtkube-a`, `immich`, `thanos`).
 
 - [ ] **Step 5: Post-merge live verification.**
 
@@ -2127,10 +2125,14 @@ for c in vmubtkube-a ext; do
     | jq -e --arg c "$c" '(.status=="success") and (.data.result|length)>=2 and all(.data.result[]; (.value[1]|tonumber)<600)' >/dev/null \
     || { echo "$c writer staleness/unexpected series"; false; }
 done
-curl -fsSG http://127.0.0.1:19095/api/v1/query --data-urlencode 'query=count(up{cluster="docker01"})' | jq -c '{tenant:"docker01",status,n:(.data.result[0].value[1]//"0"),warnings:(.warnings//[])}'
-curl -fsSG http://127.0.0.1:19095/api/v1/query --data-urlencode 'query=time() - max(timestamp(up{cluster="docker01"}))' | jq -c '{tenant:"docker01",age:(.data.result[0].value[1]//"missing")}'
 kill "$TQ" 2>/dev/null || true; trap - EXIT; rm -f /tmp/tq-pf.log
 # Direct LAN/end-to-end checks (read-only; 415 = gRPC endpoint, connect only; no payload/credentials).
+# Run from a LAN client. Repeat the query check: a source-restricted rule fails
+# only when the ingress node also hosts the chosen pod.
+Q=$(kubectl -n thanos get svc thanos-query -o jsonpath='{.spec.clusterIP}')
+for i in $(seq 20); do curl -fsS -o /dev/null --max-time 8 "http://$Q:9090/-/ready" || { echo "thanos-query LAN request $i failed"; false; }; done
+RW=$(kubectl -n thanos get svc thanos-receive-router -o jsonpath='{.spec.clusterIP}')
+if curl -sS -o /dev/null --max-time 8 "http://$RW:19291/"; then echo "router 19291 still open to the LAN"; false; fi
 curl -fsS --max-time 8 http://prometheus.k8s.somemissing.info:9090/-/ready | grep -qx 'Prometheus Server is Ready.'
 curl -fsS --max-time 8 http://prometheus-ext.k8s.somemissing.info:9090/-/ready | grep -qx 'Prometheus Server is Ready.'
 curl -fsSk --max-time 8 https://grafana.k8s.somemissing.info/api/health | jq -e '.database == "ok"' >/dev/null
@@ -2146,15 +2148,15 @@ kubectl -n monitoring get pod prom-grafana-0 alertmanager-prom-kp-alertmanager-0
 kubectl -n monitoring get pods -l app.kubernetes.io/name=opentelemetry-collector -o json | jq -r '.items[] | [.metadata.name,.metadata.annotations["ambient.istio.io/redirection"]//"missing"] | @tsv'
 ```
 
-Expected: independent inventory/KSM UID block passed for every expected caller/destination on both kp replicas; live AP `ipBlocks` count 0; all APs `ZtunnelAccepted=True`; no Phase 1 NPs in default/immich/thanos/monitoring; query/router AP show principal rules + from-less rule; per-replica target health matches the derived expected inventory (plan-time baseline 200 kp / 15 ext; original Phase 0 26-target subset included, not used as current meshed count); each replica remote-write healthy; `IstioPodNotCaptured` 0; notification errors 0; all three Thanos tenants data/freshness/no warnings with both `prometheus_replica` writers for `vmubtkube-a` and `ext` using `dedup=false`; direct Prometheus LAN readiness, Grafana LAN health, gateway/central OTLP HTTP/2 415 reachability and syslog TCP connect pass; Grafana Alertmanager datasource config/policy present and live flow verified or recorded pending; CNPG healthy; all captured pods redirection enabled. Run the ztunnel capacity check recipe and record results; stop if thresholds are exceeded. Check ztunnel logs for no new denies and positive principal flows (server/router/CNPG/Prometheus/Grafana/OTel). Do not expect denies on design rule 2 open ports (`thanos-query:9090`, `thanos-receive-router:19291`, Prometheus `9090`, Grafana `3000`, central `4317/4318/5140`, gateway `4317/4318`). Optional human-approved negative probes (only with explicit approval and Job cleanup): wrong-SA ambient Job → captured CNPG `8000` / immich `8081` / thanos-store `10902` / Alertmanager `9093` / connector `8888` should be denied by destination ztunnel with `allow policies exist, but none allowed` naming the wrong identity; plaintext unmeshed probe to those captured destinations should be denied by destination ztunnel (record layer).
+Expected: independent inventory/KSM UID block passed for every expected caller/destination on both kp replicas; live AP `ipBlocks` count 0; all APs `ZtunnelAccepted=True`; no Phase 1 NPs in default/immich/thanos/monitoring; query AP shows principal rules + from-less rule; router AP shows principal rules only; per-replica target health matches the derived expected inventory (plan-time baseline 200 kp / 15 ext; original Phase 0 26-target subset included, not used as current meshed count); each replica remote-write healthy; `IstioPodNotCaptured` 0; notification errors 0; both Thanos tenants (`vmubtkube-a`, `ext`) data/freshness/no warnings with both `prometheus_replica` writers for `vmubtkube-a` and `ext` using `dedup=false`; direct Prometheus LAN readiness, Grafana LAN health, gateway/central OTLP HTTP/2 415 reachability and syslog TCP connect pass; Grafana Alertmanager datasource config/policy present and live flow verified or recorded pending; CNPG healthy; all captured pods redirection enabled. Run the ztunnel capacity check recipe and record results; stop if thresholds are exceeded. Check ztunnel logs for no new denies (other than the deliberate LAN request to router `19291`) and positive principal flows (server/router/CNPG/Prometheus/Grafana/OTel). Do not expect denies on design rule 2 open ports (`thanos-query:9090`, Prometheus `9090`, Grafana `3000`, central `4317/4318/5140`, gateway `4317/4318`). Optional human-approved negative probes (only with explicit approval and Job cleanup): wrong-SA ambient Job → captured CNPG `8000` / immich `8081` / thanos-store `10902` / Alertmanager `9093` / connector `8888` should be denied by destination ztunnel with `allow policies exist, but none allowed` naming the wrong identity; plaintext unmeshed probe to those captured destinations should be denied by destination ztunnel (record layer).
 
 - [ ] **Step 6: Rollback.**
 
-**Retirement rollback alone is not a blanket caller rollback.** Reverting the retirement PR restores the original PodCIDR `ipBlock` rules, the two deleted NP files, and removes the from-less design rule 2 open rules on query/router (principal rules remain). Those original PodCIDR rules covered Phase 0 destinations; they do not create IP fallbacks for destinations newly introduced by Phase 1 (Alertmanager, OTel collector/logs/gateway/connector). After retirement, a still-captured caller also cannot leave the mesh while its destination remains principal-only.
+**Retirement rollback alone is not a blanket caller rollback.** Reverting the retirement PR restores the original PodCIDR `ipBlock` rules, the two deleted NP files, removes the from-less design rule 2 open rule on query, and restores the router hostname and port `80` (principal rules remain). Those original PodCIDR rules covered Phase 0 destinations; they do not create IP fallbacks for destinations newly introduced by Phase 1 (Alertmanager, OTel collector/logs/gateway/connector). After retirement, a still-captured caller also cannot leave the mesh while its destination remains principal-only.
 
 Default rollback is **strict reverse capture order**, reverting retirement first: retirement → Alertmanager → otel-logs → projectcontour collector → central collector → connector → gateway → Grafana → prometheus-kp → prometheus-ext → CNPG operator. That order preserves every dependency and keeps captured destinations reachable until their callers are unmeshed.
 
-If a selective rollback is unavoidable while later callers remain captured, first identify and handle dependents: `prom-kp-prometheus` calls Alertmanager `9093`/`8080` and OTel `8888`; `prometheus-ext` and `prom-grafana` call Alertmanager `9093`; `otel-agent-gateway` calls connector `4317`. Roll back those still-captured dependents first, **or** obtain explicit human approval to restore a narrowly scoped plaintext allowance for each still-captured dependent and remove it once the caller is unmeshed. Revert the retirement PR first (or otherwise restore the caller's original IP/open-port allowance), verify the restored APs/NPs are accepted/live with `kubectl get`, then revert only the target capture PR. Do not assume retirement rollback restores IP fallbacks for Phase 1-new destinations. Verify policies accepted, targets/tenants/capture alert, and no denies after every step; record any emergency exception immediately and remove it once the caller is unmeshed.
+If a selective rollback is unavoidable while later callers remain captured, first identify and handle dependents: `prom-kp-prometheus` calls Alertmanager `9093`/`8080` and OTel `8888`; `prometheus-ext` and `prom-grafana` call Alertmanager `9093`; `otel-agent-gateway` calls connector `4317`. All three router writers (`prom-kp-prometheus`, `prometheus-ext`, `otel-agent-trace-connector`) need the restored `ipBlock` on `19291` before they can leave the mesh. Roll back those still-captured dependents first, **or** obtain explicit human approval to restore a narrowly scoped plaintext allowance for each still-captured dependent and remove it once the caller is unmeshed. Revert the retirement PR first (or otherwise restore the caller's original IP/open-port allowance), verify the restored APs/NPs are accepted/live with `kubectl get`, then revert only the target capture PR. Do not assume retirement rollback restores IP fallbacks for Phase 1-new destinations. Verify policies accepted, targets/tenants/capture alert, and no denies after every step; record any emergency exception immediately and remove it once the caller is unmeshed.
 
 **Completion gate:** PR merged; zero source `ipBlocks` in live APs; all 11 Phase 1 NPs gone; all Phase 1 callers captured and inventory/KSM/UID, targets, LAN endpoints, flows/tenants healthy; ztunnel capacity recorded; capture alert quiet; no unexplained denies; strict reverse rollback procedure (including dependency caveat) recorded.
 

@@ -78,8 +78,10 @@ policy on this cluster.
    the pod, so for meshed traffic Calico sees only the outer HBONE port
    `15008` — never the workload port or the identity. A pod-label selector is
    not an identity. And a rule that pairs the app port with `15008` lets
-   plaintext through to the app port if ztunnel capture is ever lost, so the
-   second layer fails open exactly where it was meant to help.
+   plaintext through to the app port of a pod that is not captured, so the
+   second layer fails open exactly where it was meant to help. An uncaptured
+   pod is a label mistake or a rare enrollment failure, not something a
+   running pod drifts into (section 6).
 3. **Mesh-wide default deny.** An `AuthorizationPolicy` with an empty spec in
    the root namespace `istio-system` (`allow-nothing`) makes every enrolled
    workload deny by default. A workload that is enrolled but matched by no
@@ -315,7 +317,7 @@ across root YAML, `vendored/`, and rendered `vendored/contour` +
 | 17 | `thanos-store` (`thanos/sa/thanos-store`) | both memcached caches | `11211` | HBONE | Allowed by the `thanos-store` principal on both cache policies; positive Job-owned probe returned `VERSION 1.6.46`; ztunnel allowed logs `…/sa/thanos-store` → `…/sa/(caching-bucket-memcached|index-cache-memcached)`, `dst.hbone_addr=…:11211` |
 | 18 | Grafana (`prom-grafana-0`, unmeshed) and LAN clients | `thanos-query` ClusterIP | `9090` | Plaintext | `thanos-query-allow` PodCIDR `192.168.224.0/20` `ipBlock`; query has no NetworkPolicy; no query/router inbound `10901` observed |
 | 19 | Prometheus (`monitoring`, unmeshed `prom-kp-prometheus`) | all 7 NetworkPolicy-covered Thanos workloads | `10902`, `8080`, `9150` | Plaintext | Narrowed by the `monitoring` selector NetworkPolicy and allowed by the AuthorizationPolicy `ipBlock`; 13/13 Thanos `up` targets == 1 and both memcached targets `up == 1`; remote-write failed counters all 0 |
-| 20 | Remote-write clients: `prom-kp-prometheus` (tenant `vmubtkube-a`), `prometheus-ext` (`ext`), `otel-agent-trace-connector`, external `docker01` Prometheus (SNATed inside `192.168.224.0/20`, observed `192.168.231.192`) | `thanos-receive-router` | `19291` | Plaintext | Allowed by `thanos-receive-router-allow` PodCIDR `ipBlock` and router NetworkPolicy `19291` rule; all three tenants fresh and non-empty |
+| 20 | Remote-write clients: `prom-kp-prometheus` (tenant `vmubtkube-a`), `prometheus-ext` (`ext`), `otel-agent-trace-connector`, external `docker01` Prometheus (retired 2026-12-23; SNATed inside `192.168.224.0/20`, observed `192.168.231.192`) | `thanos-receive-router` | `19291` | Plaintext | Allowed by `thanos-receive-router-allow` PodCIDR `ipBlock` and router NetworkPolicy `19291` rule; all three tenants fresh and non-empty |
 | 21 | Kubelet probes (link-local `169.254.7.127/32`) | memcached (`11211` TCP + `9150` HTTP); router/ingestor/store/compact (`10902`); query (`9090`) | `11211`, `9150`, `10902`, `9090` | Unmeshed (link-local) | NetworkPolicy link-local rules only; memcached TCP/HTTP probes and HTTP `10902`/`9090` probes pass (query has no NetworkPolicy; controller has no probes so its `8080` link-local rule is precautionary) |
 | 22 | `kubectl port-forward` | `thanos-receive-ingestor-default-0` | `19291` | Kubelet/CRI bypass | Diagnostic `curl /api/v1/status/tsdb` returned HTTP 200 (2,178 bytes) despite no ingress allow rule; never add a permanent `19291` allow |
 | 23 | `thanos-store`/`thanos-compact`/ingestors; query/router/store/ingestors/compact; `thanos-receive-controller` | S3 `172.16.1.118:9001`; OTel collector `4317`; Kubernetes API | `9001`, `4317`, `443` | Unmeshed (egress) | Outbound; no egress policy (controller token retained for API watches/writes to `ConfigMap/thanos-receive-generated`) |
@@ -700,10 +702,10 @@ Full uninstall (only after every enrollment is reverted):
   only access policy on the meshed workloads and the seven transitional
   NetworkPolicies select only ambient-labeled pods. `thanos-query` has **no
   NetworkPolicy** (its PodCIDR-wide `9090` boundary cannot be narrowed by a
-  source selector), so silently losing its ambient label is total fail-open
-  (`9090` + `10901` plaintext open). The PodCIDR `192.168.224.0/20`
-  ipBlocks are intentional: external clients (docker01) are SNATed to node
-  IPIP tunnel addresses inside the PodCIDR (observed `192.168.231.192`).
+  source selector), so a manifest change that drops its ambient label is
+  total fail-open (`9090` + `10901` plaintext open). The PodCIDR
+  `192.168.224.0/20` ipBlocks admit LAN clients only partly: see
+  "PodCIDR/SNAT" in section 8.
   Ingestor `19291` has no ingress allow rule — the live `kubectl
   port-forward` diagnostic works via the kubelet/CRI bypass; never add a
   permanent `19291` rule. No egress restrictions;
@@ -719,9 +721,24 @@ Full uninstall (only after every enrollment is reverted):
   `kube_namespace_labels`, and `kube_pod_annotations`, are reduced across KSM
   replicas, and are dropped from remote write (queryable only on local
   Prometheus `prometheus_vmubtkube-a`, not through Thanos).
-  `ENABLE_AMBIENT_DETECTION_RETRY=false` means a failed creation check leaves
-  a pod uncaptured; response is to check istio-cni logs on the node and
-  recreate the pod, not delete the alert. Accepted Phase 0 limitations: a
+  How a pod can be uncaptured (from the istio-cni 1.32.2 source,
+  `cni/pkg/plugin/plugin.go` and `cni/pkg/nodeagent/informers.go`; not tested
+  by forcing the failures):
+  - The plugin cannot reach the node agent, or the agent cannot enroll the
+    pod: pod creation fails, so no uncaptured pod exists.
+  - The plugin cannot read the pod or namespace from the API server: with
+    `ENABLE_AMBIENT_DETECTION_RETRY=false` it retries once and then lets the
+    pod start uncaptured. The agent also watches pods, and on a later update
+    it enrolls any labeled pod that lacks the annotation, retrying temporary
+    errors without limit. The gap is normally brief.
+  - That later enrollment fails with an error the agent does not retry, such
+    as a failure to apply iptables rules: the pod stays uncaptured. The agent
+    logs `Failed capturing pod, will not retry` and this alert fires.
+
+  A pod that is already captured does not lose capture in normal operation,
+  and a ztunnel outage fails closed. Do not justify a second policy layer with
+  capture loss. When the alert fires, check the istio-cni logs on the node and
+  recreate the pod; do not delete the alert. Accepted Phase 0 limitations: a
   chart upgrade that drops a pod's last ambient label also drops declared
   intent, so the alert cannot see that pod (namespace labeling in design
   Phases 2–3 closes this for candidate namespaces; a static selector list
@@ -1162,10 +1179,11 @@ How this follows the pattern (rule 4b transitional):
   meshed traffic is the destination ztunnel policy log (`allow policies
   exist, but none allowed`) — record the denying layer on every negative
   probe.
-- The PodCIDR `192.168.224.0/20` ipBlocks are intentional: external clients
-  (e.g. docker01) are SNATed to node Calico IPIP tunnel addresses inside the
-  PodCIDR (observed source `192.168.231.192`), so they cannot be
-  distinguished from LAN/in-cluster plaintext callers by address.
+- The PodCIDR `192.168.224.0/20` ipBlocks cannot distinguish LAN clients from
+  in-cluster plaintext callers, because LAN traffic is usually SNATed to a
+  node Calico IPIP tunnel address inside the PodCIDR (observed
+  `192.168.231.192`). They also do not admit every LAN request: see
+  "PodCIDR/SNAT" below.
 - `workloadSourceSpoofing` stays Disabled (`FelixConfiguration/default`
   field unset) with no `cni.projectcalico.org/allowedSourcePrefixes`
   annotation on any pod; if RPF drops are observed, add the Felix gate and
@@ -1187,7 +1205,7 @@ and Prometheus:
 | Grafana (`prom-grafana-0`, unmeshed) | `thanos-query` | `9090` | Plaintext | PodCIDR `ipBlock` rule of `thanos-query-allow`; ztunnel allowed log |
 | LAN clients (workstation) | `thanos-query` ClusterIP | `9090` | Plaintext | Legacy direct LAN access preserved; allowed by the `thanos-query-allow` PodCIDR `ipBlock`; no inbound `10901` on query or router (no production callers) |
 | Remote-write clients — `prom-kp-prometheus` (tenant `vmubtkube-a`), `prometheus-ext` (`ext`, pods `192.168.237.194`/`192.168.232.158`), `otel-agent-trace-connector` (pods `192.168.232.178`/`192.168.237.238`) | `thanos-receive-router` | `19291` | Plaintext | `thanos-receive-router-allow` PodCIDR `ipBlock` + router NetworkPolicy `19291` rule; router `10902` also scraped by Prometheus |
-| External docker01 Prometheus | router | `19291` | Plaintext (SNAT) | SNATed to node IPIP tunnel address `192.168.231.192` inside the PodCIDR (tenant `docker01`); observed as source on router `…-sfwwc:19291` |
+| External docker01 Prometheus (retired 2026-12-23) | router | `19291` | Plaintext (SNAT) | SNATed to node IPIP tunnel address `192.168.231.192` inside the PodCIDR (tenant `docker01`); observed as source on router `…-sfwwc:19291` |
 | Kubelet probes | memcached; router/ingestor/store/compact; query | `11211` TCP + `9150` HTTP; `10902`; `9090` | Unmeshed (link-local) | Memcached TCP `11211` + HTTP `9150` readiness/liveness pass via `169.254.7.127/32`; router/ingestor/store/compact HTTP `10902` probes and query `9090` probes pass (query has no NetworkPolicy, so no link-local rule is needed; controller has no probes, so its `8080` link-local rule is precautionary) |
 | `kubectl port-forward` | `thanos-receive-ingestor-default-0` | `19291` | Kubelet/CRI bypass | `port-forward pod/thanos-receive-ingestor-default-0 19291:19291` + `curl /api/v1/status/tsdb` returned HTTP 200 (2,178 bytes) despite no ingress allow rule (live PR 4 verification) |
 | `thanos-store`/`thanos-compact`/ingestors | S3 `172.16.1.118:9001` | `9001` | Unmeshed (egress) | Outbound; store/compact established, ingestor S3 initial sync verified in Task 4; no egress policy |
@@ -1364,13 +1382,14 @@ sleep 1
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
   --data-urlencode 'query=count(up{pod=~"(caching-bucket-memcached|index-cache-memcached).*"} == 1)' \
   | jq -r '.data.result[0].value[1]'   # expected 2
-# All three tenants return data, fresh (< 600s) and no warnings:
-for c in vmubtkube-a ext docker01; do
+# Both tenants return data, fresh (< 600s) and no warnings (docker01 was
+# retired on 2026-12-23):
+for c in vmubtkube-a ext; do
   curl -fsSG "http://${Q}:9090/api/v1/query" --data-urlencode "query=up{cluster=\"$c\"}" \
     | jq -c '{status, n:(.data.result|length), warnings:(.warnings//[])}'
 done
 curl -fsSG "http://${Q}:9090/api/v1/query" \
-  --data-urlencode 'query=time() - max by (cluster) (timestamp(up{cluster=~"vmubtkube-a|ext|docker01"}))' \
+  --data-urlencode 'query=time() - max by (cluster) (timestamp(up{cluster=~"vmubtkube-a|ext"}))' \
   | jq -c '{status, warnings:(.warnings//[]), rs:[.data.result[]|{cluster:.metric.cluster,v:.value[1]}]}'
 # Historical instant query 24h old returns data and no warnings:
 curl -fsSG "http://${Q}:9090/api/v1/query" --data-urlencode 'query=up' \
@@ -1443,21 +1462,30 @@ is a docs-only no-op.
   ClusterIP access and the plaintext
   `prom-remote-write.k8s.somemissing.info` endpoint are pre-existing legacy
   exceptions preserved during this mesh work; no new unmanaged exposure was
-  added. Follow-ups: move query/remote-write to external-dns-managed
-  hostnames with cert-manager Let's Encrypt TLS and auth per `README.md`
+  added. Follow-ups: move query to an external-dns-managed
+  hostname with cert-manager Let's Encrypt TLS and auth per `README.md`
   "DNS zones and TLS" (the local `k8s.somemissing.info` zone; any endpoint
   published under `apps.somemissing.info` uses the default mTLS Contour
   pattern plus `python-envoy-authz` where needed and requires a matching
   CNAME in `~/Documents/workspace/code/configuration/dnsimple`); enroll
   monitoring/Grafana/OTel clients to replace the PodCIDR `ipBlock`s;
-  authenticated remote-write ingress via Contour/proxy; avoid broadening
-  the query/router plaintext boundary.
-- **PodCIDR/SNAT**: the `192.168.224.0/20` ipBlocks are intentional —
-  external clients (docker01) are SNATed to node IPIP tunnel addresses
-  inside the PodCIDR (observed `192.168.231.192`).
-- **Query fail-open**: `thanos-query` has no NetworkPolicy; silently losing
-  its ambient label leaves `9090` and `10901` open plaintext. Keep the pod
-  labels enforced through ArgoCD.
+  avoid broadening the query/router plaintext boundary. The only external
+  remote-write client, the `docker01` Prometheus, was retired on 2026-12-23
+  with the move to the Flatcar registry VM, so Phase 1 Task 16 makes router
+  `19291` principal-only and removes the `prom-remote-write` hostname.
+- **PodCIDR/SNAT**: the source address of LAN traffic to a ClusterIP depends
+  on where the destination pod runs. If the pod is on another node, the
+  source is the ingress node's IPIP tunnel address, inside
+  `192.168.224.0/20`. If the pod is on the ingress node, the source is that
+  node's primary IP (`172.16.1.x`), which the ipBlock does not match, so
+  ztunnel denies the request. Observed 2026-12-23T04:04Z on `thanos-query`:
+  20 of 40 LAN requests were reset, logged with `src.addr=172.16.1.84` and
+  `allow policies exist, but none allowed`. Phase 1 Task 16 replaces the
+  `9090` ipBlock with an open rule. Until then, retry or use a
+  port-forward.
+- **Query fail-open**: `thanos-query` has no NetworkPolicy; a manifest change
+  that drops its ambient label leaves `9090` and `10901` open plaintext. Keep
+  the pod labels enforced through ArgoCD.
 - **Ingestor `19291`**: no production ingress and no allow rule; the
   `kubectl port-forward` diagnostic works via the kubelet/CRI bypass
   (HTTP 200 on `/api/v1/status/tsdb`). Do not add a permanent `19291` allow
