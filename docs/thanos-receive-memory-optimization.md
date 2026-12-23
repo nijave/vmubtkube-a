@@ -14,8 +14,9 @@ the analysis.
 - **Replication factor 3** (router flag `--receive.replication-factor=3`).
   This is a hard requirement — do not trade it away.
 - Two HA Prometheus pairs remote-write in: `prom-kp` (tenant `vmubtkube-a`,
-  2 replicas) and `prometheus-ext` (tenant `ext`, 2 replicas), plus external
-  tenant `docker01`. Each replica sends with its own `prometheus_replica`
+  2 replicas) and `prometheus-ext` (tenant `ext`, 2 replicas). The external
+  tenant `docker01` stopped writing on 2026-12-23, when that Prometheus was
+  retired; the counts below predate that. Each replica sends with its own `prometheus_replica`
   external label, so **every logical series is stored twice** (then ×3
   replication = 6 copies total). The label must stay: Thanos Query/Compactor
   dedupe on it (`--deduplication.replica-label=prometheus_replica`). See the

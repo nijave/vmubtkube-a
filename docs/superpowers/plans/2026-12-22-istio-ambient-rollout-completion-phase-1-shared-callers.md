@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-22-istio-ambient-rollout-completion-phase-1-shared-callers-design.md`
 
+> **Status: complete (2026-12-23).** The Istio PRs from #1893 to #1922 delivered all 17 tasks; the audit evidence is in section 9 of the runbook. A ticked rollback step means its instructions are recorded. No rollback was run.
+>
 > **State note:** Baseline observations are from the 2026-12-22 read-only audits immediately after Phase 0: 34 Running ambient pods, 0 namespace labels, 21 AuthorizationPolicies all `ZtunnelAccepted=True`, and 11 Phase 1 ingress NetworkPolicies (10 transitional destination NPs plus the trace connector's own NP). Counts are dated observations (Thanos HPAs, DaemonSet node count, and restart timing can change them); verify full live pod UID sets and never fail solely because a count differs unless a caller is missing or uncaptured.
 >
 > **Rule references:** `design rule N` means the high-level design's Decision rules; `runbook pattern rule N` means the numbered rules in `docs/istio-ambient-runbook.md`.
@@ -210,7 +212,7 @@ The same loop asserts target health from the independent expected inventory befo
 - Consumes: live `AuthorizationPolicy/cnpg-default-allow` and `AuthorizationPolicy/immich-postgres-allow` with combined `ipBlock 192.168.224.0/20 -> ["8000","9187"]`; nine CNPG webhooks (`failurePolicy: Fail`) targeting `cnpg-webhook-service:443` → pod `9443`; operator Deployment currently unmeshed with SA `cnpg-manager`; existing `default/cnpg-default` and `immich/immich-postgres` NetworkPolicies.
 - Produces: split `ipBlock` rules for `8000` and `9187`; principal `cluster.local/ns/cnpg-system/sa/cnpg-manager` → `8000` on both APs; new `cnpg-system/cnpg-operator-allow` with `all -> 9443` only; outer-only `15008` rules from the operator selector on both CNPG destination NPs. All are inert until Task 2 captures the operator. The root Application `vmubtkube-a` applies this root-level AP file into `cnpg-system` (cross-namespace manifest, like the projectcontour AP files); it is not part of the `cnpg` Application.
 
-- [ ] **Step 1: Branch from latest origin/main and verify preconditions.**
+- [x] **Step 1: Branch from latest origin/main and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -227,7 +229,7 @@ kubectl get clusters.postgresql.cnpg.io -A -o custom-columns='NS:.metadata.names
 
 Expected: branch is `feat/istio-cnpg-operator-policy`; both APs still show the combined `ipBlock` rule and no operator principal; `cnpg-controller-manager` is unmeshed with SA `cnpg-manager`; all four CNPG Clusters are healthy. If live differs, stop and report.
 
-- [ ] **Step 2: Split the combined rules and add the operator principal.**
+- [x] **Step 2: Split the combined rules and add the operator principal.**
 
 In `istio-authorizationpolicy-cnpg-default.yaml` and the `immich-postgres-allow` document in `immich/istio-authorizationpolicies.yaml`, replace the single rule with `ipBlocks: [192.168.224.0/20]` and `ports: ["8000", "9187"]` with two independent `ipBlock` rules — one `ports: ["8000"]` and one `ports: ["9187"]` — and add:
 
@@ -243,7 +245,7 @@ In `istio-authorizationpolicy-cnpg-default.yaml` and the `immich-postgres-allow`
 
 Update the header comments in both files to state the operator principal covers status `8000` and that the `9187` IP allowance remains until Prometheus is enrolled.
 
-- [ ] **Step 3: Add outer-only 15008 NetworkPolicy rules.**
+- [x] **Step 3: Add outer-only 15008 NetworkPolicy rules.**
 
 In `cluster.default.yaml` (`NetworkPolicy/cnpg-default`) and `immich/networkpolicies.yaml` (`NetworkPolicy/immich-postgres`), add before the existing inner `8000` operator rule:
 
@@ -262,7 +264,7 @@ In `cluster.default.yaml` (`NetworkPolicy/cnpg-default`) and `immich/networkpoli
 
 Keep all existing rules (including inner `8000` and link-local `8000`) unchanged; do not pair inner port with `15008`. These rules are inert while the operator is unmeshed and move with the pre-stage policy change so the capture PR does not touch `immich/` or root Application files.
 
-- [ ] **Step 4: Add the operator webhook ALLOW policy.**
+- [x] **Step 4: Add the operator webhook ALLOW policy.**
 
 Create `istio-authorizationpolicy-cnpg-operator.yaml`:
 
@@ -288,7 +290,7 @@ spec:
         ports: ["9443"]
 ```
 
-- [ ] **Step 5: Assert, validate, commit, and open the PR.**
+- [x] **Step 5: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq 'select(.kind=="AuthorizationPolicy" and .metadata.name=="cnpg-default-allow") |
@@ -316,7 +318,7 @@ gh pr create --base main --head feat/istio-cnpg-operator-policy \
 
 Expected: both APs show separate `8000`/`9187` `ipBlock` rules plus the `cnpg-manager` principal with ports in `.to[].operation.ports`; both NetworkPolicies include port `15008`; `cnpg-operator-allow` has exactly one rule with port `9443` and no `from`; validators pass; PR opened. Wait for merge, ArgoCD root/immich sync, and live verification that `cnpg-default-allow`, `immich-postgres-allow`, and `cnpg-operator-allow` exist and report `ZtunnelAccepted=True`, and both NPs show `15008`; operator and Prometheus traffic is unchanged.
 
-- [ ] **Step 6: Rollback.**
+- [x] **Step 6: Rollback.**
 
 Revert the PR; all three policy changes and both inert `15008` NP rules return to prior state while the operator is uncaptured and the old combined `ipBlock` rules return. Verify CNPG status and Prometheus targets are unchanged.
 
@@ -335,7 +337,7 @@ Revert the PR; all three policy changes and both inert `15008` NP rules return t
 - Consumes: live CNPG operator Deployment `cnpg-controller-manager` in `cnpg-system`, labels `app.kubernetes.io/name: cloudnative-pg`, SA `cnpg-manager`; Task 1 policies and pre-staged `15008` rules; `vendir.yml` prohibition on hand-editing `vendored/*/base`; `vendored/contour` kustomize-overlay pattern.
 - Produces: operator pod ambient with existing SA/automount; `cnpg-system/cnpg-operator-allow` active; Task 1's outer-only `15008` rules on `default/cnpg-default` and `immich/immich-postgres` become active; existing inner `8000` NP rules and both `ipBlock` rules remain until Task 16.
 
-- [ ] **Step 1: Branch and record baseline.**
+- [x] **Step 1: Branch and record baseline.**
 
 ```bash
 git fetch origin
@@ -351,7 +353,7 @@ kubectl -n immich get authorizationpolicy immich-postgres-allow -o yaml
 
 Expected: operator unmeshed, SA `cnpg-manager`, automount unset/true; `cnpg` Application Synced/Healthy; Task 1 policies and both destination `15008` NP rules live. Stop if not.
 
-- [ ] **Step 2: Add the kustomize overlay and switch the Application path.**
+- [x] **Step 2: Add the kustomize overlay and switch the Application path.**
 
 Create `vendored/cnpg/kustomization.yaml`:
 
@@ -373,7 +375,7 @@ patches:
 
 In `application.vendored-cnpg.yaml`, change `spec.source.path` from `vendored/cnpg/base` to `vendored/cnpg`. Do not edit anything under `vendored/cnpg/base`. In `vendir.yml` add a comment next to the CNPG entry noting that `vendored/cnpg/kustomization.yaml` names `base/cnpg-1.31.0.yaml` directly and must be updated if a future Renovate/vendir bump changes the versioned asset filename.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 kubectl kustomize vendored/cnpg \
@@ -393,7 +395,7 @@ gh pr create --base main --head feat/istio-cnpg-operator-capture \
 
 Expected: `kustomize build` emits the operator Deployment with `istio.io/dataplane-mode: ambient`; both NetworkPolicies include port `15008`; validators pass. Wait for merge and ArgoCD `cnpg` Synced/Healthy (path change applies same resources with the label).
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application cnpg -o jsonpath='{.status.sync.status}{"\t"}{.status.health.status}{"\n"}'
@@ -423,7 +425,7 @@ kill "$PF" 2>/dev/null || true; trap - EXIT; rm -f /tmp/prom-pf.log
 
 Expected: operator pod has ambient label, `redirection=enabled`, no `allowedSourcePrefixes`, SA `cnpg-manager`, automount true; ztunnel lists it as `HBONE`; all four CNPG clusters healthy/ready (allow a few reconcilers after rollout); dry-run annotation succeeds (webhook admission reachable); operator logs show no persistent `Cannot extract Pod status` or status-collection errors; ztunnel logs show `cnpg-manager` allowed to default/immich `8000` over HBONE (and unmeshed `weknora`/`woodpecker` still reconcile via passthrough); all 7 CNPG Postgres metrics targets `up == 1`; `IstioPodNotCaptured` result count 0. Run the ztunnel capacity check recipe and record results (operator alone should add negligible load). If any check fails, stop before the next task; if ztunnel on the operator node fails, all nine `failurePolicy: Fail` CNPG webhooks fail and block CNPG CR writes including ScheduledBackup creation, so roll back the capture promptly.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the PR (removes the overlay ambient label; `application.vendored-cnpg.yaml` returns to base path) and wait for the operator Deployment rollout to complete unmeshed. Task 1's pre-staged `15008` NP rules and policies remain live and inert; the split `ipBlock 8000` rule from Task 1 still admits the operator. Verify CNPG health, webhook dry-run, and status collection resume plaintext. Do not remove Task 1 policies while the operator is unmeshed/captured; keep the SA and token.
 
@@ -443,7 +445,7 @@ Revert the PR (removes the overlay ambient label; `application.vendored-cnpg.yam
 - Consumes: `Prometheus/ext` CR with existing SA `prometheus-ext`; router `AuthorizationPolicy/thanos-receive-router-allow` combined `ipBlock -> ["19291","10902"]`; router NP currently allows ipBlock 19291 and monitoring Prometheus 10902; `prometheus-ext` target list (15 targets; only router is meshed).
 - Produces: ext pods roll unmeshed with automount off; new `monitoring/prometheus-ext-allow` open `9090` rule; split router AP rules (`ipBlock 19291`, `ipBlock 10902`, principal `prometheus-ext -> 19291`); router NP outer `15008` from monitoring Prometheus pods (pre-staged, inert until capture, covers both ext and future kp). No ambient label yet.
 
-- [ ] **Step 1: Branch and verify preconditions.**
+- [x] **Step 1: Branch and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -458,7 +460,7 @@ kubectl -n thanos get authorizationpolicy thanos-receive-router-allow -o yaml
 
 Expected: `Prometheus/ext` exists with SA `prometheus-ext`; both ext pods emulate live 2-replica set unmeshed and carry the AP selector labels `app.kubernetes.io/name=prometheus,app.kubernetes.io/instance=ext`; router AP has combined ipBlock rule. Stop if Task 2 not merged/verified.
 
-- [ ] **Step 2: Set automount off and stage the ext ALLOW policy.**
+- [x] **Step 2: Set automount off and stage the ext ALLOW policy.**
 
 In `prometheus-ext.yaml` under the `Prometheus/ext` `spec:` add:
 
@@ -491,7 +493,7 @@ spec:
         ports: ["9090"]
 ```
 
-- [ ] **Step 3: Split the router AP, add the ext principal, and pre-stage router NP 15008.**
+- [x] **Step 3: Split the router AP, add the ext principal, and pre-stage router NP 15008.**
 
 In `thanos/istio-authorizationpolicies.yaml`, replace `thanos-receive-router-allow`'s single `ipBlocks` rule (`ports: ["19291","10902"]`) with:
 
@@ -541,7 +543,7 @@ In `thanos/networkpolicies.yaml` under `NetworkPolicy/thanos-receive-router` add
 
 This rule is inert while both Prometheus instances are unmeshed and pre-stages the router outer port before `prometheus-ext` capture (the pod selector covers both ext and future kp).
 
-- [ ] **Step 4: Assert, validate, commit, and open the PR.**
+- [x] **Step 4: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq -e 'select(.kind=="Prometheus" and .metadata.name=="ext") | .spec.automountServiceAccountToken == false' prometheus-ext.yaml
@@ -562,7 +564,7 @@ gh pr create --base main --head feat/istio-prom-ext-policy \
 
 Expected: assertions show `false` for ext automount, open `9090`, separated `ipBlock` rules and ext principal, and router NP `15008` has the monitoring Prometheus source selector. Wait for merge and ArgoCD sync (`vmubtkube-a`, `thanos`); verify both ext pods rolled **unmeshed** with `automountServiceAccountToken: false` live, 15/15 targets up, remote-write tenant `ext` fresh, APs accepted, router NP has `15008`, operator/other traffic unchanged.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the PR (restores automount true and the combined router AP rule, removes the ext AP and router `15008` rule); pods roll back unmeshed. Verify 15 targets/tenant freshness after rollout.
 
@@ -579,7 +581,7 @@ Revert the PR (restores automount true and the combined router AP rule, removes 
 - Consumes: Task 3 policies/automount and router NP outer `15008` rule (already pre-staged and inert); router AP principal `prometheus-ext -> 19291`; router NP keeps `ipBlock 19291` and monitoring Prometheus `10902` inner rule.
 - Produces: both ext pods ambient/HBONE; no NetworkPolicy file changes (router NP already admits monitoring Prometheus pods on outer `15008` from Task 3).
 
-- [ ] **Step 1: Branch and verify preconditions.**
+- [x] **Step 1: Branch and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -593,7 +595,7 @@ kubectl -n thanos get networkpolicy thanos-receive-router -o yaml
 
 Expected: ext pods unmeshed with SA `prometheus-ext`, automount false; router NP has the Task 3 `15008` rule. If not, stop.
 
-- [ ] **Step 2: Add the capture label.**
+- [x] **Step 2: Add the capture label.**
 
 In `prometheus-ext.yaml` under `Prometheus/ext.spec` add:
 
@@ -605,7 +607,7 @@ In `prometheus-ext.yaml` under `Prometheus/ext.spec` add:
 
 Do not change `thanos/networkpolicies.yaml`; the router `15008` rule was pre-staged in Task 3.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq 'select(.kind=="Prometheus" and .metadata.name=="ext") | .spec.podMetadata.labels["istio.io/dataplane-mode"]' prometheus-ext.yaml
@@ -622,7 +624,7 @@ gh pr create --base main --head feat/istio-prom-ext-capture \
 
 Expected: validators pass; wait for ArgoCD `vmubtkube-a` sync (capture PR changes only `prometheus-ext.yaml`) and ext StatefulSet rolling update.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n monitoring rollout status statefulset/prometheus-ext --timeout=10m
@@ -664,7 +666,7 @@ kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8
 
 Expected: both ext pods ambient, `redirection=enabled`, SA `prometheus-ext`, automount false; ztunnel HBONE; each replica target count matches the live baseline and independently expected inventory (plan-time baseline 15), nonempty remote-write series, zero 5m failed/retried increase, fresh highest-sent timestamp; active Alertmanager URL present; tenant `ext` has 15 series and freshness <600s with no warnings, and Thanos with `dedup=false` shows both ext writers fresh; direct LAN `prometheus-ext.k8s.somemissing.info:9090/-/ready` answers ready; no production ztunnel denies; `IstioPodNotCaptured` quiet (5m window); other tenants unchanged. Mark idle flows as idle rather than verified. Run the ztunnel capacity check recipe and record results (stop if CPU >0.4 cores, memory >400Mi, or sustained throttling).
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the capture PR: ext pods roll unmeshed; the router `ipBlock 19291`, router NP 19291 inner rule, and pre-staged router `15008` rule remain (Task 3 retained), so ext's plaintext remote write continues. Verify 15/15 targets, tenant freshness, and router logs after rollout. Keep Task 3 policies until ext is unmeshed.
 
@@ -687,7 +689,7 @@ Revert the capture PR: ext pods roll unmeshed; the router `ipBlock 19291`, route
 - Consumes: Task 1 split CNPG rules; Task 3 split router AP and router NP `15008`; live `prometheus-prom-kp-prometheus` SA `prom-kp-prometheus`; existing destination APs and the nine remaining destination NPs.
 - Produces: `monitoring/prometheus-prom-kp-prometheus-allow` (`open 9090` + self principal `8080`); principal `cluster.local/ns/monitoring/sa/prom-kp-prometheus` added on every Phase 1 meshed destination port (see mapping below); outer-only `15008` rules from monitoring Prometheus pods on the nine remaining destination NPs (router already Task 3). Existing `ipBlock` rules and inner NP rules remain.
 
-- [ ] **Step 1: Branch and verify preconditions.**
+- [x] **Step 1: Branch and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -703,7 +705,7 @@ kubectl get authorizationpolicy -A -o json | jq -r '.items[] | select(.metadata.
 
 Expected: ext pods captured (Task 4 verified), kp pods unmeshed with SA `prom-kp-prometheus` and live AP selector labels `app.kubernetes.io/name=prometheus,app.kubernetes.io/instance=prom-kp-prometheus`; all destination APs present. Stop if preconditions fail.
 
-- [ ] **Step 2: Add the kp Prometheus ALLOW policy.**
+- [x] **Step 2: Add the kp Prometheus ALLOW policy.**
 
 Append a second document to `istio-authorizationpolicy-prometheus.yaml`:
 
@@ -733,7 +735,7 @@ spec:
         ports: ["8080"]
 ```
 
-- [ ] **Step 3: Add destination principals without removing any `ipBlock`.**
+- [x] **Step 3: Add destination principals without removing any `ipBlock`.**
 
 Apply these rule additions (keep existing rules and selectors):
 
@@ -764,7 +766,7 @@ For each addition use the standard shape:
 
 Update the AP header comments to note `prom-kp-prometheus` is pre-staged while `ipBlock` remains for rollback and for LAN/other callers.
 
-- [ ] **Step 4: Add outer-only 15008 NetworkPolicy rules to the nine remaining destination NPs.**
+- [x] **Step 4: Add outer-only 15008 NetworkPolicy rules to the nine remaining destination NPs.**
 
 In `cluster.default.yaml` (`NetworkPolicy/cnpg-default`), `immich/networkpolicies.yaml` (`NetworkPolicy/immich-server` and `NetworkPolicy/immich-postgres`), and `thanos/networkpolicies.yaml` (`thanos-store`, `thanos-compact`, `thanos-receive-controller`, `thanos-receive-ingestor-default`, `thanos-caching-bucket-memcached`, `thanos-index-cache-memcached`), add the same outer-only rule used in Task 3:
 
@@ -783,7 +785,7 @@ In `cluster.default.yaml` (`NetworkPolicy/cnpg-default`), `immich/networkpolicie
 
 Do not add it to `thanos-receive-router` (already present from Task 3) and do not pair inner ports with `15008`. Keep all inner/link-local rules. These rules are inert while kp is unmeshed.
 
-- [ ] **Step 5: Assert, validate, commit, and open the PR.**
+- [x] **Step 5: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq '.spec.rules[]?.to[]?.operation.ports' istio-authorizationpolicy-prometheus.yaml
@@ -819,7 +821,7 @@ gh pr create --base main --head feat/istio-prom-kp-policy \
 
 Expected: every listed principal/port is present; all existing `ipBlock` rules remain; the nine remaining destination NPs include `15008` with the monitoring Prometheus source selector (router already from Task 3); validators pass. Wait for merge and ArgoCD sync (`vmubtkube-a`, `immich`, `thanos`); verify APs `ZtunnelAccepted=True`, kp still unmeshed with 200/200 targets up, and all 10 destination NPs show `15008`.
 
-- [ ] **Step 6: Rollback.**
+- [x] **Step 6: Rollback.**
 
 Revert the PR; policies and pre-staged `15008` rules are inert while kp is uncaptured. Verify no capture/label change.
 
@@ -836,7 +838,7 @@ Revert the PR; policies and pre-staged `15008` rules are inert while kp is uncap
 - Consumes: Task 5 policies and pre-staged destination NP `15008` rules (all 10 destination NPs have `15008`; router from Task 3, remaining nine from Task 5); `application.kube-prometheus.yaml` Helm values `prometheus.prometheusSpec`.
 - Produces: both kp pods ambient with SA `prom-kp-prometheus`/automount true; no NetworkPolicy file changes (all destination `15008` rules are already pre-staged and inert); existing inner rules and all `ipBlock` rules remain.
 
-- [ ] **Step 1: Branch and record baseline.**
+- [x] **Step 1: Branch and record baseline.**
 
 ```bash
 git fetch origin
@@ -852,7 +854,7 @@ kubectl -n monitoring get pods -l app.kubernetes.io/name=prometheus,prometheus=p
 
 Expected: kp pods unmeshed, SA `prom-kp-prometheus`, automount true; ext captured; Task 5 policies and all 10 destination NP `15008` rules live. Stop if not.
 
-- [ ] **Step 2: Add the podMetadata label.**
+- [x] **Step 2: Add the podMetadata label.**
 
 In `application.kube-prometheus.yaml`, under `spec.source.helm.valuesObject.prometheus.prometheusSpec` add:
 
@@ -866,7 +868,7 @@ In `application.kube-prometheus.yaml`, under `spec.source.helm.valuesObject.prom
 
 Do not change any NetworkPolicy; destination `15008` rules were pre-staged in Tasks 3 and 5.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq '.spec.source.helm.valuesObject.prometheus.prometheusSpec.podMetadata.labels["istio.io/dataplane-mode"]' application.kube-prometheus.yaml
@@ -884,7 +886,7 @@ gh pr create --base main --head feat/istio-prom-kp-capture \
 
 Expected: `podMetadata.labels` ambient; validators pass (record known local Helm-only immich failure if it is the sole failure). Wait for merge, ArgoCD `kube-prometheus` Synced/Healthy, and StatefulSet rollout.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application kube-prometheus -o jsonpath='{.status.sync.status}{"\t"}{.status.health.status}{"\n"}'
@@ -952,7 +954,7 @@ done
 
 Expected: both kp pods ambient, redirection enabled, SA `prom-kp-prometheus`, automount true; all four Prometheus pods HBONE; per-replica target inventory matches the live baseline and independently expected inventory (plan-time baseline 200), the Phase 0 destination regression subset (26 baseline targets) is up, and all active targets for currently ambient pods up on both replicas; nonempty remote-write series with zero 5m failed/retried increase and fresh sent timestamp; active Alertmanager URL present; `IstioPodNotCaptured` empty on both replicas; all three Thanos tenants have data/freshness <600s/no warnings and Thanos with `dedup=false` shows both kp and both ext writers fresh; Kubernetes SD/apiserver and all unmeshed/external targets remain up; direct LAN `prometheus.k8s.somemissing.info:9090/-/ready` answers ready; ztunnel allowed logs show kp principal to CPG/Immich/Thanos destinations and no production deny logs. Mark idle flows as idle rather than verified. Run the ztunnel capacity check recipe and record results; stop if CPU >0.4 cores, memory >400Mi, or sustained throttling. Allow the rolling rollout's transient `8080` self-scrape gap to settle before judging failures.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the capture PR; kp pods roll unmeshed; Task 5 principal + existing IP fallbacks, inner NP rules, and pre-staged `15008` rules remain, so plaintext scrapes resume. Verify 200/200 targets, all 3 tenants, and capture alert state after rollout. Do not remove Task 5 policies while kp remains captured.
 
@@ -971,7 +973,7 @@ Revert the capture PR; kp pods roll unmeshed; Task 5 principal + existing IP fal
 - Consumes: live `prom-grafana` SA/pod labels; `alertmanager` labels; existing `thanos-query-allow` rule with `prom-kp-prometheus` and `ipBlock`; both Prometheus SAs; Grafana's `prom-kp-grafana-datasource` ConfigMap pointing at `prom-kp-alertmanager.monitoring:9093`.
 - Produces: Grafana ALLOW open `3000`; Alertmanager ALLOW principals `prom-kp-prometheus`/`prometheus-ext`/`prom-grafana` → `9093`, `prom-kp-prometheus` → `8080`; query principal `prom-grafana -> 9090`. Inert until Tasks 8 and 15.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -986,7 +988,7 @@ test -n "$(kubectl -n monitoring get pods -l app.kubernetes.io/name=alertmanager
 
 Expected: Task 6 merged/verified; Grafana unmeshed SA `prom-grafana` and live AP selector labels `app.kubernetes.io/name=grafana,app.kubernetes.io/instance=prom`; Alertmanager unmeshed SA `prom-kp-alertmanager` automount false and live AP selector labels `app.kubernetes.io/name=alertmanager,app.kubernetes.io/instance=prom-kp-alertmanager`.
 
-- [ ] **Step 2: Create both ALLOW policies and add the query principal.**
+- [x] **Step 2: Create both ALLOW policies and add the query principal.**
 
 Create `istio-authorizationpolicy-grafana.yaml`:
 
@@ -1050,7 +1052,7 @@ spec:
 
 In `thanos/istio-authorizationpolicies.yaml`, add to `thanos-query-allow` a principal rule for `cluster.local/ns/monitoring/sa/prom-grafana` → `9090` (keep existing kp principal and both `ipBlock` and design rule 2 forthcoming open rule until Task 16).
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq '.spec.rules' istio-authorizationpolicy-grafana.yaml
@@ -1073,7 +1075,7 @@ gh pr create --base main --head feat/istio-grafana-alertmanager-policy \
 
 Expected: policy assertions pass including `prom-grafana` on Alertmanager `9093`; validators pass; wait for merge/sync and verify three APs accepted; Grafana/Alertmanager still unmeshed; 200/15 targets unchanged.
 
-- [ ] **Step 4: Rollback.**
+- [x] **Step 4: Rollback.**
 
 Revert the PR; policies are inert; no capture change.
 
@@ -1090,7 +1092,7 @@ Revert the PR; policies are inert; no capture change.
 - Consumes: Task 7 `grafana-allow`; both Prometheus captured; Grafana StatefulSet `prom-grafana`; no Grafana NP.
 - Produces: `prom-grafana-0` ambient; `grafana-allow` active on port `3000`; Prometheus scrape and LAN HTTPS remain reachable; no NP change.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1105,7 +1107,7 @@ kubectl -n monitoring get configmap prom-kp-grafana-datasource -o json | jq -r '
 
 Expected: Task 7 merged; both Prometheus captured; Grafana unmeshed SA `prom-grafana` automount true; `grafana-allow` live; the live `prom-kp-grafana-datasource` ConfigMap contains the Alertmanager datasource `prom-kp-alertmanager.monitoring:9093`. If the ConfigMap check fails, stop and revise the spec/plan before enabling `prom-grafana` flow checks.
 
-- [ ] **Step 2: Add the Grafana pod label.**
+- [x] **Step 2: Add the Grafana pod label.**
 
 In `application.kube-prometheus.yaml`, under `spec.source.helm.valuesObject.grafana` add:
 
@@ -1116,7 +1118,7 @@ In `application.kube-prometheus.yaml`, under `spec.source.helm.valuesObject.graf
 
 Do not change Grafana's SA, automount, Service, TLS, sidecars or datasources.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq '.spec.source.helm.valuesObject.grafana.podLabels["istio.io/dataplane-mode"]' application.kube-prometheus.yaml
@@ -1134,7 +1136,7 @@ gh pr create --base main --head feat/istio-grafana-capture \
 
 Expected: validators pass; wait for merge, ArgoCD kube-prometheus sync, and StatefulSet `prom-grafana` rollout.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n monitoring rollout status statefulset/prom-grafana --timeout=10m
@@ -1159,7 +1161,7 @@ kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8
 
 Expected: Grafana pod ambient, redirection enabled, SA `prom-grafana`, automount true; ztunnel HBONE; `prom-grafana` ServiceMonitor `up == 1` (scrape uses port 3000); Grafana `/api/health` returns ok both via port-forward and directly through `https://grafana.k8s.somemissing.info/api/health`; sidecar logs show no sustained reload errors; `IstioPodNotCaptured` count 0; Prometheus→Grafana scrape and direct LAN HTTPS still work and ztunnel logs show allowed scrape connections (port-forward alone bypasses the LAN path and is not evidence). If `up != 1` or sidecar errors persist, stop.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the PR; Grafana StatefulSet rolls unmeshed. The `grafana-allow` AP stays inert; Prometheus (captured) still scrapes unmeshed Grafana via plaintext passthrough (existing `ipBlock`/LAN/no NP not needed because Grafana unmeshed no AP enforcement). Verify `prom-grafana` target up and UI health. Keep Task 7 policies until Grafana unmeshed.
 
@@ -1184,7 +1186,7 @@ Revert the PR; Grafana StatefulSet rolls unmeshed. The `grafana-allow` AP stays 
 - Consumes: connector currently SA `default` and existing NetworkPolicy; central collector chart SA/labels; projectcontour collector chart SA/labels; logs DaemonSet chart SA/labels; gateway SA; router split AP and router NP `15008` from Task 3; both Prometheus captured (Task 6) so future 8888 principal works.
 - Produces: new connector SA/automount false (unmeshed rollout), connector's own NP pre-staged with gateway/Prometheus `15008` and link-local `13133` allowances (inert until capture; kept through rollback), projectcontour collector automount false (unmeshed rollout), five OTel ALLOW policies live/inert, router AP connector principal on `19291`, router NP outer `15008` from connector pods (pre-staged/inert). No capture labels yet.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1199,7 +1201,7 @@ kubectl -n projectcontour get pods -l app.kubernetes.io/name=opentelemetry-colle
 
 Expected: Task 8 merged; all OTel pods unmeshed; connector pods SA `default`; gateway SA `otel-agent-gateway`; central SA `otel-collector-opentelemetry-collector`; logs SA `otel-logs-opentelemetry-collector`; projectcontour SA `otel-collector` with automount true (no Kubernetes API use in its config).
 
-- [ ] **Step 2: Split the connector ServiceAccount and set projectcontour collector automount off.**
+- [x] **Step 2: Split the connector ServiceAccount and set projectcontour collector automount off.**
 
 In `otel-agent-trace-connector.yaml`, add a `ServiceAccount` document (near the Deployment/ConfigMap docs):
 
@@ -1259,7 +1261,7 @@ In the same `otel-agent-trace-connector.yaml`, add these ingress rules to `Netwo
 
 Update the NP comment to note it is workload-owned with pre-staged temporary allowances and will be deleted at retirement.
 
-- [ ] **Step 3: Create the five OTel AuthorizationPolicy files.**
+- [x] **Step 3: Create the five OTel AuthorizationPolicy files.**
 
 `istio-authorizationpolicy-otel-agent-gateway.yaml`:
 
@@ -1411,7 +1413,7 @@ spec:
         ports: ["8888"]
 ```
 
-- [ ] **Step 4: Add the connector principal on the Thanos router AP and pre-stage router NP 15008.**
+- [x] **Step 4: Add the connector principal on the Thanos router AP and pre-stage router NP 15008.**
 
 In `thanos/istio-authorizationpolicies.yaml` under `thanos-receive-router-allow`, add a principal rule:
 
@@ -1445,7 +1447,7 @@ In `thanos/networkpolicies.yaml` under `NetworkPolicy/thanos-receive-router` add
 
 This destination rule is inert while the connector is unmeshed and moves with the pre-stage policy change so the connector capture PR only modifies `otel-agent-trace-connector.yaml`.
 
-- [ ] **Step 5: Assert, validate, commit, and open the PR.**
+- [x] **Step 5: Assert, validate, commit, and open the PR.**
 
 ```bash
 yq -e 'select(.kind=="ServiceAccount" and .metadata.name=="otel-agent-trace-connector") | .metadata.name == "otel-agent-trace-connector"' otel-agent-trace-connector.yaml >/dev/null
@@ -1478,7 +1480,7 @@ gh pr create --base main --head feat/istio-otel-policy \
 
 Expected: connector Deployment shows new SA/false and its NP ports include `15008`, `13133`, `4317`, `8888`; projectcontour chart value is false; all five APs exist with expected namespaces/ports; router has connector principal and NP `15008`; validators pass (record known local Helm-only immich failure if it is the sole failure). Schedule the connector rollout during low activity because this SA split roll flushes active turns/splits traces; record expected shutdown/split behavior. Wait for merge/sync (`vmubtkube-a`, `thanos`, and chart Applications); verify connector pods and projectcontour collector pods rolled **unmeshed** with their new automount settings and no errors; all 14 in-scope OTel targets up (1 central + 1 projectcontour + 8 otel-logs + 2 gateway + 2 connector) plus unchanged hyperdx target; APs accepted; no capture yet.
 
-- [ ] **Step 6: Rollback.**
+- [x] **Step 6: Rollback.**
 
 Revert PR; connector rollout returns to `default` SA unmeshed, projectcontour automount returns to true unmeshed, policies and router/connector NP pre-staged rules are removed; router IP fallback remains. Verify OTel traffic/targets unchanged.
 
@@ -1492,7 +1494,7 @@ Revert PR; connector rollout returns to `default` SA unmeshed, projectcontour au
 
 **Interfaces:** Consumes Task 9 `otel-agent-gateway-allow`; gateway SA `otel-agent-gateway` (automount unset/true); no NP on gateway. Produces gateway pods ambient; `4317/4318` design rule 2 open; `8888` principal-only; connector still unmeshed and its NP admits gateway plaintext `4317`.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1505,11 +1507,11 @@ kubectl -n monitoring get authorizationpolicy otel-agent-gateway-allow -o yaml
 
 Expected: Task 9 merged; gateway pods unmeshed SA `otel-agent-gateway`; AP live.
 
-- [ ] **Step 2: Add the ambient pod label.**
+- [x] **Step 2: Add the ambient pod label.**
 
 In `otel-agent-gateway.yaml`, under `Deployment.spec.template.metadata.labels` add `istio.io/dataplane-mode: ambient` (alongside `app` and `app.kubernetes.io/part-of`). Do not set automount false (EndpointSlice watch requires token).
 
-- [ ] **Step 3: Assert, validate, commit, open PR.**
+- [x] **Step 3: Assert, validate, commit, open PR.**
 
 ```bash
 yq 'select(.kind=="Deployment" and .metadata.name=="otel-agent-gateway") | .spec.template.metadata.labels["istio.io/dataplane-mode"]' otel-agent-gateway.yaml
@@ -1526,7 +1528,7 @@ gh pr create --base main --head feat/istio-otel-gateway-capture \
 
 Expected: validators pass; wait for ArgoCD `vmubtkube-a` sync and Deployment rollout.
 
-- [ ] **Step 4: Post-merge verification.**
+- [x] **Step 4: Post-merge verification.**
 
 ```bash
 kubectl -n monitoring rollout status deploy/otel-agent-gateway --timeout=10m
@@ -1555,7 +1557,7 @@ kubectl -n monitoring logs deploy/otel-agent-trace-connector --since=10m | grep 
 
 Expected: both gateway pods ambient, redirection, SA `otel-agent-gateway`, automount true; ztunnel gateway HBONE, connector still TCP; gateway `up == 1`; `IstioPodNotCaptured` 0; `otelcol_loadbalancer_num_backends >= 2` per gateway pod (or to connector readiness); receiver refused counters zero; direct hostname `https://agents-otel.k8s.somemissing.info:4317/` returns HTTP/2 415 from gRPC (endpoint/TLS reachable, no data sent); no errors. Real external OTLP ingestion is verified from gateway receiver/exporter metrics and ztunnel allowed logs when agent traffic is present; if traffic is idle, record it as idle/untested rather than claiming end-to-end ingestion verified. Roll back only if ingress/export breaks.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert PR; gateway Deployment rolls unmeshed; `otel-agent-gateway-allow` remains inert; connector stays unmeshed and accepts plaintext `4317`. Verify gateway readiness, target up, no agent errors.
 
@@ -1572,7 +1574,7 @@ Revert PR; gateway Deployment rolls unmeshed; `otel-agent-gateway-allow` remains
 - Consumes: Task 9 connector SA/automount false, connector AP/router AP connector principal, connector NP pre-staged gateway/Prometheus `15008` + link-local `13133`, and router NP outer `15008` from connector pods; Task 10 gateway captured; existing connector NP inner rules (`gateway -> 4317`, `monitoring ns -> 8888`); router NP monitoring Prometheus `15008` from Task 3.
 - Produces: connector pods ambient HBONE via a label-only capture; connector NP allowances and router NP connector `15008` were pre-staged and remain through rollback until all pods unmesh; retirement deletes the NP.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1586,11 +1588,11 @@ kubectl -n monitoring get networkpolicy otel-agent-trace-connector -o yaml
 
 Expected: Task 10 confirmed; gateway ambient; connector unmeshed SA `otel-agent-trace-connector` automount false; existing connector NP already has the Task 9 `15008`/`13133` rules; router NP already has connector `15008` from Task 9. Stop if not.
 
-- [ ] **Step 2: Add connector ambient label.**
+- [x] **Step 2: Add connector ambient label.**
 
 In `otel-agent-trace-connector.yaml` under Deployment `spec.template.metadata.labels` add `istio.io/dataplane-mode: ambient`. Do not change the NetworkPolicy; its `15008`/`13133` rules were pre-staged in Task 9 so rollback is label-only.
 
-- [ ] **Step 3: Assert, validate, commit, open PR.**
+- [x] **Step 3: Assert, validate, commit, open PR.**
 
 ```bash
 yq 'select(.kind=="Deployment" and .metadata.name=="otel-agent-trace-connector") | .spec.template.metadata.labels["istio.io/dataplane-mode"]' otel-agent-trace-connector.yaml
@@ -1608,7 +1610,7 @@ gh pr create --base main --head feat/istio-otel-connector-capture \
 
 Expected: assertions show ambient label; connector NP retains pre-staged 15008/13133 plus existing 4317/8888; router NP already has connector 15008 from Task 9; validators pass. Schedule this second connector roll during low activity (it flushes active turns/splits traces as the ring changes); record expected shutdown/split behavior. Wait for ArgoCD `vmubtkube-a` sync and connector rollout (`maxSurge:0`, one at a time).
 
-- [ ] **Step 4: Post-merge verification.**
+- [x] **Step 4: Post-merge verification.**
 
 ```bash
 kubectl -n monitoring rollout status deploy/otel-agent-trace-connector --timeout=15m
@@ -1645,7 +1647,7 @@ kubectl -n monitoring logs deploy/otel-agent-gateway --since=10m | grep -Ei 'err
 
 Expected: both connector pods ambient, redirection, SA `otel-agent-trace-connector`, automount false, Ready (probes pass with pre-staged link-local rule); gateway and connector ztunnel HBONE; all OTel scrape targets `up == 1`; gateway `otelcol_loadbalancer_num_backends >=2`; `IstioPodNotCaptured` 0; ztunnel logs show connector allowed to router `19291` HBONE with connector principal and gateway→connector allowed; no production denies/errors; connector exporter sent-metric series present for both replicas, zero 5m metric-export/translation/enqueue failure rate, and `AgentTraceConnectorMetrics*` alerts empty; Thanos connector-produced series `collector_replica` entries reflect new pods when traffic exists, otherwise record idle/untested; verify ordinary trace continuity after the roll (record expected shutdown/split behavior). Run the ztunnel capacity check recipe and record results; stop if thresholds are exceeded. If connector probes fail or gateway has no backends, stop.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert PR: removes only the ambient label and rolls connector unmeshed; the pre-staged connector NP allowances (`15008`/`13133`) and router NP connector `15008` from Task 9 remain in place through the rollout, so old captured pods keep HBONE/probe access until replaced. Existing connector NP inner `4317` from gateway and monitoring `8888` remain; gateway (captured) calls unmeshed connector plaintext and router `ipBlock 19291` admits connector remote write. Verify all old connector pods gone/Ready, targets, gateway backend count, router tenant; keep Task 9 policies/SA until unmeshed. The pre-staged allowances are removed only by Task 16 after all captures or a later explicit cleanup once all connector pods are unmeshed.
 
@@ -1659,7 +1661,7 @@ Revert PR: removes only the ambient label and rolls connector unmeshed; the pre-
 
 **Interfaces:** Consumes Task 9 `otel-collector-allow` (namespace monitoring selector name/instance); central chart SA/automount on; Prometheus captured; no NetworkPolicy on central collector. Produces central collector ambient; design rule 2 open `4317/4318/5140`, principal `prom-kp-prometheus -> 8888`; outbound to unmeshed HyperDX passthrough.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1672,7 +1674,7 @@ kubectl -n monitoring get authorizationpolicy otel-collector-allow -o yaml
 
 Expected: Task 11 verified; central Deployment unmeshed, SA `otel-collector-opentelemetry-collector`, automount true; AP live.
 
-- [ ] **Step 2: Add chart podLabels.**
+- [x] **Step 2: Add chart podLabels.**
 
 In `application.otel-collector.yaml` under `spec.source.helm.valuesObject` (alongside `mode`, `image`, `config`, etc.) add:
 
@@ -1683,7 +1685,7 @@ In `application.otel-collector.yaml` under `spec.source.helm.valuesObject` (alon
 
 Keep automount/SA/probes/config/Service unchanged. Verify the chart renders `podLabels` into the Deployment pod template (`helm template` or local chart cache).
 
-- [ ] **Step 3: Assert, validate, commit, open PR.**
+- [x] **Step 3: Assert, validate, commit, open PR.**
 
 ```bash
 yq '.spec.source.helm.valuesObject.podLabels["istio.io/dataplane-mode"]' application.otel-collector.yaml
@@ -1701,7 +1703,7 @@ gh pr create --base main --head feat/istio-otel-collector-capture \
 
 Expected: validators pass; wait for ArgoCD `otel-collector` sync and Deployment rollout.
 
-- [ ] **Step 4: Post-merge verification.**
+- [x] **Step 4: Post-merge verification.**
 
 ```bash
 kubectl -n monitoring rollout status deploy/otel-collector-opentelemetry-collector --timeout=10m
@@ -1733,7 +1735,7 @@ kubectl -n monitoring logs deploy/otel-collector-opentelemetry-collector --since
 
 Expected: central pod ambient/redirection, SA `otel-collector-opentelemetry-collector`, automount true; ztunnel HBONE; ServiceMonitor target `up == 1`; `IstioPodNotCaptured` 0; receiver/exporter accepted/sent rates not zero and no errors; direct `https://otel-collector.k8s.somemissing.info:4317/` returns HTTP/2 415 from gRPC and TCP connect to `syslog.k8s.somemissing.info:514` succeeds (connect only; no payload); existing syslog UDP/TCP and OTLP ingest (Envoy/authz/Thanos/ArgoCD/fluent-bit/Grafana/Prometheus) continue (verify metrics/logs; optionally a human-approved TCP syslog payload probe—never print credentials). Check collector logs for `k8s_attributes`/Kubernetes API errors and spot-check that a meshed sender's log record retains pod metadata in HyperDX if available. Check collector logs for TCP syslog `5140` receivers; if any TCP senders exist, require at least one allowed `5140` flow/record (UDP is outside ztunnel). Mark idle flows as idle/untested rather than verified. Run the ztunnel capacity check recipe and record results. If ingest/exports break, roll back.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert PR; remove chart `podLabels` -> Deployment rolls unmeshed (with `maxUnavailable:0`/overlap); `otel-collector-allow` inert; all existing OTLP/syslog traffic works plaintext. Verify ServiceMonitor target and ingest counters recover.
 
@@ -1747,7 +1749,7 @@ Revert PR; remove chart `podLabels` -> Deployment rolls unmeshed (with `maxUnava
 
 **Interfaces:** Consumes Task 9 `projectcontour/otel-collector-allow`; Envoy/authz already captured; Prometheus captured; chart SA `otel-collector` automount off from Task 9 (no Kubernetes API use); no NP. Produces projectcontour collector ambient; Envoy/authz principals on `4317`, `prom-kp` on `8888`; outbound to central collector works via design rule 2 open 4317/passthrough or HBONE.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1761,7 +1763,7 @@ kubectl -n projectcontour get authorizationpolicy otel-collector-allow -o yaml
 
 Expected: Task 12 verified; projectcontour collector unmeshed SA `otel-collector` automount false; AP live; Envoy/authz ambient.
 
-- [ ] **Step 2: Add chart podLabels.**
+- [x] **Step 2: Add chart podLabels.**
 
 In `application.otel-collector-contour.yaml` under `spec.source.helm.valuesObject` add:
 
@@ -1772,7 +1774,7 @@ In `application.otel-collector-contour.yaml` under `spec.source.helm.valuesObjec
 
 Keep `fullnameOverride`, serviceAccount automount false, mode, config, resources, ServiceMonitor, and rollout unchanged.
 
-- [ ] **Step 3: Assert, validate, commit, open PR.**
+- [x] **Step 3: Assert, validate, commit, open PR.**
 
 ```bash
 yq '.spec.source.helm.valuesObject.podLabels["istio.io/dataplane-mode"]' application.otel-collector-contour.yaml
@@ -1790,7 +1792,7 @@ gh pr create --base main --head feat/istio-otel-contour-capture \
 
 Expected: validators pass; wait for ArgoCD `otel-collector-contour` sync and Deployment rollout.
 
-- [ ] **Step 4: Post-merge verification.**
+- [x] **Step 4: Post-merge verification.**
 
 ```bash
 kubectl -n projectcontour rollout status deploy -l app.kubernetes.io/name=opentelemetry-collector --timeout=10m
@@ -1808,7 +1810,7 @@ kubectl -n istio-system logs -l app=ztunnel --all-pods=true --max-log-requests=8
 
 Expected: projectcontour collector pod ambient/redirection, SA `otel-collector`, automount false; ServiceMonitor `up == 1`; `IstioPodNotCaptured` 0; Envoy/authz traces still accepted (check collector logs/metrics for OTLP receiver spans and no export errors); ztunnel logs show allowed HBONE from Envoy/authz on `4317` when traffic exists; central collector export continues; mark idle trace flows as idle/untested rather than verified. If Envoy/authz trace flow fails, roll back.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert PR; remove chart `podLabels`; Deployment rolls unmeshed; AP inert; Envoy/authz (captured) send plaintext to unmeshed projectcontour collector (no NP), central collector still accepts projectcontour collector's outbound. Verify target up and tracing.
 
@@ -1822,7 +1824,7 @@ Revert PR; remove chart `podLabels`; Deployment rolls unmeshed; AP inert; Envoy/
 
 **Interfaces:** Consumes Task 9 `otel-logs-allow` (principal `prom-kp-prometheus` → `8888`); logs chart SA `otel-logs-opentelemetry-collector` automount on; no NP; outbound to unmeshed HyperDX passthrough. Produces all 8 DaemonSet pods ambient; 8 PodMonitor targets up; log export continues.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1836,7 +1838,7 @@ kubectl -n monitoring get authorizationpolicy otel-logs-allow -o yaml
 
 Expected: Task 13 verified; logs DaemonSet unmeshed, SA `otel-logs-opentelemetry-collector`, automount true; AP live.
 
-- [ ] **Step 2: Add chart podLabels.**
+- [x] **Step 2: Add chart podLabels.**
 
 In `application.otel-logs-daemonset.yaml` under `spec.source.helm.valuesObject` add:
 
@@ -1847,7 +1849,7 @@ In `application.otel-logs-daemonset.yaml` under `spec.source.helm.valuesObject` 
 
 Keep `mode`, `presets`, `config`, `securityContext`, hostPath, tolerations, PodMonitor unchanged.
 
-- [ ] **Step 3: Assert, validate, commit, open PR.**
+- [x] **Step 3: Assert, validate, commit, open PR.**
 
 ```bash
 yq '.spec.source.helm.valuesObject.podLabels["istio.io/dataplane-mode"]' application.otel-logs-daemonset.yaml
@@ -1865,7 +1867,7 @@ gh pr create --base main --head feat/istio-otel-logs-capture \
 
 Expected: validators pass; wait for ArgoCD `otel-logs-daemonset` sync and DaemonSet rollout.
 
-- [ ] **Step 4: Post-merge verification.**
+- [x] **Step 4: Post-merge verification.**
 
 ```bash
 kubectl -n monitoring rollout status daemonset/otel-logs-opentelemetry-collector-agent --timeout=15m
@@ -1883,7 +1885,7 @@ kubectl -n monitoring logs -l app.kubernetes.io/name=opentelemetry-collector,app
 
 Expected: all live DaemonSet pods ambient/redirection, SA `otel-logs-opentelemetry-collector`, automount true, Ready; PodMonitor `up == 1` for every pod and count equals live node/pod count (audit baseline 8); `IstioPodNotCaptured` 0; exporter sent log records rate >0/no errors; no deny logs. Run the ztunnel capacity check recipe and record results; stop if thresholds are exceeded. If pods lose readiness or export stops, roll back.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert PR; remove chart `podLabels`; DaemonSet rolls unmeshed; AP inert; log export plaintext to HyperDX. Verify target count, readiness, exporter rate.
 
@@ -1897,7 +1899,7 @@ Revert PR; remove chart `podLabels`; DaemonSet rolls unmeshed; AP inert; log exp
 
 **Interfaces:** Consumes Task 7 `alertmanager-allow` (both Prom SAs and Grafana → 9093, kp → 8080); Alertmanager statefulset single replica SA `prom-kp-alertmanager` automount false; both Prometheus and Grafana captured; no NP. Produces Alertmanager ambient; principals active, including Grafana's existing Alertmanager datasource; no 9094 rule.
 
-- [ ] **Step 1: Branch/preconditions.**
+- [x] **Step 1: Branch/preconditions.**
 
 ```bash
 git fetch origin
@@ -1913,7 +1915,7 @@ kubectl -n monitoring get configmap prom-kp-grafana-datasource -o json | jq -r '
 
 Expected: Task 14 verified; Alertmanager unmeshed SA `prom-kp-alertmanager` automount false and live AP selector labels `app.kubernetes.io/name=alertmanager,app.kubernetes.io/instance=prom-kp-alertmanager`; AP live; both Prometheus pods ambient; live `prom-kp-grafana-datasource` ConfigMap still contains the Alertmanager datasource (stop and revise the spec/plan if absent).
 
-- [ ] **Step 2: Add `alertmanagerSpec.podMetadata` label.**
+- [x] **Step 2: Add `alertmanagerSpec.podMetadata` label.**
 
 In `application.kube-prometheus.yaml`, under `spec.source.helm.valuesObject.alertmanager` add (preserving `secret.annotations`):
 
@@ -1926,7 +1928,7 @@ In `application.kube-prometheus.yaml`, under `spec.source.helm.valuesObject.aler
 
 Do not add `podLabels` under `alertmanager` (that chart key belongs to the upgrade-crd job). Do not change replicas, receivers, SA, or Service.
 
-- [ ] **Step 3: Assert, validate, commit, open PR.**
+- [x] **Step 3: Assert, validate, commit, open PR.**
 
 ```bash
 yq '.spec.source.helm.valuesObject.alertmanager.alertmanagerSpec.podMetadata.labels["istio.io/dataplane-mode"]' application.kube-prometheus.yaml
@@ -1945,7 +1947,7 @@ gh pr create --base main --head feat/istio-alertmanager-capture \
 
 Expected: assertions pass; validators pass; wait for ArgoCD kube-prometheus sync and Alertmanager StatefulSet rollout.
 
-- [ ] **Step 4: Post-merge verification.**
+- [x] **Step 4: Post-merge verification.**
 
 ```bash
 kubectl -n monitoring rollout status statefulset/alertmanager-prom-kp-alertmanager --timeout=10m
@@ -1989,7 +1991,7 @@ kubectl -n monitoring logs statefulset/alertmanager-prom-kp-alertmanager --since
 
 Expected: Alertmanager pod ambient/redirection, SA `prom-kp-alertmanager`, automount false; ztunnel HBONE; all four Prometheus pods list the Alertmanager active URL and have no `IstioPodNotCaptured` alerts (within 5m); ServiceMonitor endpoints `9093` and `8080` `up == 1`; notification error rate 0; Alertmanager ready API returns OK and `/api/v2/alerts` is reachable (Watchdog or existing alerts present if any); ztunnel allowed logs show both Prometheus SAs to `9093` and kp to `8080`; no errors. Grafana-to-Alertmanager check: the ConfigMap still points the Alertmanager datasource at `prom-kp-alertmanager.monitoring:9093`, `prom-grafana` is present in `alertmanager-allow`, and after opening/refreshing Grafana's Alertmanager datasource or Alerting UI with an authenticated session (never print credentials), ztunnel logs show allowed `sa/prom-grafana` → `9093`; if no UI/API request occurs, record the config/policy check as **pending live UI verification** and perform the UI check when next used (do not mark the live flow verified). If Alertmanager ingest fails, roll back.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert PR; remove `alertmanagerSpec.podMetadata.labels`; StatefulSet pod rolls unmeshed; AP stays inert; captured Prometheus sends plaintext alerts to unmeshed Alertmanager via passthrough. Verify active alertmanagers/ready/notifications and `up` targets.
 
@@ -2011,7 +2013,7 @@ Revert PR; remove `alertmanagerSpec.podMetadata.labels`; StatefulSet pod rolls u
 
 **Interfaces:** Consumes all Tasks 1–15 verified; all Phase 1 callers ambient; Task 16 is the single retirement change after all captures. Produces zero `ipBlocks` in Istio APs, design rule 2 open rules for LAN ports, all 11 Phase 1 NPs deleted (10 transitional destination NPs plus the connector's own NP), no paired 15008 rules in those namespaces. The single PR is safe because within each ArgoCD Application the AuthorizationPolicy updates and NetworkPolicy deletions apply together (`PruneLast=true`). Reverting it restores the original PodCIDR rules and NPs, but not IP fallbacks for Phase 1-new destinations; see Step 6 rollback dependency handling.
 
-- [ ] **Step 1: Branch and verify all captures complete.**
+- [x] **Step 1: Branch and verify all captures complete.**
 
 ```bash
 git fetch origin
@@ -2025,7 +2027,7 @@ kubectl get networkpolicy -A -o name | sort
 
 Expected: Tasks 1–15 merged/verified; every expected caller pod ambient with redirection enabled and no `allowedSourcePrefixes`; all APs accepted (allow-nothing plus 30 others; verify live list); live NPs match the 11 Phase 1 NPs plus unrelated namespace NPs. Run the Common verification recipes independent inventory/KSM UID block before continuing: every expected pod must match the controller/CNPG inventory and appear in both deduplicated KSM label and annotation sets on both kp Prometheus replicas; run the per-replica target/remote-write checks and Thanos `dedup=false` writer checks. If any capture is incomplete, stop—do not retire.
 
-- [ ] **Step 2: Remove PodCIDR rules and replace LAN ports with design rule 2 open rules.**
+- [x] **Step 2: Remove PodCIDR rules and replace LAN ports with design rule 2 open rules.**
 
 In `istio-authorizationpolicy-cnpg-default.yaml`: delete both `ipBlocks` rules (`8000`, `9187`); keep `vikunja`, `cnpg-default`, principal `cnpg-manager` → `8000`, and principal `prom-kp-prometheus` → `9187`. Update comments.
 
@@ -2046,7 +2048,7 @@ In `thanos/istio-authorizationpolicies.yaml`:
 
 - `thanos-store-allow`, `thanos-compact-allow`, `thanos-receive-controller-allow`, `thanos-receive-ingestor-default-allow`, both memcached policies: delete their `ipBlocks` rules; keep all principal rules. Update comments to describe design rule 2 LAN and principal-only metrics.
 
-- [ ] **Step 3: Delete the 11 Phase 1 NetworkPolicies.**
+- [x] **Step 3: Delete the 11 Phase 1 NetworkPolicies.**
 
 - Delete the entire `thanos/networkpolicies.yaml` file (`thanos-receive-router`, `thanos-store`, `thanos-compact`, `thanos-receive-controller`, `thanos-receive-ingestor-default`, `thanos-caching-bucket-memcached`, `thanos-index-cache-memcached`).
 - Delete the entire `immich/networkpolicies.yaml` file (`immich-server`, `immich-postgres`).
@@ -2055,7 +2057,7 @@ In `thanos/istio-authorizationpolicies.yaml`:
 
 Do not delete unrelated NetworkPolicies (`nats`, `papra`, `rustfs`, `sleep-analyzer`, `weknora`, `woodpecker`, `argocd`) or any AP. Do not alter design rule 2 open ports' empty-source rule.
 
-- [ ] **Step 4: Assert, validate, commit, and open the PR.**
+- [x] **Step 4: Assert, validate, commit, and open the PR.**
 
 ```bash
 # No ipBlocks remain in any Istio AuthorizationPolicy repo manifest
@@ -2088,7 +2090,7 @@ gh pr create --base main --head feat/istio-phase1-retire \
 
 Expected: `rg` assertion finds no `ipBlocks:` in AP files; query YAML shows principal rules and a from-less open rule; router YAML shows principal rules only; both NP files absent; `cluster.default.yaml`/connector YAML have no `NetworkPolicy`; validators pass. Wait for merge and ArgoCD sync (`vmubtkube-a`, `immich`, `thanos`).
 
-- [ ] **Step 5: Post-merge live verification.**
+- [x] **Step 5: Post-merge live verification.**
 
 ```bash
 # First run Common verification recipes: independent inventory/KSM UID block,
@@ -2150,7 +2152,7 @@ kubectl -n monitoring get pods -l app.kubernetes.io/name=opentelemetry-collector
 
 Expected: independent inventory/KSM UID block passed for every expected caller/destination on both kp replicas; live AP `ipBlocks` count 0; all APs `ZtunnelAccepted=True`; no Phase 1 NPs in default/immich/thanos/monitoring; query AP shows principal rules + from-less rule; router AP shows principal rules only; per-replica target health matches the derived expected inventory (plan-time baseline 200 kp / 15 ext; original Phase 0 26-target subset included, not used as current meshed count); each replica remote-write healthy; `IstioPodNotCaptured` 0; notification errors 0; both Thanos tenants (`vmubtkube-a`, `ext`) data/freshness/no warnings with both `prometheus_replica` writers for `vmubtkube-a` and `ext` using `dedup=false`; direct Prometheus LAN readiness, Grafana LAN health, gateway/central OTLP HTTP/2 415 reachability and syslog TCP connect pass; Grafana Alertmanager datasource config/policy present and live flow verified or recorded pending; CNPG healthy; all captured pods redirection enabled. Run the ztunnel capacity check recipe and record results; stop if thresholds are exceeded. Check ztunnel logs for no new denies (other than the deliberate LAN request to router `19291`) and positive principal flows (server/router/CNPG/Prometheus/Grafana/OTel). Do not expect denies on design rule 2 open ports (`thanos-query:9090`, Prometheus `9090`, Grafana `3000`, central `4317/4318/5140`, gateway `4317/4318`). Optional human-approved negative probes (only with explicit approval and Job cleanup): wrong-SA ambient Job → captured CNPG `8000` / immich `8081` / thanos-store `10902` / Alertmanager `9093` / connector `8888` should be denied by destination ztunnel with `allow policies exist, but none allowed` naming the wrong identity; plaintext unmeshed probe to those captured destinations should be denied by destination ztunnel (record layer).
 
-- [ ] **Step 6: Rollback.**
+- [x] **Step 6: Rollback.**
 
 **Retirement rollback alone is not a blanket caller rollback.** Reverting the retirement PR restores the original PodCIDR `ipBlock` rules, the two deleted NP files, removes the from-less design rule 2 open rule on query, and restores the router hostname and port `80` (principal rules remain). Those original PodCIDR rules covered Phase 0 destinations; they do not create IP fallbacks for destinations newly introduced by Phase 1 (Alertmanager, OTel collector/logs/gateway/connector). After retirement, a still-captured caller also cannot leave the mesh while its destination remains principal-only.
 
@@ -2170,7 +2172,7 @@ If a selective rollback is unavoidable while later callers remain captured, firs
 
 **Interfaces:** Consumes all Tasks 1–16 merged, ArgoCD Synced/Healthy, and live verification; produces durable Phase 1 documentation/audit record including identities, policies, verification evidence, deferred items, rollback.
 
-- [ ] **Step 1: Branch from latest origin/main and run the read-only live audit.**
+- [x] **Step 1: Branch from latest origin/main and run the read-only live audit.**
 
 ```bash
 git fetch origin
@@ -2204,7 +2206,7 @@ kubectl -n monitoring get authorizationpolicy alertmanager-allow -o yaml | grep 
 
 Expected: zero namespace labels; all intended ambient pods running and captured (verify full inventory/KSM UID sets; baseline + 21 = 55 Running is a planning-time observation plus any HPA/node-count drift); all 31 APs accepted; zero live AP ipBlocks; no Phase 1 NPs (only unrelated namespace NPs); all Applications Synced/Healthy; CNPG clusters healthy; independently derived expected targets up per replica (plan-time baseline 200 kp / 15 ext; include original Phase 0 26-target subset), remote-write healthy, Thanos writers fresh with `dedup=false`/no warnings; `IstioPodNotCaptured` 0; direct Prometheus LAN, Grafana LAN, gateway/central OTLP 415, syslog TCP checks pass; Grafana Alertmanager datasource config/policy verified and live flow verified or pending; Prometheus/OTel/Grafana/Alertmanager flows verified (idle flows marked); ztunnel CPU/memory/throttling within thresholds. Record exact command results in the PR body/docs; do not print secrets or full ztunnel dumps.
 
-- [ ] **Step 2: Update the runbook.**
+- [x] **Step 2: Update the runbook.**
 
 Update `docs/istio-ambient-runbook.md`:
 - Top intro: Phase 1 spec/plan links and audit date; state Phase 0 counts are historical where superseded.
@@ -2217,7 +2219,7 @@ Update `docs/istio-ambient-runbook.md`:
 - Sections 7–8: correct stale live-state lists/audit claims (e.g. section 7 "Unmeshed: CNPG operator ..., Prometheus"; section 8 "Not enrolled: every pod in monitoring") while preserving historical audit row context; also fix section 3 row 18 omitting `prom-kp` as a `thanos-query:9090` caller.
 - Remove or replace stale sentences contradicted by live state (e.g. "every pod in monitoring unmeshed", "CNPG operator unmeshed", "21 APs" if no longer true, "transitional NPs remain" for Phase 1 destinations), using `rg` checks after editing.
 
-- [ ] **Step 3: Assert docs, validate, commit, and open the PR.**
+- [x] **Step 3: Assert docs, validate, commit, and open the PR.**
 
 ```bash
 git diff -- docs/istio-ambient-runbook.md | head -200
@@ -2233,7 +2235,7 @@ gh pr create --base main --head docs/istio-phase1-runbook \
 
 Expected: docs-only diff clean; no stale live-state claims; PR merged (or ready for human review per workflow). No manifest validators required for docs-only; if `TODO.md` edited, `git diff --check` only.
 
-- [ ] **Step 4: Rollback.**
+- [x] **Step 4: Rollback.**
 
 Docs-only revert is a no-op for cluster state. Do not revert earlier manifest PRs without following Task 16 rollback order.
 
@@ -2243,9 +2245,9 @@ Docs-only revert is a no-op for cluster state. Do not revert earlier manifest PR
 
 ## Final Phase 1 completion checklist
 
-- [ ] All 15 capture/pre-stage PRs plus retirement and docs tasks merged (17 tasks), each with ArgoCD Synced/Healthy.
-- [ ] CNPG operator, all 4 Prometheus pods, Grafana, 14 OTel pods, and Alertmanager captured with expected SAs/automount; `barman-cloud` and the rest of `monitoring` remain unmeshed; no namespace labels.
-- [ ] 31 AuthorizationPolicies live/all `ZtunnelAccepted=True`; zero source `ipBlocks`; design rule 2 open ports documented and verified; metrics/admin/peer ports principal-only.
-- [ ] 11 Phase 1 NetworkPolicies deleted (10 transitional destination NPs plus the connector's own NP); no paired inner+15008 rules remain in default/immich/thanos; only unrelated NPs remain.
-- [ ] Independently derived expected Prometheus targets up per replica (plan-time baseline 200 kp / 15 ext; include original Phase 0 26-target subset); remote-write/Thanos writers fresh with `dedup=false` and no warnings; direct Prometheus/Grafana LAN checks, OTLP HTTP/2 415 and syslog TCP connect pass; Alertmanager/Grafana/OTel/CNPG flows healthy (idle flows marked); Grafana Alertmanager datasource config/policy verified and live UI flow verified or pending; capture alert `IstioPodNotCaptured` quiet on both Prometheus replicas; ztunnel CPU <0.4 cores, memory <400Mi, no sustained throttling; restarts watched.
-- [ ] Runbook section 9 and updates merged; deferred items and accepted risks recorded (`monitoring`/`cnpg-system` namespace labels, barman, legacy TLS/auth/plain endpoints, HyperDX/rustfs Phase 3, link-local broad port reach, CNPG webhook ztunnel dependency, Phase 2 handoff).
+- [x] All 15 capture/pre-stage PRs plus retirement and docs tasks merged (17 tasks), each with ArgoCD Synced/Healthy.
+- [x] CNPG operator, all 4 Prometheus pods, Grafana, 14 OTel pods, and Alertmanager captured with expected SAs/automount; `barman-cloud` and the rest of `monitoring` remain unmeshed; no namespace labels.
+- [x] 31 AuthorizationPolicies live/all `ZtunnelAccepted=True`; zero source `ipBlocks`; design rule 2 open ports documented and verified; metrics/admin/peer ports principal-only.
+- [x] 11 Phase 1 NetworkPolicies deleted (10 transitional destination NPs plus the connector's own NP); no paired inner+15008 rules remain in default/immich/thanos; only unrelated NPs remain.
+- [x] Independently derived expected Prometheus targets up per replica (plan-time baseline 200 kp / 15 ext; include original Phase 0 26-target subset); remote-write/Thanos writers fresh with `dedup=false` and no warnings; direct Prometheus/Grafana LAN checks, OTLP HTTP/2 415 and syslog TCP connect pass; Alertmanager/Grafana/OTel/CNPG flows healthy (idle flows marked); Grafana Alertmanager datasource config/policy verified and live flow verified through the Grafana API on 2026-12-23; capture alert `IstioPodNotCaptured` quiet on both Prometheus replicas; ztunnel CPU <0.4 cores, memory <400Mi, no sustained throttling; restarts watched.
+- [x] Runbook section 9 and updates merged; deferred items and accepted risks recorded (`monitoring`/`cnpg-system` namespace labels, barman, legacy TLS/auth/plain endpoints, HyperDX/rustfs Phase 3, link-local broad port reach, CNPG webhook ztunnel dependency, Phase 2 handoff).
