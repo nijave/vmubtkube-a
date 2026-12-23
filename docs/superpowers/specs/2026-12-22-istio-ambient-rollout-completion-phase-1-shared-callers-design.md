@@ -14,8 +14,8 @@ callers. Phases 2–4 stay out of scope.
 
 Phase 1 enrolls the callers behind the existing PodCIDR rules, one at a time,
 after pre-staging their `AuthorizationPolicy` rules. It ends with the
-Phase 1 caller ports principal-only, the two LAN-serving Thanos ports using
-design rule 2 open rules, and the Phase 1 ingress `NetworkPolicy` objects
+Phase 1 caller ports principal-only, the LAN-serving `thanos-query` port using a
+design rule 2 open rule, and the Phase 1 ingress `NetworkPolicy` objects
 (10 transitional destination NPs plus the trace connector's own NP) deleted.
 
 Callers in scope, in capture order:
@@ -176,7 +176,6 @@ place even after a workload later leaves the mesh.
 - **Design rule 2 LAN-serving ports stay open**: a rule with
   `to.operation.ports` and no `from` source restriction. Ports in this class:
   - `thanos-query` `9090` (Grafana/Prometheus/LAN; existing AP rule is shared);
-  - `thanos-receive-router` `19291` (Prometheus/OTel/external `docker01`/LAN);
   - `prometheus-prom-kp-prometheus` `9090` and `prometheus-ext` `9090`
     (existing plain HTTP `*.k8s.somemissing.info` Services; legacy exception);
   - `prom-grafana` `3000` (HTTPS LAN endpoint; Prometheus scrape and sidecar
@@ -187,9 +186,13 @@ place even after a workload later leaves the mesh.
   - `otel-agent-gateway` `4317`, `4318` (external/LAN agents and unmeshed
     `paseo` use `agents-otel.k8s.somemissing.info`).
   Identity rules still cover every other port (metrics, admin, peer).
-  Existing `thanos-query` and `receive-router` APs keep explicit principal
-  rules for their known meshed callers alongside the final design rule 2 open
-  rule; newly created APs for pure LAN ports use the open rule alone (for
+  `thanos-receive-router` `19291` is **not** in this class: its only external
+  writer, the `docker01` Prometheus, was retired on 2026-12-23, and the
+  remaining writers (`prom-kp-prometheus`, `prometheus-ext`,
+  `otel-agent-trace-connector`) are all captured. It becomes principal-only.
+  The existing `thanos-query` AP keeps explicit principal rules for its known
+  meshed callers alongside the final design rule 2 open rule; newly created
+  APs for pure LAN ports use the open rule alone (for
   example, Prometheus/Grafana `9090`/`3000` and the OTel LAN ports).
 - **Other policy ports** cover:
   CNPG operator webhook `9443` open to all sources (design rule 3: kube-apiserver
@@ -412,12 +415,14 @@ After the final retirement PR:
 
 - No Istio `AuthorizationPolicy` has a source `ipBlocks` rule. All Phase 1
   destination APs are principal-only except the design rule 2 open ports
-  (`thanos-query:9090`, `thanos-receive-router:19291`,
-  `prometheus-prom-kp-prometheus:9090`, `prometheus-ext:9090`,
+  (`thanos-query:9090`, `prometheus-prom-kp-prometheus:9090`,
+  `prometheus-ext:9090`,
   `prom-grafana:3000`, central collector `4317/4318/5140`, and gateway
   `4317/4318`) and the kube-apiserver webhook exception `9443`.
-  `thanos-query` and router retain explicit principal rules for their
-  in-cluster callers alongside the open rule.
+  `thanos-query` retains explicit principal rules for its in-cluster callers
+  alongside the open rule. The router has principal rules only, and its
+  Service loses the `prom-remote-write.k8s.somemissing.info` hostname and the
+  port `80` alias.
 - The 11 Phase 1 NetworkPolicies are deleted:
   `default/cnpg-default`, `immich/immich-server`, `immich/immich-postgres`,
   the seven `thanos/*` policies, and
@@ -549,8 +554,9 @@ After the final retirement PR:
 - **Legacy plaintext/no-auth LAN endpoints.** `prometheus.k8s.somemissing.info`
   and `prometheus-ext.k8s.somemissing.info` serve plain HTTP without auth;
   `prometheus-ext`/`prom-kp` `9090` stay design rule 2 open, and the existing
-  `thanos-query`/`prom-remote-write` boundary behavior is unchanged. Moving
-  these to TLS/auth is recorded as a follow-up, not solved here (matches the
+  `thanos-query` LAN access stays open. The plaintext `prom-remote-write`
+  endpoint is removed at retirement. Moving the others to TLS/auth is
+  recorded as a follow-up, not solved here (matches the
   Thanos Plan/runbook legacy exception note).
 - **CNPG/WeKnora/Woodpecker gaps remain.** Barman stays unmeshed; unmeshed
   `weknora`/`woodpecker` CNPG status remains plaintext; their broad
@@ -570,9 +576,7 @@ After the final retirement PR:
 1. Label `monitoring` after the rest of its workloads have ALLOW policies and
    SA splits; label `cnpg-system` and enroll or opt out `barman-cloud`.
 2. Move legacy LAN endpoints (`prometheus`, `prometheus-ext`, syslog/TCP
-   ingest, `thanos-query`, `prom-remote-write`) to external-dns TLS/auth as
-   appropriate; keep the existing `docker01` plaintext remote-write exception
-   documented.
+   ingest, `thanos-query`) to external-dns TLS/auth as appropriate.
 3. Enroll `hyperdx-otel-collector` and the `rustfs` metrics sidecar with their
    Phase 3 namespaces; then tighten central/OTel egress policy.
 4. Existing Phase 0 parked minors (optional duplicate KSM test series,

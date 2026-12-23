@@ -190,8 +190,9 @@ Label `monitoring` once the rest of the namespace has policies.
 **Phase 2: finish the namespaces already in the mesh**
 - `default`, `immich`, `weknora`, `thanos`: confirm no PodCIDR source and no
   paired app port with 15008 remains after Phase 1.
-- `thanos-query` and the receive router serve LAN clients. Their serving
-  ports stay open under rule 2, and identity rules cover their other ports.
+- `thanos-query` serves LAN clients. Its serving port stays open under rule
+  2, and identity rules cover its other ports. The receive router has no
+  remaining caller outside the mesh, so all its ports are principal-only.
 - Enroll the `weknora` Postgres with an identity separate from the app.
 - Switch `immich`, `weknora`, and `thanos` from pod labels to the namespace
   label. Leave `default` pod-level until Phase 3, which accounts for its
@@ -220,14 +221,19 @@ egress isolation under rule 5.
 
 - ztunnel fails closed when down on a node. The existing ztunnel availability
   alerts stay in place; each enrollment widens the effect of a ztunnel outage.
-- LAN and API-server traffic reaches pods SNATed to node tunnel addresses
-  inside PodCIDR, so a PodCIDR rule also admits the LAN. Rule 3 exists partly
-  because of this.
+- LAN and API-server traffic usually reaches pods SNATed to a node tunnel
+  address inside PodCIDR, so a PodCIDR rule also admits the LAN. When the
+  node that receives the traffic also hosts the destination pod, the source
+  is that node's primary IP instead, outside PodCIDR, and the same rule
+  rejects it. A PodCIDR rule therefore neither excludes the LAN nor admits it
+  reliably. Rule 3 exists partly because of this.
 - `ENABLE_AMBIENT_DETECTION_RETRY` has the value `false` in
-  `istio-cni-config`. A failed check at pod creation leaves the pod outside
-  the mesh: anyone can reach it, and it calls out without an identity, so
-  principal-only ports reject it. The Phase 0 capture alert exists to surface
-  this.
+  `istio-cni-config`. If the CNI plugin cannot read the pod or namespace from
+  the API server at pod creation, the pod starts uncaptured. The istio-cni
+  agent then enrolls it on a later pod update, so the gap is normally brief.
+  The pod stays outside the mesh only if that enrollment also fails with an
+  error the agent does not retry. The Phase 0 capture alert surfaces that
+  case. See the runbook, section 6.
 - gluetun in deluge and rtorrent manages its own firewall and does not allow
   15008. Enrolling those pods may need a firewall change, or may not justify
   the work.
