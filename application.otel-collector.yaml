@@ -344,12 +344,10 @@ spec:
           extraLabels:
             release: prom
 
+        # Alerts are in otel-collector-alerts.yaml; the chart's default rules
+        # query metric names these collectors do not emit.
         prometheusRule:
-          enabled: true
-          defaultRules:
-            enabled: true
-          extraLabels:
-            release: prom
+          enabled: false
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
