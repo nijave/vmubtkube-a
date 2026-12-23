@@ -1,0 +1,19 @@
+# ALLOW policy for the CNPG operator. The kube-apiserver calls the CNPG
+# admission webhooks (failurePolicy: Fail) through cnpg-webhook-service:443 ->
+# pod 9443; admission webhook traffic is the design rule 3 open exception and cannot
+# be identified as a mesh caller. Port 8080 metrics is intentionally not
+# opened (no monitor scrapes it today). Inert until the operator is captured.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: cnpg-operator-allow
+  namespace: cnpg-system
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudnative-pg
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        ports: ["9443"]

@@ -6,12 +6,14 @@
 # replication/isolation. machine-learning and valkey have no NetworkPolicy;
 # these policies are their only ingress policy.
 #
-# The CNPG operator (postgres status 8000) and Prometheus (server metrics
-# 8081/8082, postgres metrics 9187) remain unmeshed; unmeshed plaintext cannot
-# match SPIFFE principals in ambient, so those read-only ports use the cluster
-# PodCIDR ipBlock instead, while the source-specific NetworkPolicy on
-# immich-server and immich-postgres (immich/networkpolicies.yaml) restricts
-# them to monitoring/prometheus and cnpg-system/cloudnative-pg pods. Ports 2283,
+# The CNPG operator and Prometheus (server metrics 8081/8082, postgres
+# metrics 9187) remain unmeshed; postgres status 8000 is covered by the
+# cnpg-manager principal once the operator is captured in ambient, but
+# unmeshed plaintext still cannot match SPIFFE principals in ambient, so the
+# 9187 IP allowance (cluster PodCIDR ipBlock) remains until Prometheus is
+# enrolled, while the source-specific NetworkPolicy on immich-server and
+# immich-postgres (immich/networkpolicies.yaml) restricts them to
+# monitoring/prometheus and cnpg-system/cloudnative-pg pods. Ports 2283,
 # 3003, 6379 and 5432 intentionally have no ipBlock rule, so plaintext clients
 # are rejected. No PeerAuthentication or RequestAuthentication is added.
 #
@@ -20,8 +22,10 @@
 #   machine-learning 3003        <- principal cluster.local/ns/immich/sa/immich-server
 #   valkey           6379        <- principal cluster.local/ns/immich/sa/immich-server
 #   postgres         5432        <- principals .../sa/immich-server and .../sa/immich
-#                    8000        <- principal .../sa/immich + ipBlock 192.168.224.0/20
-#                    9187        <- source ipBlock 192.168.224.0/20 (Prometheus)
+#                    8000        <- principals .../sa/immich and
+#                               .../sa/cnpg-manager + ipBlock 192.168.224.0/20
+#                    9187        <- source ipBlock 192.168.224.0/20 (Prometheus,
+#                               until Prometheus is enrolled)
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -116,8 +120,22 @@ spec:
         ports: ["5432", "8000"]
   - from:
     - source:
+        principals:
+        - cluster.local/ns/cnpg-system/sa/cnpg-manager
+    to:
+    - operation:
+        ports: ["8000"]
+  - from:
+    - source:
         ipBlocks:
         - 192.168.224.0/20
     to:
     - operation:
-        ports: ["8000", "9187"]
+        ports: ["8000"]
+  - from:
+    - source:
+        ipBlocks:
+        - 192.168.224.0/20
+    to:
+    - operation:
+        ports: ["9187"]
