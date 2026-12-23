@@ -1,43 +1,37 @@
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: webhooks-somemissing-info-cert
+  name: webhooks-apps-somemissing-info-cert
   namespace: default
 spec:
-  secretName: webhooks-somemissing-info-tls
+  secretName: webhooks-apps-somemissing-info-tls
   issuerRef:
     name: cert-manager-webhook-dnsimple-production
     kind: ClusterIssuer
-  commonName: &cn webhooks.somemissing.info
+  commonName: &cn webhooks.apps.somemissing.info
   dnsNames:
     - *cn
 ---
 apiVersion: projectcontour.io/v1
 kind: HTTPProxy
 metadata:
-  name: webhooks-somemissing-info
+  name: webhooks-apps-somemissing-info
   namespace: default
 spec:
   virtualhost:
-    fqdn: webhooks.somemissing.info
+    fqdn: webhooks.apps.somemissing.info
     tls:
-      secretName: webhooks-somemissing-info-tls
+      secretName: webhooks-apps-somemissing-info-tls
   routes:
-    - conditions:
-        - prefix: /nic/update
-      pathRewritePolicy:
-        replacePrefix:
-          - prefix: /nic/update
-            replacement: /
-      services:
-        - name: webhook-dyn-dnsimple
-          port: 80
     - conditions:
         - prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple
       pathRewritePolicy:
         replacePrefix:
           - prefix: /16357109-5490-4a34-8d1e-f0f142b5c0f5/webhook-dyn-dnsimple
             replacement: /
+      ipAllowPolicy:
+        - cidr: 172.16.0.0/22
+          source: Remote
       services:
         - name: webhook-dyn-dnsimple
           port: 80
