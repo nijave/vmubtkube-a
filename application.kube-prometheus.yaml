@@ -541,8 +541,8 @@ spec:
                 memory: 4Gi
                 cpu: 1000m
               requests:
-                memory: 3Gi
-                cpu: 500m
+                memory: 2560Mi
+                cpu: 250m
             storageSpec:
               volumeClaimTemplate:
                 # Opt out of NAS ZFS snapshots/replication for the Prometheus
