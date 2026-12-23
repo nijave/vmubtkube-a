@@ -55,6 +55,8 @@ spec:
               value: "true"
             - name: CUKK_MIN_PATCH_VERSION
               value: "3"
+            - name: CUKK_PATCHES_CONFIGMAP
+              value: cukk-kubeadm-patches
           resources:
             requests:
               cpu: 50m
