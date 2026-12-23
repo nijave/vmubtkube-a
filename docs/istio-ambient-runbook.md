@@ -2093,8 +2093,6 @@ kubectl -n monitoring get authorizationpolicy alertmanager-allow -o yaml | grep 
    "ztunnel upgrades").
 6. Keep existing Phase 0 parked minors and optional drain observability parked
    as recorded in the high-level plan.
-7. Alert on `prometheus-ext` remote-write failures. The `PrometheusRemote*`
-   alerts select `job="prom-kp-prometheus"`, and no `prometheus-ext` rule
-   covers its own writes to Thanos. Cover lag as well as failures: both
-   instances set `sampleAgeLimit: 5m`, and samples that age out while
-   Prometheus retries count as `dropped{reason="too_old"}`, not as failed.
+7. Done: `prometheus-ext-alerts.yaml` alerts when `prometheus-ext` falls behind
+   or loses samples on remote write. The `PrometheusRemote*` alerts select
+   `job="prom-kp-prometheus"` and do not cover it.

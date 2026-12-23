@@ -1,0 +1,65 @@
+# Unit tests for prometheus-ext-alerts.yaml.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files: [monitoring/prometheus-ext-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # Normal operation: delivery 10s behind. dropped_series counts samples
+  # removed on purpose by writeRelabelConfigs and must not fire.
+  - name: healthy remote write is quiet
+    interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="prometheus",url="http://thanos"}'
+        values: '-10+60x60'
+      - series: 'prometheus_remote_storage_samples_failed_total{job="prometheus",url="http://thanos"}'
+        values: '0x60'
+      - series: 'prometheus_remote_storage_samples_dropped_total{job="prometheus",url="http://thanos",reason="dropped_series"}'
+        values: '0+500x60'
+    alert_rule_test:
+      - {eval_time: 40m, alertname: PrometheusExtRemoteWriteBehind, exp_alerts: []}
+      - {eval_time: 40m, alertname: PrometheusExtRemoteWriteSamplesLost, exp_alerts: []}
+
+  # Receiver unreachable from 10m on: sending stops, nothing counts as failed,
+  # and samples start ageing out.
+  - name: unreachable receiver fires both alerts without failed samples
+    interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="prometheus",url="http://thanos"}'
+        values: '0+60x10 600x50'
+      - series: 'prometheus_remote_storage_samples_failed_total{job="prometheus",url="http://thanos"}'
+        values: '0x60'
+      - series: 'prometheus_remote_storage_samples_dropped_total{job="prometheus",url="http://thanos",reason="too_old"}'
+        values: '0x15 100+100x44'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: PrometheusExtRemoteWriteBehind, exp_alerts: []}
+      - eval_time: 30m
+        alertname: PrometheusExtRemoteWriteBehind
+        exp_alerts:
+          - exp_labels: {severity: critical, job: prometheus, url: "http://thanos"}
+            exp_annotations:
+              summary: "Prometheus-ext remote write to Thanos is more than 2 minutes behind."
+              description: "prometheus-ext has not delivered recent samples to http://thanos. Samples older than 5 minutes (sampleAgeLimit) are discarded, so the `ext` tenant in Thanos is losing data; local prometheus-ext storage is unaffected. Check the prometheus-ext logs for the send error, that thanos-receive-router.thanos and its ingestors are healthy, and the ztunnel logs for a policy denial on port 19291."
+      - eval_time: 30m
+        alertname: PrometheusExtRemoteWriteSamplesLost
+        exp_alerts:
+          - exp_labels: {severity: critical, job: prometheus, url: "http://thanos"}
+            exp_annotations: &lost
+              summary: "Prometheus-ext is losing samples on remote write to Thanos."
+              description: "Thanos rejected samples from prometheus-ext, or they aged out while prometheus-ext retried. They will not be resent, so the `ext` tenant has gaps; local prometheus-ext storage is unaffected. Check the prometheus-ext logs for the send error and the thanos-receive-router logs."
+
+  # Receiver rejects writes: delivery keeps advancing, so only the loss alert
+  # fires.
+  - name: rejected samples fire only the loss alert
+    interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="prometheus",url="http://thanos"}'
+        values: '-10+60x60'
+      - series: 'prometheus_remote_storage_samples_failed_total{job="prometheus",url="http://thanos"}'
+        values: '0+50x60'
+    alert_rule_test:
+      - {eval_time: 3m, alertname: PrometheusExtRemoteWriteSamplesLost, exp_alerts: []}
+      - {eval_time: 20m, alertname: PrometheusExtRemoteWriteBehind, exp_alerts: []}
+      - eval_time: 20m
+        alertname: PrometheusExtRemoteWriteSamplesLost
+        exp_alerts:
+          - exp_labels: {severity: critical, job: prometheus, url: "http://thanos"}
+            exp_annotations: *lost
