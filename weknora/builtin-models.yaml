@@ -49,3 +49,116 @@ data:
               extra_body:
                 reasoning:
                   effort: low
+      - id: edaa0f24-f751-49e8-8ab4-7c4daa5a3ea9
+        type: VLLM
+        source: remote
+        name: deepseek/deepseek-v4.1-flash-1214
+        description: DeepSeek V4.1 Flash 1214 via OpenRouter (vision, OCR/image understanding)
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          supports_vision: true
+          context_window: 600000
+          max_output_tokens: 384000
+          spec:
+            reasoning: true
+            input:
+              - text
+              - image
+            context_window: 600000
+            max_output_tokens: 384000
+            compat:
+              extra_body:
+                reasoning:
+                  effort: low
+      - id: 2f0c29ef-99dc-41cc-83e4-9b1260ead106
+        type: ASR
+        source: remote
+        is_default: true
+        name: openai/whisper-large-v3
+        description: Whisper Large v3 via OpenRouter for speech transcription
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          supports_vision: false
+      - id: 22fc6a00-8fc5-46b1-91a0-c6e9c6091193
+        type: Rerank
+        source: remote
+        is_default: true
+        name: cohere/rerank-5-fast
+        description: Cohere Rerank 5 Fast via OpenRouter
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          supports_vision: false
+      - id: 6a04f092-5891-4d50-a0f9-383e7f8b66c5
+        type: KnowledgeQA
+        source: remote
+        name: z-ai/glm-5.4
+        description: GLM-5.4 via OpenRouter
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          context_window: 1048576
+          max_output_tokens: 131072
+          supports_vision: true
+          spec:
+            reasoning: true
+            input:
+              - text
+              - image
+            context_window: 1048576
+            max_output_tokens: 131072
+            compat:
+              extra_body:
+                reasoning:
+                  effort: high
+      - id: 1cea3c0f-b4e9-4a69-88d9-828c1ef0ec2d
+        type: KnowledgeQA
+        source: remote
+        name: z-ai/glm-5.3
+        description: GLM-5.3 via OpenRouter
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          context_window: 600000
+          max_output_tokens: 131072
+          supports_vision: false
+          spec:
+            reasoning: true
+            input:
+              - text
+            context_window: 600000
+            max_output_tokens: 131072
+            compat:
+              extra_body:
+                reasoning:
+                  effort: high
+      - id: 7508aaaf-5e55-44d1-8289-5114a9b938bf
+        type: KnowledgeQA
+        source: remote
+        name: z-ai/glm-5.3-flash
+        description: GLM-5.3 Flash via OpenRouter
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          context_window: 450000
+          max_output_tokens: 131072
+          supports_vision: true
+          spec:
+            reasoning: true
+            input:
+              - text
+              - image
+            context_window: 450000
+            max_output_tokens: 131072
+            compat:
+              extra_body:
+                reasoning:
+                  effort: high
