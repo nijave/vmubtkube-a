@@ -86,6 +86,9 @@ data:
       image_proxy: false
 
     search:
+      # Clients send no language. Under the upstream default ("auto") those
+      # queries go to DuckDuckGo as region wt-wt, which it answers with a CAPTCHA
+      default_lang: "en-US"
       formats:
         - json
 
@@ -123,23 +126,33 @@ data:
         api_key: "MARGINALIA_API_KEY_PLACEHOLDER"
       # Startpage proxies Google's index — best-quality results available
       # without scraping Google directly. Also in `it` so category searches
-      # blend real web results with the docs/package engines
+      # blend real web results with the docs/package engines.
+      # Off for now: upstream ships it inactive, and in 2026.12.20 Startpage
+      # blocks the engine's browser fingerprint, so every request ends in a
+      # parsing error. Set `inactive: false` once this is fixed:
+      # https://github.com/searxng/searxng/issues/7047
       - name: startpage
+        inactive: true
         weight: 1.5
         categories: [general, it]
       - name: startpage news
+        inactive: true
         weight: 1.5
-      # Mojeek and Qwant: independent indexes, scraping-tolerant
+      # Mojeek: independent index. Upstream ships it with `inactive: true`, which
+      # drops it without a log line; `disabled: false` alone does not load it
       - name: mojeek
+        inactive: false
         disabled: false
         weight: 1.2
       - name: mojeek news
+        inactive: false
         disabled: false
         weight: 1.2
+      # Qwant answers this network with 403 on every request
       - name: qwant
-        disabled: false
+        disabled: true
       - name: qwant news
-        disabled: false
+        disabled: true
       # DuckDuckGo stays enabled on purpose: with the bing engines disabled
       # it's the only source of Bing-index results
       - name: duckduckgo

@@ -1,0 +1,50 @@
+# Unit tests for searxng-alerts.yaml (PrometheusRule monitoring/searxng).
+# Run: sh .ci/validate-prom-rules.sh
+rule_files:
+  - monitoring/searxng.yaml
+evaluation_interval: 1m
+tests:
+  - name: healthy engines stay quiet
+    interval: 1m
+    input_series:
+      - {series: 'searxng_engines_request_count_total{engine_name="braveapi"}', values: '100+1x90'}
+      - {series: 'searxng_engines_request_count_total{engine_name="marginalia"}', values: '100+1x90'}
+      - {series: 'searxng_engines_request_count_total{engine_name="mojeek"}', values: '100+1x90'}
+      - {series: 'searxng_engines_reliability_total{engine_name="braveapi"}', values: '100+0x90'}
+      - {series: 'searxng_engines_reliability_total{engine_name="marginalia"}', values: '95+0x90'}
+    alert_rule_test:
+      - {eval_time: 80m, alertname: SearxngApiEngineFailing, exp_alerts: []}
+      - {eval_time: 80m, alertname: SearxngEngineNotLoaded, exp_alerts: []}
+
+  - name: total failure removes the reliability series and still fires
+    interval: 1m
+    input_series:
+      - {series: 'searxng_engines_request_count_total{engine_name="braveapi"}', values: '90+0x90'}
+      - {series: 'searxng_engines_request_count_total{engine_name="marginalia"}', values: '90+0x90'}
+      - {series: 'searxng_engines_reliability_total{engine_name="marginalia"}', values: '100+0x90'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: SearxngApiEngineFailing, exp_alerts: []}
+      - eval_time: 40m
+        alertname: SearxngApiEngineFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, engine_name: braveapi}
+            exp_annotations:
+              summary: "SearXNG engine braveapi is failing"
+              description: "More than 20% of requests to braveapi have failed since the pod started (90 requests sent). HTTP 402 from braveapi means the credit or usage limit is spent. Check: kubectl -n default logs deploy/searxng -c searxng | grep braveapi."
+
+  - name: engine that never loaded fires only once searches are running
+    interval: 1m
+    input_series:
+      - {series: 'searxng_engines_request_count_total{engine_name="braveapi"}', values: '0+1x90'}
+      - {series: 'searxng_engines_request_count_total{engine_name="marginalia"}', values: '0+1x90'}
+      - {series: 'searxng_engines_reliability_total{engine_name="braveapi"}', values: '100+0x90'}
+      - {series: 'searxng_engines_reliability_total{engine_name="marginalia"}', values: '100+0x90'}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: SearxngEngineNotLoaded, exp_alerts: []}
+      - eval_time: 70m
+        alertname: SearxngEngineNotLoaded
+        exp_alerts:
+          - exp_labels: {severity: warning, engine_name: mojeek}
+            exp_annotations:
+              summary: "SearXNG engine mojeek is not loaded"
+              description: "SearXNG is serving searches but has never queried mojeek. Check that searxng.yaml sets inactive: false for it and read the startup logs: kubectl -n default logs deploy/searxng -c searxng."
