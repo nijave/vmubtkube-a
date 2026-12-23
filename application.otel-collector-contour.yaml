@@ -33,6 +33,8 @@ spec:
       valuesObject:
         fullnameOverride: otel-collector
         mode: deployment
+        podLabels:
+          istio.io/dataplane-mode: ambient
         # No Kubernetes API use in its config; no token needed.
         serviceAccount:
           automountServiceAccountToken: false
