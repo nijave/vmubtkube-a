@@ -25,16 +25,27 @@ data:
             dimension: 2048
             truncate_prompt_tokens: 0
             supports_dimension_override: true
-      - id: builtin-deepseek-v4-1-flash
+      - id: builtin-deepseek-v4-1-flash-1214
         type: KnowledgeQA
         source: remote
         is_default: true
-        name: deepseek/deepseek-v4.1-flash
-        description: DeepSeek V4.1 Flash via OpenRouter
+        name: deepseek/deepseek-v4.1-flash-1214
+        description: DeepSeek V4.1 Flash 1214 via OpenRouter
         parameters:
           base_url: https://openrouter.ai/api/v1
           api_key: ${OPENROUTER_API_KEY}
           provider: openrouter
-          context_window: 1048576
+          context_window: 600000
           max_output_tokens: 384000
           supports_vision: true
+          spec:
+            reasoning: true
+            input:
+              - text
+              - image
+            context_window: 600000
+            max_output_tokens: 384000
+            compat:
+              extra_body:
+                reasoning:
+                  effort: low
