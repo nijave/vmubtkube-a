@@ -4,7 +4,7 @@ metadata:
   name: cukk-kubeadm-patches
   namespace: kube-system
 data:
-  # Kubeadm static-pod merge patches, mounted into cukk upgrade Jobs and
+  # Kubeadm static-pod and kubelet merge patches, mounted into cukk upgrade Jobs and
   # consumed by `kubeadm upgrade ... --patches /etc/kubernetes/patches`.
   # Keys use plain component names (no `+strategic` suffix, which ConfigMap
   # keys cannot contain); kubeadm applies them as strategic merge patches.
@@ -70,3 +70,14 @@ data:
           requests:
             cpu: 100m
             memory: 128Mi
+  kubeletconfiguration.yaml: |
+    # Remove unused images by age. With the defaults (85/80, no age limit)
+    # every image a Renovate bump replaces stays until the root disk reaches
+    # 85%, the same point as the imagefs.available<15% eviction threshold.
+    # The age timer restarts with the kubelet, so keep it well below the time
+    # between node reboots.
+    apiVersion: kubelet.config.k8s.io/v1beta1
+    kind: KubeletConfiguration
+    imageGCHighThresholdPercent: 75
+    imageGCLowThresholdPercent: 65
+    imageMaximumGCAge: 72h

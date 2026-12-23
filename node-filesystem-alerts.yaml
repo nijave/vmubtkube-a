@@ -2,7 +2,7 @@
 # by the `ext` Prometheus (ruleSelector matchLabels prometheus: ext) over its
 # seven static node-exporter targets. The kube-prometheus-stack Prometheus
 # already ships the same alerts from the chart's bundled kubernetes-mixin rules
-# (prom-kp-node-exporter), so this file exists only for the ext hosts; the
+# (prom-kp-node-exporter), so this rule exists only for the ext hosts; the
 # expressions are kept identical to the mixin so both instances behave the
 # same. Both ext replicas evaluate these rules; duplicate ALERTS series differ
 # only by prometheus_replica and dedupe through Thanos like every other alert
@@ -74,3 +74,40 @@ spec:
       for: 30m
       labels:
         severity: critical
+---
+# Root disk alert for the cluster nodes, evaluated by the kube-prometheus-stack
+# Prometheus (ruleSelector matchLabels release: prom). The kubelet starts
+# removing unused images at 75% used (cukk-kubeadm-patches.yaml), so a root
+# disk that stays above 80% means image cleanup cannot keep up or something
+# else fills the disk. The chart's NodeFilesystemSpaceFillingUp needs less than
+# 15% free for 1h, but the kubelet evicts pods at that point.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: node-root-disk-alerts
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+  - name: node-root-disk
+    rules:
+    - alert: NodeRootDiskHigh
+      annotations:
+        summary: Root disk on {{ $labels.nodename }} has been over 80% used for 6 hours.
+        description: >-
+          The root disk on {{ $labels.nodename }} is
+          {{ $value | humanizePercentage }} used. The kubelet should remove
+          unused images from 75%, and it evicts pods at 85%. Check
+          /var/lib/containers, /var/log/journal and, on control plane nodes,
+          /etc/kubernetes/tmp.
+      expr: |-
+        (
+          1 - node_filesystem_avail_bytes{job="node-exporter",mountpoint="/"}
+            / node_filesystem_size_bytes{job="node-exporter",mountpoint="/"}
+        )
+        * on (instance) group_left (nodename) node_uname_info{job="node-exporter"}
+        > 0.80
+      for: 6h
+      labels:
+        severity: warning
