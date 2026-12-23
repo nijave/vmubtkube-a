@@ -1,0 +1,63 @@
+# Remote-write health of the `ext` Prometheus itself, evaluated by that same
+# instance (ruleSelector matchLabels prometheus: ext) from its localhost:9090
+# self-scrape. The kube-prometheus-stack PrometheusRemote* alerts select
+# job="prom-kp-prometheus", so they never see this instance.
+#
+# Two rules because the failure modes surface in different metrics:
+# - Thanos unreachable (router down, mesh policy denial): the send is retried
+#   without limit, so samples_failed_total never moves. The last-sent
+#   timestamp stops advancing, and samples older than sampleAgeLimit (5m) are
+#   discarded as samples_dropped_total{reason="too_old"}.
+# - Thanos rejects the write (non-retryable 4xx): samples_failed_total rises
+#   while the last-sent timestamp keeps advancing.
+#
+# Lag is measured against time(), not against
+# prometheus_remote_storage_queue_highest_timestamp_seconds as upstream does:
+# that gauge stops too once the queue is full, which can hold the difference
+# below the threshold.
+#
+# Alerts reach Alertmanager directly, so they do not depend on the Thanos path
+# they report on.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: prometheus-ext-alerts
+  namespace: monitoring
+  labels:
+    prometheus: ext
+spec:
+  groups:
+  - name: prometheus-ext-remote-write
+    rules:
+    - alert: PrometheusExtRemoteWriteBehind
+      annotations:
+        summary: "Prometheus-ext remote write to Thanos is more than 2 minutes behind."
+        description: >-
+          prometheus-ext has not delivered recent samples to
+          {{ $labels.url }}. Samples older than 5 minutes (sampleAgeLimit) are
+          discarded, so the `ext` tenant in Thanos is losing data; local
+          prometheus-ext storage is unaffected. Check the prometheus-ext logs
+          for the send error, that thanos-receive-router.thanos and its
+          ingestors are healthy, and the ztunnel logs for a policy denial on
+          port 19291.
+      expr: >-
+        time() - max_over_time(prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="prometheus"}[5m]) > 120
+      for: 10m
+      labels:
+        severity: critical
+    - alert: PrometheusExtRemoteWriteSamplesLost
+      annotations:
+        summary: "Prometheus-ext is losing samples on remote write to Thanos."
+        description: >-
+          Thanos rejected samples from prometheus-ext, or they aged out while
+          prometheus-ext retried. They will not be resent, so the `ext` tenant
+          has gaps; local prometheus-ext storage is unaffected. Check the
+          prometheus-ext logs for the send error and the
+          thanos-receive-router logs.
+      expr: >-
+        sum by (job, url) (rate(prometheus_remote_storage_samples_failed_total{job="prometheus"}[5m])) > 0
+        or
+        sum by (job, url) (rate(prometheus_remote_storage_samples_dropped_total{job="prometheus",reason="too_old"}[5m])) > 0
+      for: 5m
+      labels:
+        severity: critical
