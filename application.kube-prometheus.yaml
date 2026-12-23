@@ -393,6 +393,13 @@ spec:
             additionalPrometheusSecretsAnnotations:
               k8s.somemissing.info/argocd-manage-secret-data: "true"
             replicas: 2
+            # Capture the Prometheus pods into Istio ambient mesh. The default
+            # service account token stays mounted (automount remains on) because
+            # Prometheus Kubernetes SD needs it to watch pods/endpoints/nodes;
+            # do not set automountServiceAccountToken here.
+            podMetadata:
+              labels:
+                istio.io/dataplane-mode: ambient
             # `hard` = requiredDuringScheduling on hostname; with 8 nodes and 2
             # replicas this guarantees they land on separate hosts so a single
             # node failure can't take both Prometheus instances offline.
