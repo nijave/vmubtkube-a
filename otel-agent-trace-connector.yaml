@@ -234,6 +234,7 @@ spec:
         app: otel-agent-trace-connector
         # Shared by both tiers; the PodMonitor selects on it.
         app.kubernetes.io/part-of: otel-agent-trace-connector
+        istio.io/dataplane-mode: ambient
     spec:
       serviceAccountName: otel-agent-trace-connector
       automountServiceAccountToken: false
