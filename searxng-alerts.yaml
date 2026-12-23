@@ -1,0 +1,58 @@
+# Alerts for the SearXNG engines (namespace default, searxng.yaml).
+# Metric behavior these rules depend on:
+#   - SearXNG exports an engine only after it has sent it a request, so an
+#     engine that never loaded has no series at all.
+#   - searxng_engines_reliability_total is a percentage since pod start, not a
+#     counter. Its series disappears when the value is 0, so an engine that
+#     fails every request must be found through its request count.
+#   - searxng_engines_result_count_total is a median, not a total.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: searxng
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: searxng
+      rules:
+        # The keyed APIs normally sit at 100%, so a drop means a real fault
+        # (braveapi answers HTTP 402 once the monthly credit is spent).
+        - alert: SearxngApiEngineFailing
+          expr: >-
+            max by (engine_name) (searxng_engines_request_count_total{engine_name=~"braveapi|marginalia"}) > 10
+            unless on (engine_name)
+            max by (engine_name) (searxng_engines_reliability_total{engine_name=~"braveapi|marginalia"}) >= 80
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "SearXNG engine {{ $labels.engine_name }} is failing"
+            description: >-
+              More than 20% of requests to {{ $labels.engine_name }} have failed
+              since the pod started ({{ $value }} requests sent). HTTP 402 from
+              braveapi means the credit or usage limit is spent. Check:
+              kubectl -n default logs deploy/searxng -c searxng | grep
+              {{ $labels.engine_name }}.
+        # Upstream can mark an engine inactive, which drops it without a log
+        # line. Other engines being queried proves that searches are running.
+        - alert: SearxngEngineNotLoaded
+          expr: >-
+            (
+              label_replace(absent(searxng_engines_request_count_total{engine_name="braveapi"}), "engine_name", "braveapi", "", "")
+              or label_replace(absent(searxng_engines_request_count_total{engine_name="marginalia"}), "engine_name", "marginalia", "", "")
+              or label_replace(absent(searxng_engines_request_count_total{engine_name="mojeek"}), "engine_name", "mojeek", "", "")
+            )
+            and on ()
+            max(searxng_engines_request_count_total) > 25
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "SearXNG engine {{ $labels.engine_name }} is not loaded"
+            description: >-
+              SearXNG is serving searches but has never queried
+              {{ $labels.engine_name }}. Check that searxng.yaml sets
+              inactive: false for it and read the startup logs: kubectl -n
+              default logs deploy/searxng -c searxng.
