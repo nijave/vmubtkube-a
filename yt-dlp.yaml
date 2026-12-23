@@ -138,7 +138,7 @@ spec:
           - name: yt-dlp
             # Built by github.com/nijave/yt-dlp-Docker (Woodpecker)
             # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/yt-dlp
-            image: registry.apps.nickv.me/nijave/yt-dlp:20261219-59226be@sha256:88341f156de79f793cb835ef70cbf2777b7f14c4fd7b3fa31d8a5934caa00901
+            image: registry.apps.nickv.me/nijave/yt-dlp:20261222-e88f713@sha256:b1b2bde99ddde71c26fa2c3f298415d72330bf624ae092218d447b517d41ede7
             imagePullPolicy: IfNotPresent
             env:
             - name: TZ
