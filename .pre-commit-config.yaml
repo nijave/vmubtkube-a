@@ -4,7 +4,8 @@
 #          pluto (https://github.com/FairwindsOps/pluto),
 #          promtool (from the Prometheus release tarball, same version as the
 #          CI validate-prom-rules step: https://github.com/prometheus/prometheus/releases),
-#          and kustomize or kubectl on PATH.
+#          and kustomize or kubectl on PATH. The helm-validate and
+#          kube-dashboards hooks additionally need helm, yq, and jq.
 repos:
   - repo: local
     hooks:
@@ -27,6 +28,14 @@ repos:
         # Chart downloads are slow; only fire when a Helm app (or the script)
         # actually changed — mirrors the CI step's path gate. Needs helm + yq.
         files: ^(application\..*\.yaml|\.ci/validate-helm\.sh)$
+        pass_filenames: false
+      - id: kube-dashboards
+        name: kube-prometheus dashboard drift (same as CI kube-dashboards step)
+        entry: env HELM_CHART_CACHE=.tmp/charts sh .ci/sync-kube-dashboards.sh --check
+        language: system
+        # Renders the kube-prometheus-stack chart; only fire when its values,
+        # the committed dashboards, or the sync script changed. Needs helm + yq + jq.
+        files: ^(application\.kube-prometheus\.yaml|kube-prometheus-dashboards\.yaml|\.ci/sync-kube-dashboards\.sh)$
         pass_filenames: false
       - id: promtool-rules
         name: promtool check + rule unit tests (CI validate-prom-rules, minus Helm renders)
