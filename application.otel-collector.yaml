@@ -318,6 +318,9 @@ spec:
           # Restart when the chart-rendered collector config changes.
           configmap.reloader.stakater.com/reload: otel-collector-opentelemetry-collector
 
+        podLabels:
+          istio.io/dataplane-mode: ambient
+
         extraVolumes:
           - name: tls
             secret:
