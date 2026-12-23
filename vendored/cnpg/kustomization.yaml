@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - base/cnpg-1.31.0.yaml
+patches:
+  # Capture the operator in the Istio ambient mesh. The label on the pod
+  # template is what ztunnel keys on; SA cnpg-manager and automount stay as
+  # vendored upstream.
+  - target:
+      kind: Deployment
+      name: cnpg-controller-manager
+      namespace: cnpg-system
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/labels/istio.io~1dataplane-mode
+        value: ambient

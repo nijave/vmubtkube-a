@@ -6,6 +6,10 @@ minimumRequiredVersion: 0.40.0
 # PR branches and commits the updated vendored/*/base files. Never hand-edit base/.
 directories:
   - path: vendored/cnpg/base
+    # The overlay at vendored/cnpg/kustomization.yaml (ArgoCD app `cnpg` path
+    # vendored/cnpg) references base/cnpg-1.31.0.yaml by its versioned asset
+    # filename. Update that resource entry if a Renovate/vendir bump changes
+    # the versioned asset filename.
     contents:
       - path: .
         githubRelease:
