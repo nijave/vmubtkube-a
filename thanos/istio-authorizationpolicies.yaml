@@ -9,7 +9,9 @@
 # 19291 alone; the prom-kp-prometheus principal is pre-staged on every plaintext
 # metrics port and takes effect once Prometheus is captured in ambient, while
 # the otel-agent-trace-connector principal remains pending (added when it is
-# captured). The ipBlocks remain for the unmeshed/LAN callers and rollback. See
+# captured). The prom-grafana principal is pre-staged on thanos-query 9090 for
+# Grafana's datasource once Grafana is captured. The ipBlocks remain for the
+# unmeshed/LAN callers and rollback. See
 # docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern".
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -36,6 +38,14 @@ spec:
         - source:
             principals:
               - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports:
+              - "9090"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-grafana
       to:
         - operation:
             ports:

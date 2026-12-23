@@ -1,0 +1,18 @@
+# Grafana serves its HTTPS UI on pod port 3000 (Service 443 -> 3000).
+# Design rule 2 LAN port stays open; it also covers Prometheus scrape and
+# sidecar self-reload. No gossip/profiling (9094/6060) allowance.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: grafana-allow
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+      app.kubernetes.io/instance: prom
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        ports: ["3000"]
