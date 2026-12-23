@@ -33,9 +33,13 @@
 #     bypasses ztunnel via the
 #     ambient.istio.io/bypass-inbound-capture annotation, so Envoy stays Ready
 #     while broken ztunnel pods break outbound HBONE calls to
-#     python-envoy-authz and Vikunja. DaemonSet readiness catches per-node
-#     ztunnel loss. kube-state-metrics runs two replicas, so its series are
-#     duplicated and the rule aggregates with min by (namespace, daemonset);
+#     python-envoy-authz and Vikunja. Counting nodes that have a
+#     Ready ztunnel pod catches per-node loss. The rule does not use
+#     kube_daemonset_status_number_ready: the DaemonSet controller reads only
+#     the oldest pod on each node, so during an upgrade it reports a node as
+#     not Ready while the old ztunnel drains (up to 5m) even though the new
+#     one is serving. kube-state-metrics runs two replicas, so its series are
+#     duplicated and the rule aggregates them away with min/max by;
 #     absent() on istio_build{component="ztunnel"} catches total loss.
 #   - Added IstioPodNotCaptured: intent is declared only by pod or
 #     namespace istio.io/dataplane-mode labels (pod none opts out), and
@@ -172,24 +176,33 @@ spec:
               min by (namespace, daemonset) (
                 kube_daemonset_status_desired_number_scheduled{namespace="istio-system", daemonset="ztunnel"}
               )
-              -
-              min by (namespace, daemonset) (
-                kube_daemonset_status_number_ready{namespace="istio-system", daemonset="ztunnel"}
+              - on (namespace) group_left ()
+              sum by (namespace) (
+                max by (namespace, node) (
+                  max by (namespace, pod) (
+                    kube_pod_status_ready{namespace="istio-system", condition="true"}
+                  )
+                  * on (namespace, pod) group_left (node)
+                  max by (namespace, pod, node) (
+                    kube_pod_info{namespace="istio-system", created_by_kind="DaemonSet", created_by_name="ztunnel"}
+                  )
+                )
               )
             ) > 0
           for: 2m
           labels:
             severity: warning
           annotations:
-            summary: "ztunnel DaemonSet has {{ $value | printf \"%.0f\" }} pod(s) not Ready."
+            summary: "{{ $value | printf \"%.0f\" }} node(s) have no Ready ztunnel pod."
             description: >-
-              The istio-system/ztunnel DaemonSet has {{ $value }} pod(s) fewer
-              Ready than desired, so those nodes cannot carry ambient HBONE
+              {{ $value }} node(s) that should run istio-system/ztunnel have no
+              Ready ztunnel pod, so those nodes cannot carry ambient HBONE
               traffic. Envoy stays Ready because its external inbound traffic
               bypasses ztunnel (ambient.istio.io/bypass-inbound-capture),
               while its outbound HBONE calls to python-envoy-authz and Vikunja
               fail. Check kubectl -n istio-system get ds ztunnel and the logs
-              of the not-ready pod(s).
+              of the not-ready pod(s). An old pod that is still draining after
+              an upgrade does not cause this alert.
         - alert: IstioZtunnelDown
           expr: absent(istio_build{component="ztunnel"})
           for: 1m

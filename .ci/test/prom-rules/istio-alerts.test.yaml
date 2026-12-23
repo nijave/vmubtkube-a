@@ -39,9 +39,15 @@ tests:
       - series: 'istio_build{component="ztunnel",job="ztunnel",version="1.32.0"}'
         values: '1+0x120'
       - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel"}'
-        values: '8+0x120'
-      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel"}'
-        values: '8+0x120'
+        values: '2+0x120'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-1",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel"}'
+        values: '1x120'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-1",condition="true"}'
+        values: '1x120'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-2",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel"}'
+        values: '1x120'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-2",condition="true"}'
+        values: '1x120'
     alert_rule_test:
       - {eval_time: 30m, alertname: IstioControlPlaneComponentDown, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioPilotDuplicateEntry, exp_alerts: []}
@@ -336,22 +342,32 @@ tests:
       - {eval_time: 5m, alertname: IstioHighRequestLatency, exp_alerts: []}
       - {eval_time: 5m, alertname: IstioLatency99Percentile, exp_alerts: []}
 
-  # One of eight ztunnel pods not Ready: the ztunnel DaemonSet alert is
-  # pending at the first evaluation (1m), firing after for: 2m. kube-state
-  # metrics runs two replicas, so its series arrive duplicated with distinct
-  # pod labels; min by (namespace, daemonset) collapses them, so the fired
-  # labels carry only namespace/daemonset.
-  - name: one ztunnel pod not ready fires after 2m
+  # One of two ztunnel pods not Ready: pending at 0m, firing after for: 2m.
+  # kube-state-metrics runs two replicas, so every series arrives twice; the
+  # rule collapses them and the fired labels carry only namespace/daemonset.
+  - name: a node whose only ztunnel pod is not ready fires after 2m
     interval: 1m
     input_series:
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",pod="ksm-0"}'
-        values: '8+0x60'
-      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel",pod="ksm-0"}'
-        values: '7+0x60'
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",pod="ksm-1"}'
-        values: '8+0x60'
-      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel",pod="ksm-1"}'
-        values: '7+0x60'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
+        values: '2x60'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-1"}'
+        values: '2x60'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-1"}'
+        values: '1x60'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-0"}'
+        values: '0x60'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-1"}'
+        values: '0x60'
     alert_rule_test:
       - {eval_time: 1m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
       - eval_time: 5m
@@ -359,8 +375,73 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, namespace: istio-system, daemonset: ztunnel}
             exp_annotations:
-              summary: "ztunnel DaemonSet has 1 pod(s) not Ready."
-              description: "The istio-system/ztunnel DaemonSet has 1 pod(s) fewer Ready than desired, so those nodes cannot carry ambient HBONE traffic. Envoy stays Ready because its external inbound traffic bypasses ztunnel (ambient.istio.io/bypass-inbound-capture), while its outbound HBONE calls to python-envoy-authz and Vikunja fail. Check kubectl -n istio-system get ds ztunnel and the logs of the not-ready pod(s)."
+              summary: "1 node(s) have no Ready ztunnel pod."
+              description: "1 node(s) that should run istio-system/ztunnel have no Ready ztunnel pod, so those nodes cannot carry ambient HBONE traffic. Envoy stays Ready because its external inbound traffic bypasses ztunnel (ambient.istio.io/bypass-inbound-capture), while its outbound HBONE calls to python-envoy-authz and Vikunja fail. Check kubectl -n istio-system get ds ztunnel and the logs of the not-ready pod(s). An old pod that is still draining after an upgrade does not cause this alert."
+
+  # The pod is missing altogether rather than not Ready.
+  - name: a node without any ztunnel pod fires
+    interval: 1m
+    input_series:
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
+        values: '2x60'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-1"}'
+        values: '2x60'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-1"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IstioZtunnelDaemonSetNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: istio-system, daemonset: ztunnel}
+            exp_annotations:
+              summary: "1 node(s) have no Ready ztunnel pod."
+              description: "1 node(s) that should run istio-system/ztunnel have no Ready ztunnel pod, so those nodes cannot carry ambient HBONE traffic. Envoy stays Ready because its external inbound traffic bypasses ztunnel (ambient.istio.io/bypass-inbound-capture), while its outbound HBONE calls to python-envoy-authz and Vikunja fail. Check kubectl -n istio-system get ds ztunnel and the logs of the not-ready pod(s). An old pod that is still draining after an upgrade does not cause this alert."
+
+  # Upgrade: from 6m the old pod on n1 drains and is not Ready while its
+  # replacement on the same node is. The DaemonSet's own number_ready drops to
+  # 1 for the whole drain; the alert must ignore that.
+  - name: draining old ztunnel next to a ready replacement is quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
+        values: '2x60'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-1"}'
+        values: '2x60'
+      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
+        values: '2x5 1x54'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-old",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-old",condition="true",instance="ksm-0"}'
+        values: '1x5 0x54'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-old",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-old",condition="true",instance="ksm-1"}'
+        values: '1x5 0x54'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-new",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
+        values: '_x5 1x54'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-new",condition="true",instance="ksm-0"}'
+        values: '_x5 1x54'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-new",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
+        values: '_x5 1x54'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-new",condition="true",instance="ksm-1"}'
+        values: '_x5 1x54'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-0"}'
+        values: '1x60'
+      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
+        values: '1x60'
+      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-1"}'
+        values: '1x60'
+    alert_rule_test:
+      - {eval_time: 7m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
+      - {eval_time: 12m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
 
   # No ztunnel series at all: absent() pending at once, firing after for: 1m.
   # Per-target scrape failures are scrape-failure-alerts' job.
