@@ -1,0 +1,82 @@
+# Data-loss alerts for every OpenTelemetry Collector the kube-prometheus-stack
+# Prometheus scrapes. They replace the opentelemetry-collector chart's default
+# rules, which could not fire: those query otelcol_*_total, but since collector
+# v0.152.0 the self-telemetry reader leaves the type suffix off unless
+# without_type_suffix is set to false. The chart also installs one unscoped
+# copy per release, so each alert would have fired three times.
+#
+# The job matchers leave out only what otel-agent-trace-connector-alerts.yaml
+# already covers, so a new collector is covered without a change here.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: otel-collector-alerts
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+  - name: otel-collector
+    rules:
+    - alert: OtelCollectorExportFailures
+      annotations:
+        summary: "Collector {{ $labels.job }} is dropping {{ $value | humanize }} {{ $labels.signal }}/s on exporter {{ $labels.exporter }}."
+        description: >-
+          The exporter gave up on this data, either because the destination
+          rejected it with a non-retryable error or because retries ran out,
+          so it is lost at this destination. Check the collector logs in
+          namespace {{ $labels.namespace }} for the export error and that
+          the destination is healthy.
+      expr: |-
+        label_replace(sum by (namespace, job, exporter) (rate(otelcol_exporter_send_failed_spans{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])), "signal", "spans", "", "") > 0
+        or label_replace(sum by (namespace, job, exporter) (rate(otelcol_exporter_send_failed_metric_points{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])), "signal", "metric_points", "", "") > 0
+        or label_replace(sum by (namespace, job, exporter) (rate(otelcol_exporter_send_failed_log_records{job!="otel-agent-gateway"}[10m])), "signal", "log_records", "", "") > 0
+      for: 5m
+      labels:
+        severity: critical
+    - alert: OtelCollectorEnqueueFailures
+      annotations:
+        summary: "Collector {{ $labels.job }} cannot queue {{ $value | humanize }} {{ $labels.signal }}/s for exporter {{ $labels.exporter }}."
+        description: >-
+          The exporter's sending queue does not accept new data, usually
+          because it is full: the destination is down or slower than the
+          incoming rate. Compare otelcol_exporter_queue_size with
+          otelcol_exporter_queue_capacity, and check the collector logs in
+          namespace {{ $labels.namespace }}.
+      expr: |-
+        label_replace(sum by (namespace, job, exporter) (rate(otelcol_exporter_enqueue_failed_spans{job!="otel-agent-gateway"}[10m])), "signal", "spans", "", "") > 0
+        or label_replace(sum by (namespace, job, exporter) (rate(otelcol_exporter_enqueue_failed_metric_points{job!="otel-agent-gateway"}[10m])), "signal", "metric_points", "", "") > 0
+        or label_replace(sum by (namespace, job, exporter) (rate(otelcol_exporter_enqueue_failed_log_records{job!="otel-agent-gateway"}[10m])), "signal", "log_records", "", "") > 0
+      for: 5m
+      labels:
+        severity: warning
+    - alert: OtelCollectorQueueNearlyFull
+      annotations:
+        summary: "Collector {{ $labels.pod }} {{ $labels.data_type }} queue for exporter {{ $labels.exporter }} is {{ $value | humanizePercentage }} full."
+        description: >-
+          When the queue is full the collector rejects new data. Check that
+          the exporter's destination is healthy and keeps up, and the logs of
+          pod {{ $labels.namespace }}/{{ $labels.pod }}.
+      expr: >-
+        max by (namespace, job, pod, exporter, data_type)
+        (otelcol_exporter_queue_size / otelcol_exporter_queue_capacity) > 0.8
+      for: 1m
+      labels:
+        severity: warning
+    - alert: OtelCollectorIngestRejections
+      annotations:
+        summary: "Collector {{ $labels.job }} is rejecting {{ $value | humanize }} {{ $labels.signal }}/s on receiver {{ $labels.receiver }}."
+        description: >-
+          The receiver returned errors for this data. Refused means the
+          pipeline did not accept it (for example memory_limiter); failed
+          means an internal error. The sender loses the data unless it
+          retries. Compare otelcol_receiver_refused_{{ $labels.signal }}
+          with otelcol_receiver_failed_{{ $labels.signal }}, and check the
+          collector logs in namespace {{ $labels.namespace }}.
+      expr: |-
+        label_replace(sum by (namespace, job, receiver) (rate(otelcol_receiver_refused_spans{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])) + sum by (namespace, job, receiver) (rate(otelcol_receiver_failed_spans{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])), "signal", "spans", "", "") > 0
+        or label_replace(sum by (namespace, job, receiver) (rate(otelcol_receiver_refused_metric_points{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])) + sum by (namespace, job, receiver) (rate(otelcol_receiver_failed_metric_points{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])), "signal", "metric_points", "", "") > 0
+        or label_replace(sum by (namespace, job, receiver) (rate(otelcol_receiver_refused_log_records{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])) + sum by (namespace, job, receiver) (rate(otelcol_receiver_failed_log_records{job!~"otel-agent-gateway|otel-agent-trace-connector"}[10m])), "signal", "log_records", "", "") > 0
+      for: 5m
+      labels:
+        severity: warning

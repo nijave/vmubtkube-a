@@ -1,0 +1,134 @@
+# Unit tests for otel-collector-alerts.yaml. Input series use the unsuffixed
+# names the collectors expose, never otelcol_*_total.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files: [monitoring/otel-collector-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # One alert per collector, exporter, and signal, summed over pods.
+  - name: export failures fire once per signal
+    interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_metric_points{namespace="hyperdx",job="hyperdx-otel-collector",pod="h-1",exporter="prometheusremotewrite"}'
+        values: '0+120x30'
+      - series: 'otelcol_exporter_send_failed_spans{namespace="monitoring",job="otel-logs",pod="l-1",exporter="otlp_grpc"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_send_failed_spans{namespace="monitoring",job="otel-logs",pod="l-2",exporter="otlp_grpc"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_send_failed_log_records{namespace="monitoring",job="otel-logs",pod="l-1",exporter="otlp_grpc"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - {eval_time: 3m, alertname: OtelCollectorExportFailures, exp_alerts: []}
+      - eval_time: 20m
+        alertname: OtelCollectorExportFailures
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: hyperdx, job: hyperdx-otel-collector, exporter: prometheusremotewrite, signal: metric_points}
+            exp_annotations:
+              summary: "Collector hyperdx-otel-collector is dropping 2 metric_points/s on exporter prometheusremotewrite."
+              description: "The exporter gave up on this data, either because the destination rejected it with a non-retryable error or because retries ran out, so it is lost at this destination. Check the collector logs in namespace hyperdx for the export error and that the destination is healthy."
+          - exp_labels: {severity: critical, namespace: monitoring, job: otel-logs, exporter: otlp_grpc, signal: spans}
+            exp_annotations:
+              summary: "Collector otel-logs is dropping 2 spans/s on exporter otlp_grpc."
+              description: &monitoring_export "The exporter gave up on this data, either because the destination rejected it with a non-retryable error or because retries ran out, so it is lost at this destination. Check the collector logs in namespace monitoring for the export error and that the destination is healthy."
+          - exp_labels: {severity: critical, namespace: monitoring, job: otel-logs, exporter: otlp_grpc, signal: log_records}
+            exp_annotations:
+              summary: "Collector otel-logs is dropping 1 log_records/s on exporter otlp_grpc."
+              description: *monitoring_export
+
+  # AgentGatewayExportFailures and AgentTraceConnector* already alert on these
+  # jobs. The connector's log exports are the one signal they leave out.
+  - name: only the uncovered agent collector signal fires here
+    interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_spans{namespace="monitoring",job="otel-agent-gateway",pod="g-1",exporter="load_balancing/trace"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_send_failed_log_records{namespace="monitoring",job="otel-agent-gateway",pod="g-1",exporter="load_balancing/trace"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_send_failed_spans{namespace="monitoring",job="otel-agent-trace-connector",pod="c-1",exporter="otlp_grpc"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_send_failed_metric_points{namespace="monitoring",job="otel-agent-trace-connector",pod="c-1",exporter="prometheus_remote_write"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_send_failed_log_records{namespace="monitoring",job="otel-agent-trace-connector",pod="c-1",exporter="otlp_grpc"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_enqueue_failed_spans{namespace="monitoring",job="otel-agent-gateway",pod="g-1",exporter="load_balancing/trace"}'
+        values: '0+60x30'
+      - series: 'otelcol_receiver_refused_spans{namespace="monitoring",job="otel-agent-gateway",pod="g-1",receiver="otlp"}'
+        values: '0+60x30'
+      - series: 'otelcol_receiver_failed_spans{namespace="monitoring",job="otel-agent-gateway",pod="g-1",receiver="otlp"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: OtelCollectorExportFailures
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: monitoring, job: otel-agent-trace-connector, exporter: otlp_grpc, signal: log_records}
+            exp_annotations:
+              summary: "Collector otel-agent-trace-connector is dropping 1 log_records/s on exporter otlp_grpc."
+              description: *monitoring_export
+      - {eval_time: 20m, alertname: OtelCollectorEnqueueFailures, exp_alerts: []}
+      - {eval_time: 20m, alertname: OtelCollectorIngestRejections, exp_alerts: []}
+
+  - name: full queue fires enqueue and queue alerts
+    interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_enqueue_failed_log_records{namespace="monitoring",job="otel-logs",pod="l-1",exporter="otlp_grpc"}'
+        values: '0+60x30'
+      - series: 'otelcol_exporter_queue_size{namespace="monitoring",job="otel-logs",pod="l-1",exporter="otlp_grpc",data_type="logs"}'
+        values: '4500x30'
+      - series: 'otelcol_exporter_queue_capacity{namespace="monitoring",job="otel-logs",pod="l-1",exporter="otlp_grpc",data_type="logs"}'
+        values: '5000x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: OtelCollectorEnqueueFailures
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, job: otel-logs, exporter: otlp_grpc, signal: log_records}
+            exp_annotations:
+              summary: "Collector otel-logs cannot queue 1 log_records/s for exporter otlp_grpc."
+              description: "The exporter's sending queue does not accept new data, usually because it is full: the destination is down or slower than the incoming rate. Compare otelcol_exporter_queue_size with otelcol_exporter_queue_capacity, and check the collector logs in namespace monitoring."
+      - eval_time: 20m
+        alertname: OtelCollectorQueueNearlyFull
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, job: otel-logs, pod: l-1, exporter: otlp_grpc, data_type: logs}
+            exp_annotations:
+              summary: "Collector l-1 logs queue for exporter otlp_grpc is 90% full."
+              description: "When the queue is full the collector rejects new data. Check that the exporter's destination is healthy and keeps up, and the logs of pod monitoring/l-1."
+
+  # Refused and failed add up to one alert per signal, across transports.
+  - name: receiver rejections fire
+    interval: 1m
+    input_series:
+      - series: 'otelcol_receiver_refused_spans{namespace="monitoring",job="otel-collector",pod="o-1",receiver="otlp",transport="grpc"}'
+        values: '0+60x30'
+      - series: 'otelcol_receiver_refused_spans{namespace="monitoring",job="otel-collector",pod="o-1",receiver="otlp",transport="http"}'
+        values: '0x30'
+      - series: 'otelcol_receiver_failed_spans{namespace="monitoring",job="otel-collector",pod="o-1",receiver="otlp",transport="grpc"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - {eval_time: 3m, alertname: OtelCollectorIngestRejections, exp_alerts: []}
+      - eval_time: 20m
+        alertname: OtelCollectorIngestRejections
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, job: otel-collector, receiver: otlp, signal: spans}
+            exp_annotations:
+              summary: "Collector otel-collector is rejecting 2 spans/s on receiver otlp."
+              description: "The receiver returned errors for this data. Refused means the pipeline did not accept it (for example memory_limiter); failed means an internal error. The sender loses the data unless it retries. Compare otelcol_receiver_refused_spans with otelcol_receiver_failed_spans, and check the collector logs in namespace monitoring."
+
+  # Counters that hold a nonzero total from an old incident must not fire.
+  - name: no new losses is quiet
+    interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_spans{namespace="monitoring",job="otel-collector",pod="o-1",exporter="otlp_grpc"}'
+        values: '500x30'
+      - series: 'otelcol_exporter_enqueue_failed_spans{namespace="monitoring",job="otel-collector",pod="o-1",exporter="otlp_grpc"}'
+        values: '500x30'
+      - series: 'otelcol_receiver_refused_spans{namespace="monitoring",job="otel-collector",pod="o-1",receiver="otlp"}'
+        values: '500x30'
+      - series: 'otelcol_receiver_failed_spans{namespace="monitoring",job="otel-collector",pod="o-1",receiver="otlp"}'
+        values: '0x30'
+      - series: 'otelcol_exporter_queue_size{namespace="monitoring",job="otel-collector",pod="o-1",exporter="otlp_grpc",data_type="traces"}'
+        values: '790x30'
+      - series: 'otelcol_exporter_queue_capacity{namespace="monitoring",job="otel-collector",pod="o-1",exporter="otlp_grpc",data_type="traces"}'
+        values: '1000x30'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: OtelCollectorExportFailures, exp_alerts: []}
+      - {eval_time: 20m, alertname: OtelCollectorEnqueueFailures, exp_alerts: []}
+      - {eval_time: 20m, alertname: OtelCollectorIngestRejections, exp_alerts: []}
+      - {eval_time: 20m, alertname: OtelCollectorQueueNearlyFull, exp_alerts: []}
