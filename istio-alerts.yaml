@@ -264,3 +264,40 @@ spec:
               without a mesh identity and its outbound calls fail principal-only
               policies. Check the istio-cni pod logs on its node, recreate the
               pod after capture works, and see docs/istio-ambient-runbook.md.
+        # Policy denials. ztunnel on the destination node counts them
+        # (reporter="destination"). A client with a missing or wrong rule keeps
+        # retrying, so the rule looks for denials that persist: at least two in
+        # every 15m window, for 20m. That still catches a client that backs off
+        # to 5m, and ignores one-off probes and bursts shorter than 5m (seen:
+        # 28 denials in 2m from a LAN host). increase() does not see the first
+        # denial of a new source/destination pair, because the counter appears
+        # already at 1; the retries that follow are enough. The gap is a client
+        # that connects less often than about every 7m, such as a CronJob.
+        # 1.5 rather than 1, because increase() extrapolates one denial to
+        # slightly more than 1.
+        - alert: IstioPolicyDenials
+          expr: >-
+            sum by (source_workload_namespace, source_workload, source_principal, destination_workload_namespace, destination_workload) (
+              increase(istio_tcp_connections_failed_total{response_flags="DENY"}[15m])
+            ) > 1.5
+          for: 20m
+          labels:
+            severity: warning
+          annotations:
+            summary: >-
+              Mesh policy keeps denying
+              {{ if eq $labels.source_workload "unknown" }}an unidentified source{{ else }}{{ $labels.source_workload_namespace }}/{{ $labels.source_workload }}{{ end }}
+              to {{ $labels.destination_workload_namespace }}/{{ $labels.destination_workload }}.
+            description: >-
+              ztunnel denied about {{ $value | printf "%.0f" }} connections in
+              15m (source principal: {{ $labels.source_principal }}). Either an
+              AuthorizationPolicy in {{ $labels.destination_workload_namespace }}
+              lacks a rule for this source and port, or the source should not
+              connect.{{ if eq $labels.source_principal "unknown" }}
+              The source has no mesh identity, so a rule with principals cannot
+              match it: it is a pod that is not captured, a hostNetwork pod, a
+              node or a host outside the cluster.{{ if eq $labels.source_workload "unknown" }}
+              All such sources share this alert.{{ end }}{{ end }}
+              The source address and destination port are in the log of ztunnel
+              on the destination's node: search for "policy rejection" in
+              namespace istio-system. See docs/istio-ambient-runbook.md.

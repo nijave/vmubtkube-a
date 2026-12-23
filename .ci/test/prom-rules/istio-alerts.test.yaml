@@ -626,3 +626,62 @@ tests:
         values: '1+0x200'
     alert_rule_test:
       - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
+
+  # A new pair: the counter appears at 30m already at 1, then a client that
+  # backs off to 5m keeps retrying, spread over two destination nodes.
+  - name: persistent denials of a new pair fire
+    interval: 1m
+    input_series:
+      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="app",source_workload="client",source_principal="spiffe://cluster.local/ns/app/sa/client",destination_workload_namespace="db",destination_workload="pg"}'
+        values: '_x30 1x9 2x9 3x9 4x9 5x30'
+      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-2",source_workload_namespace="app",source_workload="client",source_principal="spiffe://cluster.local/ns/app/sa/client",destination_workload_namespace="db",destination_workload="pg"}'
+        values: '_x35 1x9 2x9 3x9 4x9 5x30'
+    alert_rule_test:
+      - {eval_time: 55m, alertname: IstioPolicyDenials, exp_alerts: []}
+      - eval_time: 70m
+        alertname: IstioPolicyDenials
+        exp_alerts:
+          - exp_labels: {severity: warning, source_workload_namespace: app, source_workload: client, source_principal: "spiffe://cluster.local/ns/app/sa/client", destination_workload_namespace: db, destination_workload: pg}
+            exp_annotations:
+              summary: "Mesh policy keeps denying app/client to db/pg."
+              description: "ztunnel denied about 3 connections in 15m (source principal: spiffe://cluster.local/ns/app/sa/client). Either an AuthorizationPolicy in db lacks a rule for this source and port, or the source should not connect. The source address and destination port are in the log of ztunnel on the destination's node: search for \"policy rejection\" in namespace istio-system. See docs/istio-ambient-runbook.md."
+      - {eval_time: 110m, alertname: IstioPolicyDenials, exp_alerts: []}
+
+  # Plaintext sources: a LAN host (unknown workload) and an uncaptured pod.
+  - name: persistent denials without a mesh identity fire
+    interval: 1m
+    input_series:
+      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="unknown",source_workload="unknown",source_principal="unknown",destination_workload_namespace="db",destination_workload="pg"}'
+        values: '1+1x60'
+      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="app",source_workload="bare",source_principal="unknown",destination_workload_namespace="db",destination_workload="web"}'
+        values: '1+1x60'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: IstioPolicyDenials, exp_alerts: []}
+      - eval_time: 40m
+        alertname: IstioPolicyDenials
+        exp_alerts:
+          - exp_labels: {severity: warning, source_workload_namespace: unknown, source_workload: unknown, source_principal: unknown, destination_workload_namespace: db, destination_workload: pg}
+            exp_annotations:
+              summary: "Mesh policy keeps denying an unidentified source to db/pg."
+              description: "ztunnel denied about 15 connections in 15m (source principal: unknown). Either an AuthorizationPolicy in db lacks a rule for this source and port, or the source should not connect. The source has no mesh identity, so a rule with principals cannot match it: it is a pod that is not captured, a hostNetwork pod, a node or a host outside the cluster. All such sources share this alert. The source address and destination port are in the log of ztunnel on the destination's node: search for \"policy rejection\" in namespace istio-system. See docs/istio-ambient-runbook.md."
+          - exp_labels: {severity: warning, source_workload_namespace: app, source_workload: bare, source_principal: unknown, destination_workload_namespace: db, destination_workload: web}
+            exp_annotations:
+              summary: "Mesh policy keeps denying app/bare to db/web."
+              description: "ztunnel denied about 15 connections in 15m (source principal: unknown). Either an AuthorizationPolicy in db lacks a rule for this source and port, or the source should not connect. The source has no mesh identity, so a rule with principals cannot match it: it is a pod that is not captured, a hostNetwork pod, a node or a host outside the cluster. The source address and destination port are in the log of ztunnel on the destination's node: search for \"policy rejection\" in namespace istio-system. See docs/istio-ambient-runbook.md."
+
+  # Seen on 2026-12-23: a LAN host made 28 denied connections in 2m. Also a
+  # single probe, and connect failures that are not policy denials.
+  - name: short burst, single probe and other failures are quiet
+    interval: 1m
+    input_series:
+      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="unknown",source_workload="unknown",source_principal="unknown",destination_workload_namespace="thanos",destination_workload="thanos-query"}'
+        values: '4x30 12 32x60'
+      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="app",source_workload="probe",source_principal="spiffe://cluster.local/ns/app/sa/client",destination_workload_namespace="db",destination_workload="pg"}'
+        values: '_x20 1x20 2x50'
+      - series: 'istio_tcp_connections_failed_total{reporter="source",response_flags="CONNECT",pod="zt-1",source_workload_namespace="app",source_workload="client",source_principal="unknown",destination_workload_namespace="db",destination_workload="pg"}'
+        values: '0+5x90'
+    alert_rule_test:
+      - {eval_time: 35m, alertname: IstioPolicyDenials, exp_alerts: []}
+      - {eval_time: 45m, alertname: IstioPolicyDenials, exp_alerts: []}
+      - {eval_time: 50m, alertname: IstioPolicyDenials, exp_alerts: []}
+      - {eval_time: 60m, alertname: IstioPolicyDenials, exp_alerts: []}

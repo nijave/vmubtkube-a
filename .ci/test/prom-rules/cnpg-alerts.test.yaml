@@ -1,0 +1,363 @@
+# Unit tests for cnpg-alerts.yaml.
+# Run: sh .ci/validate-prom-rules.sh
+# Timestamps count from 0, the start of each test.
+rule_files: [monitoring/cnpg-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  # Idle database: nothing archived for 24h and nothing waiting. The replica has
+  # no archiver metrics. A backup completes every 24h; an old failure precedes
+  # the first one.
+  - name: healthy idle cluster is quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x1800'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x1800'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x1440 86460x360'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '30x1800'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x1800'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '60x1800'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-2",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x1800'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-2",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x1800'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-2"}'
+        values: '60x1440 86460x360'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-2"}'
+        values: '30x1800'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-2",value="ready"}'
+        values: '0x1800'
+    alert_rule_test:
+      - {eval_time: 24h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 24h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 24h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 24h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 24h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+
+  # The backup due at 24h never runs, and nothing reports a failure.
+  - name: missed backup fires 26h after the last one
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x1800'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x1800'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x1800'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x1800'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x1800'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '60x1800'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-2",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x1800'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-2",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x1800'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-2"}'
+        values: '60x1800'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-2"}'
+        values: '0x1800'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-2",value="ready"}'
+        values: '0x1800'
+    alert_rule_test:
+      - {eval_time: 26h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 26h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 26h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 26h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 26h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - eval_time: 27h
+        alertname: CNPGBackupStale
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: app, cluster: db-main}
+            exp_annotations:
+              summary: "Last backup of PostgreSQL cluster app/db-main is 1d 2h 59m 0s old."
+              description: "The daily base backup did not complete. Check kubectl -n app get scheduledbackup,backup, the plugin-barman-cloud container logs in the cluster pods, and the barman-cloud deployment in cnpg-system."
+      - {eval_time: 27h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 27h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 27h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 27h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+
+  # A new cluster gets its first backup after 23.5h.
+  - name: new cluster before its first backup is quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x1800'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x1800'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x1409 84600x390'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x1800'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x1800'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '-1x5 360x1794'
+    alert_rule_test:
+      - {eval_time: 23h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 23h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 23h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 23h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 23h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 30h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+
+  # The pod restarts at 10h with a new IP and is not scraped for 20m.
+  - name: cluster without any backup fires after 26h despite a restart
+    interval: 1m
+    input_series:
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1",instance="a"}'
+        values: '0x600'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1",instance="b"}'
+        values: '_x620 0x1180'
+    alert_rule_test:
+      - {eval_time: 25h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 25h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 25h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 25h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 25h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - eval_time: 26h30m
+        alertname: CNPGBackupNeverCompleted
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: app, cluster: db-main}
+            exp_annotations:
+              summary: "PostgreSQL cluster app/db-main has no completed backup."
+              description: "The object store has recorded no completed base backup for this cluster for 26h, so it cannot be restored. Check that a ScheduledBackup exists and is not suspended (kubectl -n app get scheduledbackup,backup), and the ObjectStore status. A changed barman server name also starts from zero."
+      - {eval_time: 26h30m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 26h30m, alertname: CNPGBackupFailed, exp_alerts: []}
+
+  # A backup fails at 20m; the next one completes at 60m.
+  - name: failed backup fires until the next one completes
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x120'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x120'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x59 3600x60'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x19 1200x100'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x120'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '60x120'
+    alert_rule_test:
+      - {eval_time: 15m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 15m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 15m, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 15m, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 15m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - eval_time: 30m
+        alertname: CNPGBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: app, cluster: db-main}
+            exp_annotations:
+              summary: "Latest backup of PostgreSQL cluster app/db-main failed."
+              description: "The backup failed at 1970-01-01 00:20:00 +0000 UTC and none has completed since. The next attempt is the next scheduled run. Check kubectl -n app get backup and the plugin-barman-cloud container logs in the cluster pods."
+      - {eval_time: 30m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 30m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 30m, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 30m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - {eval_time: 70m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 70m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 70m, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 70m, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 70m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+
+  # Archiving stops at 10m; a segment is completed every 5m.
+  - name: stalled archiving fires
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x90'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x90'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x10 1x4 2x4 3x70'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '0+60x10 600x80'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 30m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 30m, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 30m, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 30m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - eval_time: 45m
+        alertname: CNPGWALArchivingStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: app, pod: db-main-1}
+            exp_annotations:
+              summary: "PostgreSQL primary app/db-main-1 is not archiving WAL."
+              description: "3 WAL segment(s) are waiting and none has been archived for over 15m. Point-in-time recovery stops at the last archived segment, and WAL accumulates until the volume is full. Check the plugin-barman-cloud container logs in this pod, the barman-cloud deployment in cnpg-system, and that the object store is reachable."
+      - {eval_time: 45m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 45m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 45m, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 45m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+
+  # An idle database whose first segment in hours cannot be archived.
+  - name: never-archived segment fires after 15m
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x90'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x90'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x10 1x80'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '-1x90'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - eval_time: 30m
+        alertname: CNPGWALArchivingStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: app, pod: db-main-1}
+            exp_annotations:
+              summary: "PostgreSQL primary app/db-main-1 is not archiving WAL."
+              description: "1 WAL segment(s) are waiting and none has been archived for over 15m. Point-in-time recovery stops at the last archived segment, and WAL accumulates until the volume is full. Check the plugin-barman-cloud container logs in this pod, the barman-cloud deployment in cnpg-system, and that the object store is reachable."
+
+  # A bulk load keeps segments waiting while archiving makes progress. A former
+  # primary has a leftover .ready file but no archiver metrics.
+  - name: busy archiver and replica leftovers are quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x90'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x90'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '40x90'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '0+60x90'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-2",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x90'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-2",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-2"}'
+        values: '60x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-2"}'
+        values: '0x90'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-2",value="ready"}'
+        values: '1x90'
+    alert_rule_test:
+      - {eval_time: 80m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 80m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 80m, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 80m, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 80m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+
+  # An idle primary (last archive 1970, now 3h) archives one segment per hour,
+  # which is briefly waiting.
+  - name: briefly waiting segment on an idle database is quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x240'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x240'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x240'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x240'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x59 1 0x59 1 0x120'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '60x59 60 3660x59 3660 7260x120'
+    alert_rule_test:
+      - {eval_time: 60m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 60m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 60m, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 60m, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 60m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - {eval_time: 2h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 2h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 2h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 2h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 2h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - {eval_time: 3h, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 3h, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 3h, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 3h, alertname: CNPGWALArchivingStalled, exp_alerts: []}
+      - {eval_time: 3h, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+
+  # One cluster loses its PodMonitor at 10m, one loses only the barman metrics
+  # (plugin disabled), one never had backups configured, one is intact.
+  - name: missing metrics fire per cluster
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-0"}'
+        values: '1x90'
+      - series: 'kube_pod_info{namespace="app",pod="db-main-1",created_by_kind="Cluster",created_by_name="db-main",instance="ksm-1"}'
+        values: '1x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '60x10 _x80'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="app",pod="db-main-1"}'
+        values: '0x10 _x80'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="app",pod="db-main-1",value="ready"}'
+        values: '0x10 _x80'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="app",pod="db-main-1"}'
+        values: '60x10 _x80'
+      - series: 'kube_pod_info{namespace="noplugin",pod="pg-1",created_by_kind="Cluster",created_by_name="pg",instance="ksm-0"}'
+        values: '1x90'
+      - series: 'kube_pod_info{namespace="noplugin",pod="pg-1",created_by_kind="Cluster",created_by_name="pg",instance="ksm-1"}'
+        values: '1x90'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="noplugin",pod="pg-1",value="ready"}'
+        values: '0x90'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="noplugin",pod="pg-1"}'
+        values: '60x90'
+      - series: 'kube_pod_info{namespace="intact",pod="ok-1",created_by_kind="Cluster",created_by_name="ok",instance="ksm-0"}'
+        values: '1x90'
+      - series: 'kube_pod_info{namespace="intact",pod="ok-1",created_by_kind="Cluster",created_by_name="ok",instance="ksm-1"}'
+        values: '1x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="intact",pod="ok-1"}'
+        values: '60x90'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="intact",pod="ok-1"}'
+        values: '0x90'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="intact",pod="ok-1",value="ready"}'
+        values: '0x90'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{namespace="intact",pod="ok-1"}'
+        values: '60x90'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: CNPGBackupMetricsMissing, exp_alerts: []}
+      - eval_time: 60m
+        alertname: CNPGBackupMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: app, cluster: db-main}
+            exp_annotations:
+              summary: "Backup metrics of PostgreSQL cluster app/db-main are missing."
+              description: "The cluster has running pods, but at least one metric that the CNPG backup alerts need has been absent for 30m, so those alerts cannot fire. Check that the cluster has a PodMonitor and the barman-cloud plugin, that it has a primary, and that a CNPG or plugin upgrade did not rename the metrics (see the header of cnpg-alerts.yaml)."
+          - exp_labels: {severity: warning, namespace: noplugin, cluster: pg}
+            exp_annotations:
+              summary: "Backup metrics of PostgreSQL cluster noplugin/pg are missing."
+              description: "The cluster has running pods, but at least one metric that the CNPG backup alerts need has been absent for 30m, so those alerts cannot fire. Check that the cluster has a PodMonitor and the barman-cloud plugin, that it has a primary, and that a CNPG or plugin upgrade did not rename the metrics (see the header of cnpg-alerts.yaml)."
+      - {eval_time: 60m, alertname: CNPGBackupStale, exp_alerts: []}
+      - {eval_time: 60m, alertname: CNPGBackupNeverCompleted, exp_alerts: []}
+      - {eval_time: 60m, alertname: CNPGBackupFailed, exp_alerts: []}
+      - {eval_time: 60m, alertname: CNPGWALArchivingStalled, exp_alerts: []}

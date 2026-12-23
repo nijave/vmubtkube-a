@@ -1,0 +1,162 @@
+# Alerts for CloudNativePG backups and WAL archiving, evaluated by the
+# kube-prometheus-stack Prometheus (ruleSelector matchLabels release: prom).
+# Every cluster runs a daily ScheduledBackup through the barman-cloud plugin.
+#
+# Metric semantics:
+#   - barman_cloud_cloudnative_pg_io_last_{available,failed}_backup_timestamp
+#     come from the ObjectStore status, for the server name the cluster
+#     archives to now. Every instance exports them with the same value; 0 means
+#     "never". The cnpg_collector_last_available_backup_timestamp equivalent
+#     stays 0 with plugin backups, so do not use it.
+#   - cnpg_pg_stat_archiver_* is exported only by the primary.
+#     last_archived_time is -1 until the first segment is archived.
+#   - cnpg_collector_pg_wal_archive_status{value="ready"} counts segments
+#     waiting to be archived.
+#   - No metric carries the cluster name, so it is taken from the pod name
+#     (<cluster>-<n>).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cnpg-alerts
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: cnpg-backup
+      rules:
+        # 26h is the daily schedule plus 2h; backups take about a minute.
+        # Clusters that never had a backup are CNPGBackupNeverCompleted's job.
+        - alert: CNPGBackupStale
+          expr: >-
+            time() - max by (namespace, cluster) (
+              label_replace(
+                barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 0,
+                "cluster", "$1", "pod", "(.+)-[0-9]+"
+              )
+            ) > 26 * 3600
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Last backup of PostgreSQL cluster {{ $labels.namespace }}/{{ $labels.cluster }} is {{ $value | humanizeDuration }} old."
+            description: >-
+              The daily base backup did not complete. Check kubectl -n
+              {{ $labels.namespace }} get scheduledbackup,backup, the
+              plugin-barman-cloud container logs in the cluster pods, and the
+              barman-cloud deployment in cnpg-system.
+        # A new cluster waits up to 24h for its first scheduled backup.
+        # max_over_time keeps pod restarts from resetting the 26h timer.
+        - alert: CNPGBackupNeverCompleted
+          expr: >-
+            max by (namespace, cluster) (
+              label_replace(
+                max_over_time(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp[1h]),
+                "cluster", "$1", "pod", "(.+)-[0-9]+"
+              )
+            ) == 0
+          for: 26h
+          labels:
+            severity: critical
+          annotations:
+            summary: "PostgreSQL cluster {{ $labels.namespace }}/{{ $labels.cluster }} has no completed backup."
+            description: >-
+              The object store has recorded no completed base backup for this
+              cluster for 26h, so it cannot be restored. Check that a
+              ScheduledBackup exists and is not suspended (kubectl -n
+              {{ $labels.namespace }} get scheduledbackup,backup), and the
+              ObjectStore status. A changed barman server name also starts
+              from zero.
+        # A failed backup is not retried until the next scheduled run.
+        - alert: CNPGBackupFailed
+          expr: >-
+            max by (namespace, cluster) (
+              label_replace(
+                barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp,
+                "cluster", "$1", "pod", "(.+)-[0-9]+"
+              )
+            )
+            > max by (namespace, cluster) (
+              label_replace(
+                barman_cloud_cloudnative_pg_io_last_available_backup_timestamp,
+                "cluster", "$1", "pod", "(.+)-[0-9]+"
+              )
+            )
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Latest backup of PostgreSQL cluster {{ $labels.namespace }}/{{ $labels.cluster }} failed."
+            description: >-
+              The backup failed at {{ $value | humanizeTimestamp }} and none has
+              completed since. The next attempt is the next scheduled run.
+              Check kubectl -n {{ $labels.namespace }} get backup and the
+              plugin-barman-cloud container logs in the cluster pods.
+        # The age of the last archived segment alone is not a fault: an idle
+        # database archives nothing for hours. Waiting segments alone are not
+        # one either: a busy database always has some. Together they mean that
+        # archiving has stopped, whether it fails or hangs.
+        - alert: CNPGWALArchivingStalled
+          expr: >-
+            max by (namespace, pod) (cnpg_collector_pg_wal_archive_status{value="ready"}) > 0
+            and on (namespace, pod)
+            time() - max by (namespace, pod) (cnpg_pg_stat_archiver_last_archived_time) > 900
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PostgreSQL primary {{ $labels.namespace }}/{{ $labels.pod }} is not archiving WAL."
+            description: >-
+              {{ $value }} WAL segment(s) are waiting and none has been archived
+              for over 15m. Point-in-time recovery stops at the last archived
+              segment, and WAL accumulates until the volume is full. Check the
+              plugin-barman-cloud container logs in this pod, the barman-cloud
+              deployment in cnpg-system, and that the object store is
+              reachable.
+        # Clusters come from kube-state-metrics, so a new one is covered (and
+        # must have backups) without a change here. A failing scrape is
+        # ScrapeFailed's job; this catches a missing PodMonitor, a disabled
+        # plugin or a renamed metric.
+        - alert: CNPGBackupMetricsMissing
+          expr: >-
+            group by (namespace, cluster) (
+              label_replace(
+                kube_pod_info{created_by_kind="Cluster"},
+                "cluster", "$1", "created_by_name", "(.+)"
+              )
+            )
+            unless on (namespace, cluster) (
+              group by (namespace, cluster) (
+                label_replace(
+                  barman_cloud_cloudnative_pg_io_last_available_backup_timestamp,
+                  "cluster", "$1", "pod", "(.+)-[0-9]+"
+                )
+              )
+              and on (namespace, cluster)
+              group by (namespace, cluster) (
+                label_replace(
+                  barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp,
+                  "cluster", "$1", "pod", "(.+)-[0-9]+"
+                )
+              )
+              and on (namespace, cluster)
+              group by (namespace, cluster) (
+                label_replace(
+                  cnpg_collector_pg_wal_archive_status{value="ready"}
+                  and on (namespace, pod) cnpg_pg_stat_archiver_last_archived_time,
+                  "cluster", "$1", "pod", "(.+)-[0-9]+"
+                )
+              )
+            )
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Backup metrics of PostgreSQL cluster {{ $labels.namespace }}/{{ $labels.cluster }} are missing."
+            description: >-
+              The cluster has running pods, but at least one metric that the
+              CNPG backup alerts need has been absent for 30m, so those alerts
+              cannot fire. Check that the cluster has a PodMonitor and the
+              barman-cloud plugin, that it has a primary, and that a CNPG or
+              plugin upgrade did not rename the metrics (see the header of
+              cnpg-alerts.yaml).
