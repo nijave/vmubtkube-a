@@ -214,6 +214,36 @@ spec:
             - apiGroups: [clickhouse.altinity.com]
               resources: [clickhouseinstallations]
               verbs: [list, watch]
+          # Dedupe the 2 KSM replicas at scrape time. Both replicas expose
+          # identical object metrics; the scraped samples differ only by the
+          # target-added `instance` and (for metrics that do not carry their
+          # own pod label) `pod` labels, so raw sums/counts double-count —
+          # e.g. the "Kubernetes / Compute Resources / Cluster" dashboard
+          # showed Memory Requests Commitment 28.9% instead of the true 57.7%
+          # (allocatable 210.3 GiB instead of 105.2 GiB).
+          #
+          # relabelings drops the target-added `pod` label only: KSM metrics
+          # that describe a pod keep their own `pod` label because the
+          # ServiceMonitor sets honorLabels: true; node/namespace metrics no
+          # longer carry the scraped KSM pod name.
+          #
+          # metricRelabelings pins `instance` to a constant on every
+          # kube_* object metric, so both replicas produce one identical
+          # series instead of two. The regex matches kube_* except
+          # kube_state_metrics_* (RE2 has no lookahead, hence the alternation);
+          # the exclusion keeps hypothetical per-replica self metrics distinct
+          # (KSM 2.21 as deployed here exposes only kube_* object metrics).
+          prometheus:
+            monitor:
+              relabelings:
+                - action: labeldrop
+                  regex: pod
+              metricRelabelings:
+                - action: replace
+                  sourceLabels: [__name__]
+                  regex: 'kube_(?:[^s].*|s[^t].*|st[^a].*|sta[^t].*|stat[^e].*|state[^_].*|state_[^m].*|state_m[^e].*|state_me[^t].*|state_met[^r].*|state_metr[^i].*|state_metri[^c].*|state_metric[^s].*|state_metrics[^_].*)'
+                  targetLabel: instance
+                  replacement: kube-state-metrics
         additionalPrometheusRulesMap:
           blackbox-exporter-alerts:
             groups:
