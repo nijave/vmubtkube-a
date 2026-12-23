@@ -30,7 +30,7 @@ data:
         source: remote
         is_default: true
         name: deepseek/deepseek-v4.1-flash-1214
-        description: DeepSeek V4.1 Flash 1214 via OpenRouter
+        description: DeepSeek V4.1 Flash 1214 via OpenRouter (600k context, high reasoning)
         parameters:
           base_url: https://openrouter.ai/api/v1
           api_key: ${OPENROUTER_API_KEY}
@@ -48,7 +48,53 @@ data:
             compat:
               extra_body:
                 reasoning:
+                  effort: high
+      - id: f0d4e451-40fd-4c42-bff5-67544c6c56d0
+        type: KnowledgeQA
+        source: remote
+        name: deepseek/deepseek-v4.1-flash-1214
+        description: DeepSeek V4.1 Flash 1214 via OpenRouter (262k context, low reasoning)
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          context_window: 262000
+          max_output_tokens: 384000
+          supports_vision: true
+          spec:
+            reasoning: true
+            input:
+              - text
+              - image
+            context_window: 262000
+            max_output_tokens: 384000
+            compat:
+              extra_body:
+                reasoning:
                   effort: low
+      - id: 1cae93ca-d45c-4ca6-905a-74914d72b57d
+        type: KnowledgeQA
+        source: remote
+        name: deepseek/deepseek-v4.1-flash-1214
+        description: DeepSeek V4.1 Flash 1214 via OpenRouter (750k context, max reasoning)
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          context_window: 750000
+          max_output_tokens: 384000
+          supports_vision: true
+          spec:
+            reasoning: true
+            input:
+              - text
+              - image
+            context_window: 750000
+            max_output_tokens: 384000
+            compat:
+              extra_body:
+                reasoning:
+                  effort: max
       - id: edaa0f24-f751-49e8-8ab4-7c4daa5a3ea9
         type: VLLM
         source: remote
