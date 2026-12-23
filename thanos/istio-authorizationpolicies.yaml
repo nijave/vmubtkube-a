@@ -6,8 +6,10 @@
 # (9090, 19291, 10902, 8080, 9150) from unmeshed callers; no ipBlock on 10901/11211
 # and no 15008 (Istio matches inner workload ports). The router's combined
 # ipBlock rule is split per port so a principal rule can admit prometheus-ext on
-# 19291 alone; Prometheus and otel-agent-trace-connector principals are pending
-# (added when each caller is captured). See
+# 19291 alone; the prom-kp-prometheus principal is pre-staged on every plaintext
+# metrics port and takes effect once Prometheus is captured in ambient, while
+# the otel-agent-trace-connector principal remains pending (added when it is
+# captured). The ipBlocks remain for the unmeshed/LAN callers and rollback. See
 # docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern".
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -26,6 +28,14 @@ spec:
         - source:
             ipBlocks:
               - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "9090"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
       to:
         - operation:
             ports:
@@ -68,6 +78,22 @@ spec:
         - operation:
             ports:
               - "19291"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports:
+              - "19291"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports:
+              - "10902"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -98,6 +124,14 @@ spec:
         - operation:
             ports:
               - "10902"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports:
+              - "10902"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -120,6 +154,14 @@ spec:
         - operation:
             ports:
               - "10902"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports:
+              - "10902"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -136,6 +178,14 @@ spec:
         - source:
             ipBlocks:
               - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "8080"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
       to:
         - operation:
             ports:
@@ -171,6 +221,14 @@ spec:
         - operation:
             ports:
               - "10902"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports:
+              - "10902"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -200,6 +258,14 @@ spec:
         - operation:
             ports:
               - "9150"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports:
+              - "9150"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -225,6 +291,14 @@ spec:
         - source:
             ipBlocks:
               - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
+              - "9150"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
       to:
         - operation:
             ports:

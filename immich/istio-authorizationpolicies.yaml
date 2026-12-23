@@ -6,26 +6,30 @@
 # replication/isolation. machine-learning and valkey have no NetworkPolicy;
 # these policies are their only ingress policy.
 #
-# The CNPG operator and Prometheus (server metrics 8081/8082, postgres
-# metrics 9187) remain unmeshed; postgres status 8000 is covered by the
-# cnpg-manager principal once the operator is captured in ambient, but
-# unmeshed plaintext still cannot match SPIFFE principals in ambient, so the
-# 9187 IP allowance (cluster PodCIDR ipBlock) remains until Prometheus is
-# enrolled, while the source-specific NetworkPolicy on immich-server and
-# immich-postgres (immich/networkpolicies.yaml) restricts them to
+# The CNPG operator is ambient-captured, and postgres status 8000 is covered
+# by the cnpg-manager principal. Prometheus ext is ambient-captured; the
+# prom-kp-prometheus principal (server metrics 8081/8082, postgres metrics
+# 9187) is pre-staged and takes effect once prom-kp-prometheus is captured in
+# ambient. Unmeshed plaintext still cannot match SPIFFE principals in ambient,
+# so the IP allowances (cluster PodCIDR ipBlocks) remain for the unmeshed
+# scrape, LAN callers, and rollback. The source-specific NetworkPolicy on
+# immich-server and immich-postgres (immich/networkpolicies.yaml) restricts them to
 # monitoring/prometheus and cnpg-system/cloudnative-pg pods. Ports 2283,
 # 3003, 6379 and 5432 intentionally have no ipBlock rule, so plaintext clients
 # are rejected. No PeerAuthentication or RequestAuthentication is added.
 #
 #   server           2283        <- principal cluster.local/ns/projectcontour/sa/envoy
-#                    8081, 8082 <- source ipBlock 192.168.224.0/20 (Prometheus)
+#                    8081, 8082 <- principal .../sa/prom-kp-prometheus
+#                               (pre-staged) + source ipBlock 192.168.224.0/20
+#                               (Prometheus)
 #   machine-learning 3003        <- principal cluster.local/ns/immich/sa/immich-server
 #   valkey           6379        <- principal cluster.local/ns/immich/sa/immich-server
 #   postgres         5432        <- principals .../sa/immich-server and .../sa/immich
 #                    8000        <- principals .../sa/immich and
 #                               .../sa/cnpg-manager + ipBlock 192.168.224.0/20
-#                    9187        <- source ipBlock 192.168.224.0/20 (Prometheus,
-#                               until Prometheus is enrolled)
+#                    9187        <- principal .../sa/prom-kp-prometheus
+#                               (pre-staged) + source ipBlock 192.168.224.0/20
+#                               (Prometheus, until it is enrolled)
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -49,6 +53,13 @@ spec:
     - source:
         ipBlocks:
         - 192.168.224.0/20
+    to:
+    - operation:
+        ports: ["8081", "8082"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
     to:
     - operation:
         ports: ["8081", "8082"]
@@ -136,6 +147,13 @@ spec:
     - source:
         ipBlocks:
         - 192.168.224.0/20
+    to:
+    - operation:
+        ports: ["9187"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
     to:
     - operation:
         ports: ["9187"]
