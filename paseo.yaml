@@ -35,6 +35,26 @@ spec:
         decodingStrategy: None
         metadataPolicy: None
 ---
+# Read-only GitHub token for `gh`. Kept apart from paseo-secrets, and optional in
+# the Deployment, so a missing or expired token cannot stop the pod.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: paseo-github-token
+  namespace: default
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  data:
+    - secretKey: GH_TOKEN
+      remoteRef:
+        key: paseo-github-token
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -101,16 +121,15 @@ data:
           "mcp__exa__web_fetch_exa",
           "mcp__searxng__search",
           "mcp__searxng__fetch",
-          "mcp__scrapling__get",
-          "mcp__scrapling__fetch",
-          "mcp__scrapling__stealthy_fetch",
-          "mcp__scrapling__bulk_get",
-          "mcp__scrapling__bulk_fetch",
-          "mcp__scrapling__bulk_stealthy_fetch",
-          "mcp__scrapling__open_session",
+          "mcp__scrapling__make_request",
+          "mcp__scrapling__browser_fetch_once",
+          "mcp__scrapling__open_request_session",
+          "mcp__scrapling__session_make_request",
+          "mcp__scrapling__browser_open",
+          "mcp__scrapling__browser_fetch",
+          "mcp__scrapling__browser_screenshot",
           "mcp__scrapling__list_sessions",
-          "mcp__scrapling__close_session",
-          "mcp__scrapling__screenshot"
+          "mcp__scrapling__close_session"
         ],
         "deny": [
           "WebSearch",
@@ -237,10 +256,21 @@ data:
 
     # Web research
 
-    - **Search:** Use Exa (`web_search_exa`) first; fall back to SearXNG (`search`) when Exa is unavailable or freshness matters.
-    - **Fetch:** Use Scrapling (`get` with `stealthy_headers=true` first, then `stealthy_fetch` / `fetch` for JS pages). Fall back to Exa/SearXNG fetch only when Scrapling fails.
-    - **GitHub:** Prefer the `gh` CLI for files, releases, issues, and code search on `github.com`.
+    - **Search:** Use Exa (`web_search_exa`) first; fall back to SearXNG (`search`) when Exa is unavailable or freshness matters. Exa search requires both `query` and `objective`.
+    - **Fetch:** Use Scrapling `make_request` first (plain HTTP). Use `browser_fetch_once` for pages that need JavaScript or block plain HTTP; add `solve_cloudflare=true` for a Cloudflare challenge. Fall back to Exa/SearXNG fetch only when Scrapling fails.
+    - **Several pages from one site:** `open_request_session` then `session_make_request`, or `browser_open` then `browser_fetch`. Finish with `close_session`.
+    - **GitHub:** Use the `gh` CLI for files, releases, issues, and code search on `github.com`. It is logged in with a read-only token; unauthenticated requests are often blocked or rate limited.
     - Do not shell out to `curl`, `wget`, or the `scrapling` CLI for web pages; use the MCP tools.
+
+    ## Calling the tools
+
+    - **Claude Code:** call `mcp__<server>__<tool>` directly, for example `mcp__scrapling__make_request`.
+    - **Pi:** call the same names inside `codemode`, as `tools.mcp__<server>__<tool>({...})`:
+
+      ```js
+      const found = await tools.mcp__exa__web_search_exa({ query: "...", objective: "..." });
+      const page = await tools.mcp__scrapling__make_request({ url: "https://..." });
+      ```
   skill-reddit-research.md: |
     ---
     name: reddit-research
@@ -377,6 +407,12 @@ spec:
                 secretKeyRef:
                   name: paseo-secrets
                   key: OPENCODE_GO_API_KEY
+            - name: GH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: paseo-github-token
+                  key: GH_TOKEN
+                  optional: true
           readinessProbe:
             httpGet:
               path: /api/health
