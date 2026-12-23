@@ -189,8 +189,8 @@ spec:
           mountPath: /media
         resources:
           requests:
-            memory: "1Gi"
-            cpu: "10m"
+            memory: "3Gi"
+            cpu: "250m"
             gpu.intel.com/i915: "1"
           limits:
             memory: "4Gi"
