@@ -1,0 +1,18 @@
+# Prometheus ALLOW policies in monitoring. Both Prometheus Services publish
+# plain-HTTP design rule 2 LAN endpoints on 9090 (legacy exception); reloader 8080
+# stays principal-only for self-scrape. Policies are inert until captured.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: prometheus-ext-allow
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/instance: ext
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        ports: ["9090"]

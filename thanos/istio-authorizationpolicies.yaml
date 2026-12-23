@@ -4,7 +4,10 @@
 # ALLOW policy before or with enrollment. Principal rules cover internal app ports
 # (10901, 11211); PodCIDR ipBlocks cover only plaintext boundary/metrics ports
 # (9090, 19291, 10902, 8080, 9150) from unmeshed callers; no ipBlock on 10901/11211
-# and no 15008 (Istio matches inner workload ports). See
+# and no 15008 (Istio matches inner workload ports). The router's combined
+# ipBlock rule is split per port so a principal rule can admit prometheus-ext on
+# 19291 alone; Prometheus and otel-agent-trace-connector principals are pending
+# (added when each caller is captured). See
 # docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern".
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -49,7 +52,22 @@ spec:
         - operation:
             ports:
               - "19291"
+    - from:
+        - source:
+            ipBlocks:
+              - 192.168.224.0/20
+      to:
+        - operation:
+            ports:
               - "10902"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prometheus-ext
+      to:
+        - operation:
+            ports:
+              - "19291"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
