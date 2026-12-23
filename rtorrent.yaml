@@ -341,7 +341,7 @@ spec:
       # after reloader restarts the pod. The password never appears in
       # argv (piped to openssl's stdin).
       - name: rtorrent-init
-        image: ghcr.io/hotio/rflood:release-0.16.31@sha256:1f2b2f80b09fb4643d69d40a6018ee0d15684de049a0be3de3cbe4254663d941
+        image: ghcr.io/hotio/rflood:release-0.16.31@sha256:97876456f35c3fa5a93d6da19b19cbd161b3d31e5535b16ce5beeea5a0ce0480
         command:
         - sh
         - -c
@@ -476,7 +476,7 @@ spec:
         # version the VM runs — with Flood bundled and nginx serving
         # /RPC2. s6-overlay starts as root and drops to PUID/PGID (hotio),
         # so runAsUser is deliberately not set here.
-        image: ghcr.io/hotio/rflood:release-0.16.31@sha256:1f2b2f80b09fb4643d69d40a6018ee0d15684de049a0be3de3cbe4254663d941
+        image: ghcr.io/hotio/rflood:release-0.16.31@sha256:97876456f35c3fa5a93d6da19b19cbd161b3d31e5535b16ce5beeea5a0ce0480
         env:
         - name: PUID
           value: "1002"
