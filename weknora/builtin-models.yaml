@@ -95,6 +95,29 @@ data:
               extra_body:
                 reasoning:
                   effort: max
+      - id: bea0b97c-0536-4c41-98ea-26e875b4a617
+        type: KnowledgeQA
+        source: remote
+        name: deepseek/deepseek-v4.1-flash-1214
+        description: DeepSeek V4.1 Flash 1214 via OpenRouter (800k context, low reasoning, long-context summarization)
+        parameters:
+          base_url: https://openrouter.ai/api/v1
+          api_key: ${OPENROUTER_API_KEY}
+          provider: openrouter
+          context_window: 800000
+          max_output_tokens: 384000
+          supports_vision: true
+          spec:
+            reasoning: true
+            input:
+              - text
+              - image
+            context_window: 800000
+            max_output_tokens: 384000
+            compat:
+              extra_body:
+                reasoning:
+                  effort: low
       - id: edaa0f24-f751-49e8-8ab4-7c4daa5a3ea9
         type: VLLM
         source: remote
