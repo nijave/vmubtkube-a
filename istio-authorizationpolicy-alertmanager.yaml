@@ -1,0 +1,32 @@
+# Alertmanager is cluster-only (no LAN hostname). Both Prometheus instances
+# and Grafana's Alertmanager datasource call 9093; kp scrapes the
+# config-reloader metrics on 8080. 9094 gossip is not allowed: replicas=1,
+# and scaling >1 is a future exception.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: alertmanager-allow
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+      app.kubernetes.io/instance: prom-kp-alertmanager
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+        - cluster.local/ns/monitoring/sa/prometheus-ext
+        - cluster.local/ns/monitoring/sa/prom-grafana
+    to:
+    - operation:
+        ports: ["9093"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8080"]
