@@ -64,6 +64,19 @@ spec:
           port: 8081
         - protocol: TCP
           port: 8082
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 8081/8082 stay
+    # covered by the rule above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     # Kubelet probes hit the pod's own node via its link-local address; no
     # port restriction so the probe can also reach ambient sidecar ports.
     - from:
@@ -113,6 +126,19 @@ spec:
       ports:
         - protocol: TCP
           port: 9187
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 9187 stays covered
+    # by the rule above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     - from:
         - namespaceSelector:
             matchLabels:

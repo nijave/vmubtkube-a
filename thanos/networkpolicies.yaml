@@ -6,9 +6,11 @@
 # by a source selector, so a NetworkPolicy would violate the one-policy-layer rule.
 # The other seven remain transitional: their unmeshed Prometheus metrics scrape
 # ipBlock caller is narrowed by the monitoring selector (the router also needs its
-# PodCIDR remote-write path while its NetworkPolicy exists). Policies with meshed
-# callers allow HBONE outer 15008 from those callers plus 169.254.7.127/32 (kubelet
-# probe SNAT). Inner 10901/11211 stay in AuthorizationPolicy only; no egress rules.
+# PodCIDR remote-write path while its NetworkPolicy exists). Every policy here
+# also pre-stages an outer-only HBONE 15008 rule from monitoring Prometheus pods
+# (inert while Prometheus is unmeshed); policies with meshed callers allow HBONE
+# outer 15008 from those callers plus 169.254.7.127/32 (kubelet probe SNAT).
+# Inner 10901/11211 stay in AuthorizationPolicy only; no egress rules.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -99,6 +101,19 @@ spec:
       ports:
         - protocol: TCP
           port: 10902
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 10902 stays covered
+    # by the rules above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     - from:
         - ipBlock:
             cidr: 169.254.7.127/32
@@ -131,6 +146,19 @@ spec:
       ports:
         - protocol: TCP
           port: 10902
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 10902 stays covered
+    # by the rule above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     - from:
         - ipBlock:
             cidr: 169.254.7.127/32
@@ -161,6 +189,19 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 8080 stays covered
+    # by the rule above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     - from:
         - ipBlock:
             cidr: 169.254.7.127/32
@@ -212,6 +253,19 @@ spec:
       ports:
         - protocol: TCP
           port: 10902
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 10902 stays covered
+    # by the rules above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     - from:
         - ipBlock:
             cidr: 169.254.7.127/32
@@ -253,6 +307,19 @@ spec:
       ports:
         - protocol: TCP
           port: 9150
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 9150 stays covered
+    # by the rule above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     - from:
         - ipBlock:
             cidr: 169.254.7.127/32
@@ -296,6 +363,19 @@ spec:
       ports:
         - protocol: TCP
           port: 9150
+    # Pre-staged HBONE outer port for Prometheus scrapes after ambient capture
+    # (covers both ext and kp); inert while unmeshed. Inner 9150 stays covered
+    # by the rule above and the AuthorizationPolicy.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
     - from:
         - ipBlock:
             cidr: 169.254.7.127/32
