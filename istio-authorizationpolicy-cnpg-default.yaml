@@ -1,14 +1,10 @@
 # L4 allowlist for the CNPG default cluster. HBONE callers are authenticated
-# by SPIFFE principal. CNPG status (8000) is covered by the cnpg-manager
-# operator principal (operator is ambient-captured); the Prometheus metrics
-# principal (9187, prom-kp-prometheus) is pre-staged and takes effect once
-# prom-kp-prometheus is captured in ambient, while the cluster PodCIDR ipBlock
-# allowance remains for the unmeshed plaintext scrape, LAN callers, and
-# rollback. The source-specific CNPG NetworkPolicy restricts plaintext
-# pods. Port 5432 intentionally has no ipBlock rule, so plaintext DB clients
-# are rejected.
-# Inert while the CNPG pods are unmeshed: the selector already matches the
-# instance pods, but ztunnel enforces policy only for ambient-captured workloads.
+# by SPIFFE principal; all Phase 1 callers are captured, so every rule is
+# principal-only and no ipBlock/NetworkPolicy allowances remain. CNPG status
+# (8000) is covered by the cnpg-manager operator principal; Prometheus metrics
+# (9187) are covered by the prom-kp-prometheus principal. Port 5432 is
+# principal-only (no plaintext/ipBlock allowance), so plaintext DB clients are
+# rejected.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -41,20 +37,6 @@ spec:
     to:
     - operation:
         ports: ["8000"]
-  - from:
-    - source:
-        ipBlocks:
-        - 192.168.224.0/20
-    to:
-    - operation:
-        ports: ["8000"]
-  - from:
-    - source:
-        ipBlocks:
-        - 192.168.224.0/20
-    to:
-    - operation:
-        ports: ["9187"]
   - from:
     - source:
         principals:

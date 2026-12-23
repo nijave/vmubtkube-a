@@ -31,8 +31,8 @@ data:
 
     receivers:
       # Only the tier-1 gateway sends here, over plain gRPC inside the
-      # cluster (TLS for agents ends at the gateway; the NetworkPolicy below
-      # admits nothing else).
+      # cluster (TLS for agents ends at the gateway; the AuthorizationPolicy
+      # admits only the gateway principal).
       otlp:
         protocols:
           grpc:
@@ -316,65 +316,6 @@ spec:
       port: 4317
       targetPort: otlp-grpc
       protocol: TCP
----
-# Pod IPs are reachable from the LAN like Service IPs, so close tier 2 to
-# everything except the gateway (OTLP) and Prometheus (self-metrics). Kubelet
-# probes from the node are always allowed. This workload-owned policy is
-# deleted at retirement; the 15008 and link-local 13133 rules below are
-# pre-staged temporary allowances for the ambient capture and stay until then
-# so reverting the capture PR cannot strip them from still-captured replicas.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: otel-agent-trace-connector
-  namespace: monitoring
-spec:
-  podSelector:
-    matchLabels:
-      app: otel-agent-trace-connector
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: otel-agent-gateway
-      ports:
-        - protocol: TCP
-          port: 4317
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-      ports:
-        - protocol: TCP
-          port: 8888
-    # Pre-staged HBONE outer port from the tier-1 gateway and Prometheus
-    # (inert while the connector is unmeshed) and the kubelet-probe link-local
-    # health port; kept until retirement so capture rollback stays label-only.
-    - from:
-        - podSelector:
-            matchLabels:
-              app: otel-agent-gateway
-      ports:
-        - protocol: TCP
-          port: 15008
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: prometheus
-      ports:
-        - protocol: TCP
-          port: 15008
-    - from:
-        - ipBlock:
-            cidr: 169.254.7.127/32
-      ports:
-        - protocol: TCP
-          port: 13133
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

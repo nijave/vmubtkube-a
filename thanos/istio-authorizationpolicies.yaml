@@ -1,17 +1,13 @@
-# Thanos ALLOW AuthorizationPolicies (pre-staged, inert until ambient enrollment).
-# Mesh-wide default deny (AuthorizationPolicy/allow-nothing in istio-system) makes
-# every enrolled workload deny by default, so each Thanos workload needs its own
-# ALLOW policy before or with enrollment. Principal rules cover internal app ports
-# (10901, 11211); PodCIDR ipBlocks cover only plaintext boundary/metrics ports
-# (9090, 19291, 10902, 8080, 9150) from unmeshed callers; no ipBlock on 10901/11211
-# and no 15008 (Istio matches inner workload ports). The router's combined
-# ipBlock rule is split per port so a principal rule can admit prometheus-ext on
-# 19291 alone; prom-kp-prometheus is on every plaintext metrics port and
-# prom-grafana is on thanos-query 9090 for the captured Prometheus and Grafana
-# callers, and the otel-agent-trace-connector principal is pre-staged on the
-# router's 19291 ahead of the connector capture (all caller principals in this
-# file are pre-staged). The ipBlocks remain for the unmeshed/LAN callers and
-# rollback. See
+# Thanos ALLOW AuthorizationPolicies (all Phase 1 callers captured, principal
+# rules active). Mesh-wide default deny (AuthorizationPolicy/allow-nothing in
+# istio-system) makes every enrolled workload deny by default, so each Thanos
+# workload has its own ALLOW policy. No PodCIDR/ipBlocks or NetworkPolicy
+# allowances remain. All callers are principal-only, except thanos-query 9090,
+# which keeps a from-less design rule 2 open rule for LAN clients. Metrics,
+# admin and peer ports (10902, 8080, 9150) and the router's 19291 remote-write
+# are principal-only (the only external 19291 writer, the docker01 Prometheus,
+# was retired on 2026-12-23). No 15008 rules (Istio matches inner workload
+# ports). See
 # docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern".
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -26,11 +22,9 @@ spec:
       app.kubernetes.io/name: thanos-query
   action: ALLOW
   rules:
-    - from:
-        - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
+    # Design rule 2: LAN-open, from-less. LAN clients need no SPIFFE identity
+    # for the Thanos query frontend.
+    - to:
         - operation:
             ports:
               - "9090"
@@ -66,22 +60,6 @@ spec:
   rules:
     - from:
         - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "19291"
-    - from:
-        - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "10902"
-    - from:
-        - source:
             principals:
               - cluster.local/ns/monitoring/sa/prometheus-ext
       to:
@@ -104,8 +82,7 @@ spec:
         - operation:
             ports:
               - "10902"
-    # Pre-staged connector principal for the trace connector's Thanos
-    # remote-write; inert until the connector is captured in ambient.
+    # Trace connector's Thanos remote-write.
     - from:
         - source:
             principals:
@@ -138,14 +115,6 @@ spec:
               - "10901"
     - from:
         - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "10902"
-    - from:
-        - source:
             principals:
               - cluster.local/ns/monitoring/sa/prom-kp-prometheus
       to:
@@ -168,14 +137,6 @@ spec:
   rules:
     - from:
         - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "10902"
-    - from:
-        - source:
             principals:
               - cluster.local/ns/monitoring/sa/prom-kp-prometheus
       to:
@@ -194,14 +155,6 @@ spec:
       app.kubernetes.io/name: thanos-receive-controller
   action: ALLOW
   rules:
-    - from:
-        - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "8080"
     - from:
         - source:
             principals:
@@ -235,14 +188,6 @@ spec:
               - "10901"
     - from:
         - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "10902"
-    - from:
-        - source:
             principals:
               - cluster.local/ns/monitoring/sa/prom-kp-prometheus
       to:
@@ -272,14 +217,6 @@ spec:
               - "11211"
     - from:
         - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "9150"
-    - from:
-        - source:
             principals:
               - cluster.local/ns/monitoring/sa/prom-kp-prometheus
       to:
@@ -307,14 +244,6 @@ spec:
         - operation:
             ports:
               - "11211"
-    - from:
-        - source:
-            ipBlocks:
-              - 192.168.224.0/20
-      to:
-        - operation:
-            ports:
-              - "9150"
     - from:
         - source:
             principals:
