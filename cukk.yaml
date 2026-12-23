@@ -31,7 +31,7 @@ spec:
       containers:
         - name: operator
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/cukk
-          image: registry.apps.nickv.me/nijave/cukk:latest@sha256:ab835bda6cd4fa5120d8ce540693ab47527a11cd2bb596946d8c97444ce75d52
+          image: registry.apps.nickv.me/nijave/cukk:latest@sha256:45e6e3a86aa2142245be204c90a2cf1009c2e94c349de55c6757b4b1590dafb6
           imagePullPolicy: Always
           ports:
             - containerPort: 9090
