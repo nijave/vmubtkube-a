@@ -36,6 +36,9 @@ spec:
           repository: docker.io/otel/opentelemetry-collector-k8s
         enableConfigChecksumAnnotation: true
 
+        podLabels:
+          istio.io/dataplane-mode: ambient
+
         presets:
           logsCollection:
             enabled: true
