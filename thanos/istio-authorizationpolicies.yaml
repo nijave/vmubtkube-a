@@ -6,12 +6,12 @@
 # (9090, 19291, 10902, 8080, 9150) from unmeshed callers; no ipBlock on 10901/11211
 # and no 15008 (Istio matches inner workload ports). The router's combined
 # ipBlock rule is split per port so a principal rule can admit prometheus-ext on
-# 19291 alone; the prom-kp-prometheus principal is pre-staged on every plaintext
-# metrics port and takes effect once Prometheus is captured in ambient, while
-# the otel-agent-trace-connector principal remains pending (added when it is
-# captured). The prom-grafana principal is pre-staged on thanos-query 9090 for
-# Grafana's datasource once Grafana is captured. The ipBlocks remain for the
-# unmeshed/LAN callers and rollback. See
+# 19291 alone; prom-kp-prometheus is on every plaintext metrics port and
+# prom-grafana is on thanos-query 9090 for the captured Prometheus and Grafana
+# callers, and the otel-agent-trace-connector principal is pre-staged on the
+# router's 19291 ahead of the connector capture (all caller principals in this
+# file are pre-staged). The ipBlocks remain for the unmeshed/LAN callers and
+# rollback. See
 # docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern".
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -104,6 +104,16 @@ spec:
         - operation:
             ports:
               - "10902"
+    # Pre-staged connector principal for the trace connector's Thanos
+    # remote-write; inert until the connector is captured in ambient.
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/otel-agent-trace-connector
+      to:
+        - operation:
+            ports:
+              - "19291"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy

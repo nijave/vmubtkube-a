@@ -1,0 +1,21 @@
+# Logs DaemonSet is scraped by Prometheus on 8888; outbound to HyperDX is
+# passthrough until Phase 3.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: otel-logs-allow
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+      app.kubernetes.io/instance: otel-logs
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8888"]

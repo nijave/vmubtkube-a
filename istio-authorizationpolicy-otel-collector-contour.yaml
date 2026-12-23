@@ -1,0 +1,29 @@
+# Contour's in-namespace OTel collector receives only Envoy/authz OTLP on
+# 4317 and Prometheus scrape on 8888; no LAN port.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: otel-collector-allow
+  namespace: projectcontour
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+      app.kubernetes.io/instance: otel-collector
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/projectcontour/sa/envoy
+        - cluster.local/ns/projectcontour/sa/python-envoy-authz
+    to:
+    - operation:
+        ports: ["4317"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8888"]

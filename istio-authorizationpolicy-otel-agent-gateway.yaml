@@ -1,0 +1,23 @@
+# Gateway terminates TLS for external/LAN agents and unmeshed paseo. Rules:
+# 4317/4318 are design rule 2 open; 8888 is Prometheus metrics only.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: otel-agent-gateway-allow
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: otel-agent-gateway
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        ports: ["4317", "4318"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8888"]

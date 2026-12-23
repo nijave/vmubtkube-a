@@ -1,0 +1,25 @@
+# Central monitoring collector. 4317/4318 OTLP and 5140 TCP syslog
+# (Service 514 -> pod 5140) are LAN-serving design rule 2 open ports; 8888 metrics
+# is Prometheus-only. UDP syslog bypasses ztunnel.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: otel-collector-allow
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+      app.kubernetes.io/instance: otel-collector
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        ports: ["4317", "4318", "5140"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8888"]
