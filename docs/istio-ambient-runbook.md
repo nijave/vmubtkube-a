@@ -410,7 +410,7 @@ are in rows 25–33:
 | 22 | `kubectl port-forward` | `thanos-receive-ingestor-default-0` | `19291` | Kubelet/CRI bypass | Diagnostic `curl /api/v1/status/tsdb` returned HTTP 200 (2,178 bytes) despite no ingress allow rule; never add a permanent `19291` allow |
 | 23 | `thanos-store`/`thanos-compact`/ingestors; query/router/store/ingestors/compact; `thanos-receive-controller` | S3 `172.16.1.118:9001`; OTel collector `4317`; Kubernetes API | `9001`, `4317`, `443` | Unmeshed (egress) / open `4317` | **Updated 2026-12-23:** central OTel collector is captured, but its `4317` rule is design rule 2 from-less open, so Thanos OTel export still works; S3/API have no egress policy (controller token retained for API watches/writes to `ConfigMap/thanos-receive-generated`). |
 | 24 | — | no ingestor↔ingestor peer traffic; no query/router inbound gRPC `10901`; no production ingestor `19291` ingress | — | — | None observed at audit; no additional AuthorizationPolicy or `19291` allow rule needed |
-| 25 | `prom-kp-prometheus`; `prometheus-ext`; `prom-grafana` | Alertmanager; `prom-kp-prometheus` → config-reloader | `9093`; `8080` | HBONE | **New 2026-12-23:** `alertmanager-allow` principals `prom-kp-prometheus`, `prometheus-ext`, `prom-grafana` → `9093`, plus `prom-kp-prometheus` → `8080`. Alertmanager `activeAlertmanagers` lists all 4 Prometheus pods; Grafana Alertmanager datasource ConfigMap points to `http://prom-kp-alertmanager.monitoring:9093/` and policy contains `prom-grafana`; Grafana→Alertmanager live UI flow pending live verification (config/policy verified). |
+| 25 | `prom-kp-prometheus`; `prometheus-ext`; `prom-grafana` | Alertmanager; `prom-kp-prometheus` → config-reloader | `9093`; `8080` | HBONE | **New 2026-12-23:** `alertmanager-allow` principals `prom-kp-prometheus`, `prometheus-ext`, `prom-grafana` → `9093`, plus `prom-kp-prometheus` → `8080`. Alertmanager `activeAlertmanagers` lists all 4 Prometheus pods; Grafana Alertmanager datasource ConfigMap points to `http://prom-kp-alertmanager.monitoring:9093/` and policy contains `prom-grafana`; Grafana→Alertmanager verified live at 2026-12-23T16:00Z (section 9). |
 | 26 | `prom-kp-prometheus` | OTel metrics on gateway (2), connector (2), central collector, projectcontour collector, otel-logs (8); self reloader; CNPG/Immich/Thanos metrics | `8888`; `8080`; `9187`; `8081`/`8082`; `10902`/`8080`/`9150` | HBONE | **New 2026-12-23:** principal rules in each destination AP; all 14 OTel pods ambient and targets up, receiver/exporter traffic nonzero, no errors/denies; no `ipBlock`/NetworkPolicy remains. |
 | 27 | LAN clients / external agents | Prometheus kp/ext; Grafana; OTel gateway; central collector; `thanos-query`; CNPG operator webhook | `9090`; `3000`; `4317`/`4318`; `4317`/`4318`/`5140`; `9090`; `9443` | Plaintext / HBONE from-less open | **New 2026-12-23:** design rule 2 from-less rules (and design rule 3 CNPG admission-webhook exception). Audit LAN checks passed: Prometheus `/-/ready` on both endpoints, Grafana `/api/health`, gateway and central OTLP HTTP/2 `415`, syslog TCP connect; Task 16 LAN test 20/20 requests to `thanos-query` ClusterIP `9090` succeeded. |
 | 28 | `thanos-store`/`thanos-compact`/ingestors/`thanos-receive-controller` | central OTel collector; S3; Kubernetes API | `4317`; `9001`; `443` | HBONE/open or unmeshed egress | **Updated 2026-12-23:** central collector captured but `4317` remains design rule 2 from-less open; S3/API remain outbound with no egress policy; projectcontour collector traces accepted/exported and otel-logs 8/8 up/exporting. |
@@ -964,6 +964,33 @@ Full uninstall (only after every enrollment is reverted):
   memory above `400Mi` (80% of `512Mi`), or sustained CFS throttling. Do not
   remove the DaemonSets; ambient requires CNI + ztunnel on every node hosting
   enrolled pods.
+- **ztunnel upgrades.** Any change to the ztunnel pod template, including an
+  automatically merged Istio patch, replaces ztunnel on every node.
+  - *What happens now:* the DaemonSet uses `maxSurge: 1` and
+    `maxUnavailable: 0`, so the new ztunnel is Ready before the old one stops.
+    The old one then lets existing connections finish. ztunnel 1.32 takes the
+    30s `terminationGracePeriodSeconds`, keeps 5s in reserve, and closes
+    whatever is still open after 25s.
+  - *What gets cut:* long-lived connections. From 05:46Z to about 15:40Z on
+    2026-12-23, ztunnel logged 3,740 completed inbound connections. 705 lasted
+    over 30s, 355 over 15m, 106 over 1h and 20 over 2h. Connections still open
+    were not counted. The longest-lived were OTel, Valkey, Postgres and Thanos
+    gRPC.
+  - *Planned mitigation:* raise the chart's `terminationGracePeriodSeconds`,
+    starting at 900. Connections that end within the window then finish
+    normally. Persistent pools are still cut at the end, so their clients must
+    reconnect. Measure rollout time and node reboot time with the longer
+    value. The rollout that applies it still drains with the old 30s value.
+  - *Planned CI checks:* these fail the PR, so the merge queue blocks it.
+    1. Render the base and PR manifests. Fail if a workload loses its ambient
+       label, a policy principal names a ServiceAccount that does not exist,
+       a policy gains an `ipBlock`, or the four Istio charts differ in version.
+    2. When an Istio chart or its values change, install the base version in a
+       disposable cluster with the repository's values and default deny. Then
+       upgrade to the PR version under load. Fail if a new connection fails, a
+       connection shorter than the drain window is cut, an allowed caller is
+       denied, or a denied caller gets through. This needs a runner that can
+       host a nested cluster, which the current pipeline does not set up.
 - **Prometheus rollout transient.** During rolling capture an old unmeshed
   Prometheus replica scraping a newly captured pod's `8080` reloader port can
   be briefly denied (and principal-only scrape ports can gap similarly) while
@@ -1948,17 +1975,16 @@ from `192.168.231.192` to router `19291` and no other denies.
   `/-/ready`; Grafana `/api/health`; gateway and central OTLP HTTP/2 `415`;
   syslog TCP connect. Grafana Alertmanager datasource ConfigMap points to
   `http://prom-kp-alertmanager.monitoring:9093/` and `alertmanager-allow`
-  contains `prom-grafana`; **Grafana→Alertmanager live UI flow was not
-  observed in the audit and is explicitly pending live UI verification
-  (config/policy verified)**.
+  contains `prom-grafana`. **Grafana→Alertmanager verified at
+  2026-12-23T16:00Z**, after the audit: alerts, alert groups, silences and
+  status all returned HTTP 200 through Grafana's Alertmanager datasource API,
+  and ztunnel recorded the `prom-grafana` connections as `mutual_tls`.
 - Flows verified: `prom-kp-prometheus` HBONE to CNPG/Immich/Thanos/
   Alertmanager/OTel; Grafana→`thanos-query` and health; Alertmanager lists all
   4 Prometheus `activeAlertmanagers`; OTel all 14 pods ambient (gateway 2,
   connector 2, central 1, projectcontour 1, otel-logs 8) with targets up,
   receiver/exporter traffic nonzero, no errors/denies; projectcontour
-  collector traces accepted/exported; `otel-logs` 8/8 up and exporting. Idle
-  flows (for example the Grafana→Alertmanager UI) are marked pending above,
-  not claimed as verified.
+  collector traces accepted/exported; `otel-logs` 8/8 up and exporting.
 - ztunnel: DaemonSet 8/8 Ready, 0 restarts; CPU max 0.135 cores (limit 500m),
   memory max 62.6Mi (limit 512Mi); low background CFS throttling at 10m:
   `8z55g` 0.043, `g9mzw` 0.003, `skdq8` 0.002 periods/s (5m
@@ -2063,7 +2089,12 @@ kubectl -n monitoring get authorizationpolicy alertmanager-allow -o yaml | grep 
    Phase 3 namespaces; then tighten central/OTel egress policy.
 4. Phase 2 handoff: enroll WeKnora Postgres with its own SA; switch `immich`,
    `weknora`, `thanos` to namespace labels; keep `default` pod-level.
-5. Complete the Grafana→Alertmanager live UI verification (config/policy
-   verified in this audit; live flow still pending).
+5. Reduce the effect of ztunnel upgrades and test them in CI (section 6,
+   "ztunnel upgrades").
 6. Keep existing Phase 0 parked minors and optional drain observability parked
    as recorded in the high-level plan.
+7. Alert on `prometheus-ext` remote-write failures. The `PrometheusRemote*`
+   alerts select `job="prom-kp-prometheus"`, and no `prometheus-ext` rule
+   covers its own writes to Thanos. Cover lag as well as failures: both
+   instances set `sampleAgeLimit: 5m`, and samples that age out while
+   Prometheus retries count as `dropped{reason="too_old"}`, not as failed.

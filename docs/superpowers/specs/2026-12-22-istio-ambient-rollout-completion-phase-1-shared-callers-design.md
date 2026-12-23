@@ -1,6 +1,6 @@
 # Istio ambient roll-out completion — Phase 1 shared callers design
 
-Date: 2026-12-22. Status: proposed.
+Date: 2026-12-22. Status: implemented (2026-12-23).
 
 Builds on
 [`2026-12-22-istio-ambient-rollout-completion-design.md`](2026-12-22-istio-ambient-rollout-completion-design.md)
