@@ -67,6 +67,11 @@ spec:
               secretKeyRef:
                 name: clickhouse-grafana-credentials
                 key: password
+          # Capture only the Grafana pod into Istio ambient mesh; this changes
+          # nothing else — keep the existing ServiceAccount (prom-grafana),
+          # automount, Service, TLS, sidecars, and datasources untouched.
+          podLabels:
+            istio.io/dataplane-mode: ambient
           env:
             GF_TRACING_OPENTELEMETRY_OTLP_ADDRESS: otel-collector.k8s.somemissing.info:4317
             GF_TRACING_OPENTELEMETRY_OTLP_PROPAGATION: w3c
