@@ -122,7 +122,9 @@ policy on this cluster.
      NetworkPolicy is the only way to restrict its ports. Inbound HBONE from
      meshed callers is still policy-checked by ztunnel, so these workloads
      carry an allow-all `AuthorizationPolicy` (one empty rule) to stay
-     reachable under the mesh-wide default deny.
+     reachable under the mesh-wide default deny. If meshed callers use HBONE,
+     the NetworkPolicy must also allow outer TCP `15008` (from-all is
+     acceptable; ztunnel still enforces the AuthorizationPolicy inner port).
 5. **Order for moving a workload off NetworkPolicy:** enroll every caller,
    then make the `AuthorizationPolicy` principal-only (no `ipBlocks`), then
    delete the NetworkPolicy. Never delete the NetworkPolicy while an

@@ -13,11 +13,16 @@
 # The two policies below remain because the NetworkPolicy is their only policy:
 #
 #   weknora-frontend  8443 from anywhere (LAN clients reach the ClusterIP
-#                     directly). It bypasses ztunnel inbound capture
-#                     (ambient.istio.io/bypass-inbound-capture annotation in
-#                     weknora/frontend.yaml), so it sits outside ambient
-#                     identity enforcement; its from-all 8443 rule also covers
-#                     its kubelet probes.
+#                     directly; its from-all 8443 rule also covers its kubelet
+#                     probes) plus 15008 from anywhere for meshed HBONE
+#                     callers (e.g. Paseo). It bypasses ztunnel inbound
+#                     capture (ambient.istio.io/bypass-inbound-capture
+#                     annotation in weknora/frontend.yaml), so the plaintext
+#                     8443 path sits outside ambient identity enforcement.
+#                     Meshed callers reach it over HBONE on the outer port
+#                     15008, which Calico must admit at the NetworkPolicy
+#                     layer; ztunnel still enforces the inner-port (8443)
+#                     AuthorizationPolicy weknora-frontend-allow-all.
 #   weknora-postgres  the CNPG Cluster is unmeshed: 5432 from app and the
 #                     CNPG operator, 8000 from the operator (instance status
 #                     API), 9187 from Prometheus in monitoring.
@@ -41,6 +46,11 @@ spec:
     - ports:
         - protocol: TCP
           port: 8443
+    # Outer HBONE port for meshed callers (Calico only sees 15008 on the
+    # wire); ztunnel still enforces the inner-port AuthorizationPolicy.
+    - ports:
+        - protocol: TCP
+          port: 15008
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
