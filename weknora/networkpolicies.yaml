@@ -2,18 +2,22 @@
 # namespace of this repository.
 #
 # Ambient-enrolled pods (pod label istio.io/dataplane-mode: ambient): frontend,
-# app, docreader and valkey. The CNPG Cluster is still unmeshed today (app ->
-# postgres remains plaintext with the source IP preserved); in Phase 2 the
-# weknora namespace label (Task 9) captures it too, after which meshed traffic
-# rides the outer HBONE port 15008 and kubelet probes are SNATed to
-# 169.254.7.127.
+# app, docreader and valkey, plus the CNPG Postgres captured by the namespace
+# label (Task 9). Meshed traffic rides the outer HBONE port 15008.
 #
 # app, docreader and valkey have no NetworkPolicy on purpose: they are governed
 # solely by weknora/istio-authorizationpolicies.yaml, and Calico sees only the
 # outer HBONE port 15008 for ambient traffic, so a NetworkPolicy would add
-# nothing the AuthorizationPolicy does not already enforce.
+# nothing the AuthorizationPolicy does not already enforce. The CNPG Postgres
+# is likewise AuthorizationPolicy-only: NetworkPolicy/weknora-postgres was
+# retired after the Postgres capture (Task 10), so the principal-only
+# AuthorizationPolicy weknora-postgres-allow is now its only ingress policy
+# layer. The temporary outer-only 15008 rule and the link-local
+# 169.254.7.127/32 -> 8000 kubelet-probe rule were deleted with it; after
+# retirement kubelet probes bypass ztunnel under the accepted link-local reach
+# risk.
 #
-# The two policies below remain because the NetworkPolicy is their only policy:
+# The one policy below remains as the boundary policy:
 #
 #   weknora-frontend  8443 from anywhere (LAN clients reach the ClusterIP
 #                     directly; its from-all 8443 rule also covers its kubelet
@@ -25,20 +29,9 @@
 #                     Meshed callers reach it over HBONE on the outer port
 #                     15008, which Calico must admit at the NetworkPolicy
 #                     layer; ztunnel still enforces the inner-port (8443)
-#                     AuthorizationPolicy weknora-frontend-allow-all.
-#   weknora-postgres  TRANSITIONAL for the Phase 2 Postgres capture: the CNPG
-#                     Cluster is still unmeshed, so the pre-capture inner rules
-#                     stay for rollback (5432 from app and the CNPG operator,
-#                     8000 from the operator for the instance status API, 9187
-#                     from Prometheus in monitoring), alongside the temporary
-#                     outer-only 15008 rule (app, docreader, CNPG self, CNPG
-#                     operator, monitoring Prometheus) and the separate
-#                     link-local 169.254.7.127/32 -> 8000 kubelet-probe rule.
-#                     Once the Postgres is captured and flows/probes are
-#                     verified, this whole NetworkPolicy is deleted and the
-#                     principal-only AuthorizationPolicy weknora-postgres-allow
-#                     becomes the only Postgres ingress control.
-#                     weknora-frontend stays as the boundary policy.
+#                     AuthorizationPolicy weknora-frontend-allow-all. Keep
+#                     this from-all 8443/probe rule and the frontend
+#                     annotation/allow-all AuthorizationPolicy.
 #
 # Calico always allows traffic from a node to its own pods (same reliance as
 # nats-networkpolicy.yaml).
@@ -64,88 +57,3 @@ spec:
     - ports:
         - protocol: TCP
           port: 15008
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: weknora-postgres
-  namespace: weknora
-spec:
-  podSelector:
-    matchLabels:
-      cnpg.io/cluster: weknora
-  policyTypes:
-    - Ingress
-  ingress:
-    # Temporary outer-only HBONE rule for the Phase 2 Postgres capture: Calico
-    # only sees 15008 on the wire for ambient traffic from the meshed app,
-    # docreader, CNPG operator and Prometheus pods. Outer-only: ztunnel
-    # enforces the inner ports via weknora-postgres-allow.
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: weknora
-              app.kubernetes.io/instance: weknora
-              app.kubernetes.io/component: app
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: weknora
-              app.kubernetes.io/instance: weknora
-              app.kubernetes.io/component: docreader
-        - podSelector:
-            matchLabels:
-              cnpg.io/cluster: weknora
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: cnpg-system
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: cloudnative-pg
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: prometheus
-      ports:
-        - protocol: TCP
-          port: 15008
-    # Kubelet health probes are SNATed to 169.254.7.127 after ambient capture;
-    # while this transitional NetworkPolicy still selects the Postgres pods,
-    # this separate rule is required for probes on the CNPG status port 8000
-    # (runbook pattern rule 4b). Delete this rule with the whole NetworkPolicy
-    # after capture and flow verification.
-    - from:
-        - ipBlock:
-            cidr: 169.254.7.127/32
-      ports:
-        - protocol: TCP
-          port: 8000
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: weknora
-              app.kubernetes.io/instance: weknora
-              app.kubernetes.io/component: app
-      ports:
-        - protocol: TCP
-          port: 5432
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: cnpg-system
-      ports:
-        - protocol: TCP
-          port: 5432
-        - protocol: TCP
-          port: 8000
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: prometheus
-      ports:
-        - protocol: TCP
-          port: 9187
