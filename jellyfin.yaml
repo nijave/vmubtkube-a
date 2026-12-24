@@ -126,13 +126,37 @@ spec:
         app.kubernetes.io/component: jellyfin-server
         app.kubernetes.io/name: jellyfin
     spec:
-      hostNetwork: true  # required for DLNA
       securityContext:
         seccompProfile:
           type: RuntimeDefault
         runAsUser: 1009
         runAsGroup: 1001
         supplementalGroups: [992]  # render group on the Intel iGPU nodes (a20-a23)
+      initContainers:
+      # CUBIC collapses on the ~47ms VPN path to remote clients. These sysctls
+      # are per network namespace, so setting them here leaves the node's NFS and
+      # iSCSI connections alone. Needs tcp_bbr loaded on the node
+      # (/etc/modules-load.d/bbr.conf).
+      - name: enable-bbr
+        # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/jellyfin
+        image: registry.apps.nickv.me/nijave/jellyfin:v12.4.0-fork
+        command:
+        - sh
+        - -c
+        - |
+          set -e
+          echo bbr > /proc/sys/net/ipv4/tcp_congestion_control
+          echo 0 > /proc/sys/net/ipv4/tcp_slow_start_after_idle
+        securityContext:
+          privileged: true
+          runAsUser: 0
+        resources:
+          requests:
+            cpu: 5m
+            memory: 8Mi
+          limits:
+            cpu: 50m
+            memory: 32Mi
       containers:
       - name: jellyfin
         # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/jellyfin
@@ -156,12 +180,6 @@ spec:
         - containerPort: 8920
           name: https
           protocol: TCP
-        - containerPort: 7359
-          name: discovery
-          protocol: UDP
-        - containerPort: 1900
-          name: dlna
-          protocol: UDP
         startupProbe:
           tcpSocket:
             port: http
