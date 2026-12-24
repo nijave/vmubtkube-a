@@ -110,14 +110,12 @@ spec:
               # convention.
               cpu: null
               memory: 2Gi
-          # Pod-level ambient enrollment; CNPG stays unmeshed.
-          podLabels:
-            istio.io/dataplane-mode: ambient
+          # Ambient capture comes from the namespace weknora label
+          # (istio.io/dataplane-mode: ambient); no pod-level enrollment needed.
+          # The CNPG Postgres is captured the same way and has its dedicated
+          # ServiceAccount weknora-postgres.
         docreader:
           enabled: true
-          # Pod-level ambient enrollment.
-          podLabels:
-            istio.io/dataplane-mode: ambient
           resources:
             requests:
               cpu: 100m

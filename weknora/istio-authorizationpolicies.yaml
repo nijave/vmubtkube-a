@@ -9,13 +9,13 @@
 # trustworthy source identity; NetworkPolicy/weknora-frontend in
 # weknora/networkpolicies.yaml is its only restriction.
 #
-# Phase 2 capture: after the weknora namespace label lands (Task 9), all five
-# WeKnora workloads (app, docreader, valkey, frontend, CNPG Postgres) will be
-# captured into ambient. The Postgres then has its dedicated ServiceAccount
+# Capture: the weknora namespace label (Task 9) has captured all five WeKnora
+# workloads (app, docreader, valkey, frontend, CNPG Postgres) into ambient.
+# The Postgres has its dedicated ServiceAccount
 # weknora-postgres (automountServiceAccountToken: false), while app and
 # docreader share the chart ServiceAccount weknora; weknora-postgres-allow
-# below is principal-only and inert until that capture. After the capture
-# retires NetworkPolicy/weknora-postgres, no ipBlock or paired outer-port
+# below is principal-only and active. The capture retired
+# NetworkPolicy/weknora-postgres, so no ipBlock or paired outer-port
 # 15008 NetworkPolicy allowance remains: this policy is the Postgres ingress
 # control. No PeerAuthentication or RequestAuthentication is added.
 #
@@ -109,10 +109,11 @@ spec:
         ports: ["8443"]
 ---
 # L4 ztunnel ALLOW policy for the WeKnora CNPG Postgres instance. The app and
-# docreader share SA weknora; the Postgres has its own SA weknora-postgres. This
-# policy activates when the weknora namespace label captures the Postgres in
-# Task 9; while the Postgres remains unmeshed it is inert. No ipBlock or
-# NetworkPolicy allowance remains after retirement. Port 5432 is principal-only.
+# docreader share SA weknora; the Postgres has its own SA weknora-postgres. The
+# weknora namespace label (Task 9) captures the Postgres into ambient, and the
+# retirement of NetworkPolicy/weknora-postgres (Task 10) left no ipBlock or
+# NetworkPolicy allowance behind: this policy is the Postgres ingress control.
+# Port 5432 is principal-only.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

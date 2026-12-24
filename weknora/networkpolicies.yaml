@@ -1,9 +1,10 @@
 # Ingress policies for namespace weknora. Egress stays open, as in every
 # namespace of this repository.
 #
-# Ambient-enrolled pods (pod label istio.io/dataplane-mode: ambient): frontend,
-# app, docreader and valkey, plus the CNPG Postgres captured by the namespace
-# label (Task 9). Meshed traffic rides the outer HBONE port 15008.
+# All five WeKnora workloads (frontend, app, docreader, valkey and the CNPG
+# Postgres) are captured into ambient by the weknora namespace label
+# (istio.io/dataplane-mode: ambient); no pod-level labels remain. Meshed
+# traffic rides the outer HBONE port 15008.
 #
 # app, docreader and valkey have no NetworkPolicy on purpose: they are governed
 # solely by weknora/istio-authorizationpolicies.yaml, and Calico sees only the
