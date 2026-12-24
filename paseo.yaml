@@ -383,6 +383,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: paseo
+        istio.io/dataplane-mode: ambient
     spec:
       serviceAccountName: paseo
       automountServiceAccountToken: false
