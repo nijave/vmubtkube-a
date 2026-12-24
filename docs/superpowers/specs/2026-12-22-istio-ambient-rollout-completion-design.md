@@ -1,7 +1,8 @@
 # Istio ambient roll-out completion: high-level design
 
-Date: 2026-12-22. Status: in progress. Phases 0 and 1 are complete
-(2026-12-23); Phase 2 is next.
+Date: 2026-12-22. Status: in progress. Phases 0–2 are complete (2026-12-24;
+Phase 2's record is in its spec and in `docs/istio-ambient-runbook.md`
+section 10); Phase 3 is next.
 
 This document sets the end state, the rules for deciding what joins the mesh,
 and the order of work. The level stays high on purpose: each phase gets its

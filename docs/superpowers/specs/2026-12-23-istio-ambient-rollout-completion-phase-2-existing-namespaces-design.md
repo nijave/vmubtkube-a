@@ -1,6 +1,10 @@
 # Istio ambient roll-out completion — Phase 2 existing namespaces design
 
-Date: 2026-12-23. Status: proposed.
+Date: 2026-12-23. Status: implemented (2026-12-24). Final state and audit
+record: `docs/istio-ambient-runbook.md` section 10 (final read-only audit
+2026-12-24T05:20Z); final AuthorizationPolicy count 33 — the planned 32 plus
+the unrelated `default/paseo-allow` added by a Paseo PR merged after this
+plan's baseline.
 
 Builds on
 [`2026-12-22-istio-ambient-rollout-completion-design.md`](2026-12-22-istio-ambient-rollout-completion-design.md)
