@@ -77,12 +77,11 @@ resource "minio_s3_bucket_lifecycle" "replicated" {
 
       dynamic "expiration" {
         for_each = (
-          rule.value.delete_marker_cleanup ? [{ marker = true }] :
-          rule.value.expiration_days == null ? [] : [{ days = rule.value.expiration_days }]
-        )
+          rule.value.delete_marker_cleanup || rule.value.expiration_days != null
+        ) ? [1] : []
         content {
-          expired_object_delete_marker = lookup(expiration.value, "marker", null)
-          days                         = lookup(expiration.value, "days", null)
+          expired_object_delete_marker = rule.value.delete_marker_cleanup ? true : null
+          days                         = rule.value.delete_marker_cleanup ? null : rule.value.expiration_days
         }
       }
 
