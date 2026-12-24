@@ -2,8 +2,11 @@
 # namespace of this repository.
 #
 # Ambient-enrolled pods (pod label istio.io/dataplane-mode: ambient): frontend,
-# app, docreader and valkey. The CNPG Cluster stays unmeshed, so app -> postgres
-# remains unmeshed plaintext with the source IP preserved.
+# app, docreader and valkey. The CNPG Cluster is still unmeshed today (app ->
+# postgres remains plaintext with the source IP preserved); in Phase 2 the
+# weknora namespace label (Task 9) captures it too, after which meshed traffic
+# rides the outer HBONE port 15008 and kubelet probes are SNATed to
+# 169.254.7.127.
 #
 # app, docreader and valkey have no NetworkPolicy on purpose: they are governed
 # solely by weknora/istio-authorizationpolicies.yaml, and Calico sees only the
@@ -23,9 +26,19 @@
 #                     15008, which Calico must admit at the NetworkPolicy
 #                     layer; ztunnel still enforces the inner-port (8443)
 #                     AuthorizationPolicy weknora-frontend-allow-all.
-#   weknora-postgres  the CNPG Cluster is unmeshed: 5432 from app and the
-#                     CNPG operator, 8000 from the operator (instance status
-#                     API), 9187 from Prometheus in monitoring.
+#   weknora-postgres  TRANSITIONAL for the Phase 2 Postgres capture: the CNPG
+#                     Cluster is still unmeshed, so the pre-capture inner rules
+#                     stay for rollback (5432 from app and the CNPG operator,
+#                     8000 from the operator for the instance status API, 9187
+#                     from Prometheus in monitoring), alongside the temporary
+#                     outer-only 15008 rule (app, docreader, CNPG self, CNPG
+#                     operator, monitoring Prometheus) and the separate
+#                     link-local 169.254.7.127/32 -> 8000 kubelet-probe rule.
+#                     Once the Postgres is captured and flows/probes are
+#                     verified, this whole NetworkPolicy is deleted and the
+#                     principal-only AuthorizationPolicy weknora-postgres-allow
+#                     becomes the only Postgres ingress control.
+#                     weknora-frontend stays as the boundary policy.
 #
 # Calico always allows traffic from a node to its own pods (same reliance as
 # nats-networkpolicy.yaml).
@@ -64,6 +77,50 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    # Temporary outer-only HBONE rule for the Phase 2 Postgres capture: Calico
+    # only sees 15008 on the wire for ambient traffic from the meshed app,
+    # docreader, CNPG operator and Prometheus pods. Outer-only: ztunnel
+    # enforces the inner ports via weknora-postgres-allow.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: weknora
+              app.kubernetes.io/instance: weknora
+              app.kubernetes.io/component: app
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: weknora
+              app.kubernetes.io/instance: weknora
+              app.kubernetes.io/component: docreader
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: weknora
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 15008
+    # Kubelet health probes are SNATed to 169.254.7.127 after ambient capture;
+    # while this transitional NetworkPolicy still selects the Postgres pods,
+    # this separate rule is required for probes on the CNPG status port 8000
+    # (runbook pattern rule 4b). Delete this rule with the whole NetworkPolicy
+    # after capture and flow verification.
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 8000
     - from:
         - podSelector:
             matchLabels:
