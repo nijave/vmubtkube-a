@@ -39,13 +39,10 @@ helm template rustfs-config rustfs-config --namespace rustfs > "$TMP/rendered.ya
 mkdir -p "$TMP/tofu" "$TMP/tofu-vmubthh01"
 for pair in rustfs-config-tofu-config:tofu rustfs-vmubthh01-config-tofu-config:tofu-vmubthh01; do
   cm=${pair%%:*}; dir=${pair#*:}
-  yq -r --arg cm "$cm" \
-    'select(.kind == "ConfigMap" and .metadata.name == $cm) | .data | to_entries[] | @base64' \
-    "$TMP/rendered.yaml" |
-    while read -r entry; do
-      key=$(printf '%s' "$entry" | base64 -d | jq -r '.key')
-      printf '%s' "$entry" | base64 -d | jq -r '.value' > "$TMP/$dir/$key"
-    done
+  keys=$(yq -r "select(.kind == \"ConfigMap\" and .metadata.name == \"$cm\") | .data | keys | .[]" "$TMP/rendered.yaml")
+  for key in $keys; do
+    yq -r "select(.kind == \"ConfigMap\" and .metadata.name == \"$cm\") | .data[\"$key\"]" "$TMP/rendered.yaml" > "$TMP/$dir/$key"
+  done
 done
 ( cd "$TMP/tofu" && tofu init -backend=false -lockfile=readonly && tofu validate && tofu fmt -check -recursive )
 ( cd "$TMP/tofu-vmubthh01" && tofu init -backend=false -lockfile=readonly && tofu validate && tofu fmt -check -recursive )
