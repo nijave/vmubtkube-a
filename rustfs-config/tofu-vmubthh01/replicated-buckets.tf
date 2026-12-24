@@ -117,6 +117,7 @@ resource "minio_iam_policy" "replication_target" {
         Effect = "Allow"
         Action = [
           "s3:ListBucket",
+          "s3:ListBucketVersions",
           "s3:ListBucketMultipartUploads",
           "s3:GetBucketLocation",
           "s3:GetBucketVersioning",
@@ -139,6 +140,7 @@ resource "minio_iam_policy" "replication_target" {
           "s3:AbortMultipartUpload",
           "s3:ListMultipartUploadParts",
           "s3:DeleteObject",
+          "s3:DeleteObjectVersion",
           "s3:PutObjectRetention",
           "s3:PutObjectLegalHold",
           "s3:PutBucketObjectLockConfiguration",

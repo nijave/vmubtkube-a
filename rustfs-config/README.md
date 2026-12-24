@@ -63,6 +63,11 @@ versioning or replication. `sleep-results` is deliberately one of these.
   path-style, region `us-east-1`, health check `60s`),
   `existing_object_replication = true`, `delete_replication = false`,
   `delete_marker_replication = false`, and initial `resync_version = 1`.
+  `tofu/main.tf` pins `aminueza/minio` to `~> 3.38.6` (madmin-go v3) because
+  3.39+ (madmin-go v4) serializes an `insecureTLS` field on the remote target
+  that RustFS 1.1.0 rejects as unknown. Keep the pin until RustFS accepts the
+  v4 schema or the provider stops emitting that field (tracking issue:
+  https://github.com/rustfs/rustfs/issues/10932).
 - **Off-site target** (`tofu-vmubthh01/replicated-buckets.tf`):
   `minio_s3_bucket.replicated`, `minio_s3_bucket_versioning.replicated`, and
   `minio_s3_bucket_lifecycle.replicated` (abort rule plus any
@@ -76,8 +81,9 @@ versioning or replication. `sleep-results` is deliberately one of these.
 - **One target credential for all replicated buckets**:
   `random_password.replication_target`, IAM user `replication-target`, policy
   `consumer-replication-target` scoped only to
-  `minio_s3_bucket.replicated` (its list/get/put/replicate/delete actions come
-  from RustFS target validation; the rule disables delete propagation), and
+  `minio_s3_bucket.replicated` (bucket list/versions, object get/put/replicate
+  and version-delete actions as required by RustFS target checks and cleanup;
+  the rule itself disables delete propagation), and
   `kubernetes_secret_v1.replication_target` -> Secret
   `rustfs/s3-replication-target` with `AWS_ACCESS_KEY_ID`,
   `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL =
