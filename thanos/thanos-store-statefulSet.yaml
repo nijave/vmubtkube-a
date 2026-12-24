@@ -23,7 +23,6 @@ spec:
         app.kubernetes.io/instance: thanos-store
         app.kubernetes.io/name: thanos-store
         app.kubernetes.io/version: v0.42.5
-        istio.io/dataplane-mode: ambient
     spec:
       affinity:
         podAntiAffinity:
