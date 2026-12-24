@@ -143,12 +143,9 @@ spec:
   # sequentially.
   primaryUpdateMethod: switchover
 
-  # Enroll both CNPG instance pods in Istio ambient mode. CNPG inheritedMetadata
-  # labels are patched onto existing pods in place and are applied at creation to
-  # new pods; pods were recreated when enrolled so CNI captured them at creation.
-  inheritedMetadata:
-    labels:
-      istio.io/dataplane-mode: ambient
+  # Namespace immich carries the ambient dataplane-mode label, which provides
+  # capture for the CNPG instance pods; fresh pods do not need the inherited
+  # label, so inheritedMetadata is no longer set.
 
   # renovate: datasource=docker depName=ghcr.io/tensorchord/cloudnative-vectorchord
   imageName: ghcr.io/tensorchord/cloudnative-vectorchord:18-1.1.1
