@@ -17,7 +17,7 @@ terraform {
       # 3.38.x uses madmin-go v3; 3.39+ (madmin-go v4) serializes an
       # insecureTLS field on replication remote targets that RustFS 1.1.0
       # rejects as unknown. Keep this pin until RustFS accepts it.
-      version = "~> 3.38.6"
+      version = "~> 3.49.0"
     }
     random = {
       source  = "hashicorp/random"
