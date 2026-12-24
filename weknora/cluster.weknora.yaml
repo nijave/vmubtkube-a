@@ -26,6 +26,12 @@ spec:
   enablePDB: false
   primaryUpdateStrategy: unsupervised
 
+  # Dedicated workload identity for ambient AuthorizationPolicy. This field is
+  # immutable once set (do not remove in rollback without recreating the
+  # cluster). CNPG 1.31's createRoleBinding is create-only, so existing
+  # RoleBindings were pre-patched before this change.
+  serviceAccountName: weknora-postgres
+
   # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
   imageName: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
   postgresql:
