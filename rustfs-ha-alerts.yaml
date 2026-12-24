@@ -73,6 +73,21 @@ spec:
               Usable capacity is {{ $value | humanizePercentage }} full. Every
               byte stored costs two on the shared NAS pool; expand all four
               PVCs together or remove data.
+        - alert: RustfsReplicationBacklog
+          expr: >-
+            max by (namespace) (
+              rustfs_replication_average_queued_count{namespace="rustfs"}
+            ) > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: HA rustfs has a persisting replication backlog
+            description: >-
+              Replicated buckets on HA rustfs have had queued replication work
+              for over 30 minutes. sleep-recordings and sleep-private replicate
+              to vmubthh01; check the target's health and reachability, the
+              s3-replication-target credential and the rustfs pod logs.
         - alert: RustfsHAMetricsMissing
           expr: absent({__name__=~"rustfs_.*", namespace="rustfs"})
           for: 1h
