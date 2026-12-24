@@ -45,7 +45,7 @@ spec:
       - name: pg_search
         image:
           # renovate: datasource=docker depName=docker.io/paradedb/paradedb-extension
-          reference: docker.io/paradedb/paradedb-extension:0.28.3-19-trixie
+          reference: docker.io/paradedb/paradedb-extension:0.28.4-19-trixie
         extension_control_path: [share]
         dynamic_library_path: [lib]
         ld_library_path: [system]
@@ -128,7 +128,7 @@ spec:
     - name: pg_search
       ensure: present
       # renovate: datasource=docker depName=docker.io/paradedb/paradedb-extension
-      version: "0.28.3"
+      version: "0.28.4"
     - name: vector
       ensure: present
       # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/pgvector
