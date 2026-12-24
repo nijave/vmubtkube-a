@@ -57,5 +57,5 @@ spec:
             interval: 10s
             labels:
               release: prom
-        podLabels:
-          istio.io/dataplane-mode: ambient
+        # No podLabels: namespace `thanos` provides ambient intent
+        # (istio.io/dataplane-mode: ambient).
