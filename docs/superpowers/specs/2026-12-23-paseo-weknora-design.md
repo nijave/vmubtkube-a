@@ -70,7 +70,7 @@ reach its HTTP/WebSocket port.
 | Paseo identity | New `ServiceAccount/paseo` in `default`, set `serviceAccountName: paseo` on the Deployment, keep `automountServiceAccountToken: false`. |
 | Mesh enrollment | Pod-level label `istio.io/dataplane-mode: ambient` on the Paseo pod template; `default` namespace stays unlabeled. |
 | Paseo ingress policy | New `AuthorizationPolicy/paseo-allow` in `default`: ALLOW only source principal `cluster.local/ns/projectcontour/sa/envoy` to port `6767`. |
-| WeKnora policy | Keep the no-source open rule semantics of `weknora-frontend-allow-all` because port `8443` serves the LAN; narrow its rules from `{}` to a rule restricted to port `8443`. Paseo's HBONE request is allowed by this open rule; no Paseo-specific principal is needed and no WeKnora NetworkPolicy change is required. |
+| WeKnora policy | Keep the no-source open rule semantics of `weknora-frontend-allow-all` because port `8443` serves the LAN; narrow its rules from `{}` to a rule restricted to port `8443`. Paseo's HBONE request is allowed by this open rule; no Paseo-specific principal is needed. NetworkPolicy `weknora-frontend` must additionally allow outer TCP `15008` from all sources alongside the existing `8443` rule: Calico sees only the outer HBONE port on the wire, so without the `15008` rule meshed callers (Paseo) time out; ztunnel still enforces the inner-port (`8443`) AuthorizationPolicy. |
 | Other Istio policies | `otel-agent-gateway-allow` already opens `4317`/`4318`; Paseo OTLP over HBONE is allowed without change. SearXNG is unmeshed and has no Istio policy. Paseo has no ingress `NetworkPolicy`, so no temporary `15008` rule is needed. |
 | Rollout order | Provision endpoint/token and Bitwarden secret first; merge the `paseo-runner` bootstrap fix and wait for its image digest; merge Paseo MCP config, digest bump, ServiceAccount, and AuthorizationPolicies while Paseo is still unmeshed; verify MCP; then add the ambient label in a second capture change and verify mesh traffic. |
 | Rotation | Rotate through the WeKnora admin API, update Bitwarden, let `paseo-secrets` refresh and Reloader restart Paseo. Rotation invalidates the old token immediately and restarts Paseo (`Recreate`), interrupting active sessions. |
@@ -327,8 +327,11 @@ spec:
   `ambient.istio.io/bypass-inbound-capture: "true"`. Keep the no-source open
   rule so LAN plaintext and meshed HBONE callers (including Paseo) work, but
   narrow `weknora-frontend-allow-all` from an empty rule to `to: ports: ["8443"]`.
-  Existing NetworkPolicy `weknora-frontend` (ingress 8443) still covers the
-  frontend; no Paseo-specific WeKnora principal or network policy is added.
+  NetworkPolicy `weknora-frontend` must allow outer TCP `15008` from all
+  sources (a second from-all ingress rule alongside the existing `8443` rule):
+  for meshed HBONE traffic Calico only sees outer port `15008`, so the `8443`-only
+  policy drops it and MCP calls time out. No Paseo-specific WeKnora principal
+  is added; ztunnel still enforces the inner-port (`8443`) AuthorizationPolicy.
 - **OTel gateway**: `monitoring/otel-agent-gateway-allow` has an open rule on
   ports `4317`/`4318`; Paseo's OTLP export to `agents-otel` uses HBONE with
   source `cluster.local/ns/default/sa/paseo` and continues to work.
@@ -394,7 +397,9 @@ spec:
 3. No token literal (`mcp_...` or the Bitwarden value) appears in the repo,
    ConfigMap, or rendered manifests.
 4. `weknora-frontend-allow-all` contains a rule limited to port `8443` and no
-   source restriction; all other existing policies remain unchanged.
+   source restriction; `NetworkPolicy/weknora-frontend` ingress allows both
+   TCP `8443` and TCP `15008` (the `15008` rule from all sources); all other
+   existing policies remain unchanged.
 
 ### Post-merge
 
