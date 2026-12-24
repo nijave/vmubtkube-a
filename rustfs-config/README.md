@@ -26,8 +26,88 @@ The two `Job`/`CronJob` pairs in `templates/reconcile.yaml` share one pod
 spec through a Helm helper (`rustfs-config.reconcile.podSpec`), pinned with a
 checksum annotation of `templates/tofu-configmaps.yaml` so any config change
 rolls the pods. A `tofu/.terraform.lock.hcl` or `.tf` change, a
-`values.yaml` consumer change, or an image tag bump re-renders the Job and
-Argo re-runs the hook.
+`values.yaml` bucket or consumer change, or an image tag bump re-renders the
+Job and Argo re-runs the hook.
+
+## The bucket list (`values.yaml`)
+
+`values.yaml`'s top-level `buckets` map is the single place every in-cluster
+HA RustFS bucket is declared. The key is the bucket name. Entries are:
+
+```yaml
+buckets:
+  sleep-recordings:
+    replicate: true
+    targetLifecycle:
+      - prefix: snapshots/
+        expirationDays: 30
+        noncurrentDays: 1
+  sleep-private:
+    replicate: true
+  sleep-results: {}
+```
+
+`replicate` defaults to `false`: a plain entry creates just the cluster bucket
+and the standard `abort-unfinished-uploads` lifecycle rule (1 day), with no
+versioning or replication. `sleep-results` is deliberately one of these.
+
+`replicate: true` generates all of the following from that one entry:
+
+- **Cluster source** (`tofu/buckets.tf`): `minio_s3_bucket.managed`,
+  `minio_s3_bucket_versioning.managed` (`Enabled`), and a lifecycle rule
+  `expire-noncurrent-versions` (`noncurrent_version_expiration
+  noncurrent_days = 7` plus `expiration { expired_object_delete_marker = true
+  }`) next to the standard abort rule.
+- **Source replication**: `minio_s3_bucket_replication.managed` with one
+  whole-bucket rule to the same-named bucket on `vmubthh01.s.nickv.me` (HTTPS,
+  path-style, region `us-east-1`, health check `60s`),
+  `existing_object_replication = true`, `delete_replication = false`,
+  `delete_marker_replication = false`, and initial `resync_version = 1`.
+- **Off-site target** (`tofu-vmubthh01/replicated-buckets.tf`):
+  `minio_s3_bucket.replicated`, `minio_s3_bucket_versioning.replicated`, and
+  `minio_s3_bucket_lifecycle.replicated` (abort rule plus any
+  `targetLifecycle` rules). Each `targetLifecycle` entry
+  `{prefix, expirationDays, noncurrentDays}` renders `expire-<slug>` and
+  `cleanup-<slug>` rules restricted to that prefix; `sleep-recordings` gets
+  `expire-snapshots` (`expiration.days = 30` + `noncurrent_days = 1`) and
+  `cleanup-snapshots` (`expired_object_delete_marker = true`) under
+  `snapshots/`. `sleep-private` has no target expiry; old model versions stay
+  on `hh`.
+- **One target credential for all replicated buckets**:
+  `random_password.replication_target`, IAM user `replication-target`, policy
+  `consumer-replication-target` scoped only to
+  `minio_s3_bucket.replicated` (its list/get/put/replicate/delete actions come
+  from RustFS target validation; the rule disables delete propagation), and
+  `kubernetes_secret_v1.replication_target` -> Secret
+  `rustfs/s3-replication-target` with `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL =
+  https://vmubthh01.s.nickv.me`, `AWS_REGION = us-east-1`. The in-cluster
+  config reads that Secret through `data.kubernetes_secret_v1.replication_target`.
+  No new RBAC exists or is needed: both reconcilers already have Secret access
+  in namespace `rustfs` (`templates/rbac.yaml`).
+
+The chart embeds `buckets` as `buckets.json` into **both** ConfigMaps
+(`rustfs-config-tofu-config` and `rustfs-vmubthh01-config-tofu-config`) with
+`tofu/buckets.tf` and `tofu-vmubthh01/replicated-buckets.tf`; `buckets.json`
+is the only source of bucket names and replication settings. The existing
+`consumers` map below remains the single list for `hh`-only VolSync/CNPG
+buckets. A new replicated bucket is one `buckets` entry with `replicate: true`;
+no new user/Secret is needed. `replicate` buckets must not share names with
+`consumers` keys on `hh`.
+
+Cold start ordering: the off-site reconcile writes `s3-replication-target`
+only after the target buckets are versioned and the policy is attached; the
+in-cluster reconcile reads it. When both Sync-hook Jobs run together, the
+in-cluster Job may fail its data read until the off-site Job completes; its
+`backoffLimit: 8` retry and the staggered CronJobs (`:17` / `:37`) converge.
+When seeding manually, run `rustfs-vmubthh01-config-reconcile` first.
+
+The existing three sleep buckets and lifecycle resources moved from the old
+`sleep` Terraform names to the `managed` names through six `moved` blocks in
+`tofu/buckets.tf`; their state addresses change without recreating data.
+`force_destroy` remains false on both sides. Removing a bucket from `buckets`
+attempts to delete both its cluster bucket and its replicated `hh` target
+(stopping on non-empty buckets).
 
 ## The consumer list (`values.yaml`)
 
@@ -61,7 +141,8 @@ list of consumers. Each entry renders both:
   `volsync-restic-<resticSource>`.
 
 The in-cluster instance (`tofu/consumers.tf`) does not read the chart's
-consumer list; its `local.consumers` stays a hand-maintained map.
+consumer list; its `local.consumers` stays a hand-maintained map. In-cluster
+buckets are declared separately in the top-level `buckets` map above.
 
 ## Local validation
 
@@ -139,12 +220,14 @@ config.
 buckets or need rights per prefix gets a file of its own in `tofu/`, added to
 the `rustfs-config-tofu-config` ConfigMap in `templates/tofu-configmaps.yaml`,
 with the same resources and the same Secret shape: `tofu/sleep-analyzer.tf`
-(two buckets, three users, a lifecycle rule that aborts unfinished multipart
-uploads). Its Secrets carry no `BUCKET`.
+owns the sleep users, per-prefix policies and `s3-sleep-*` Secrets for buckets
+declared in `buckets`/`tofu/buckets.tf` (`minio_s3_bucket.managed[...]`). Its
+Secrets carry no `BUCKET`.
 
 The recipes below take the file's own addresses for it too:
-`random_password.sleep["<user>"]`, `minio_iam_user.sleep["<user>"]` and
-`minio_s3_bucket.sleep["<bucket>"]`.
+`random_password.sleep["<user>"]`, `minio_iam_user.sleep["<user>"]`,
+`minio_s3_bucket.managed["<bucket>"]` and
+`minio_s3_bucket_lifecycle.managed["<bucket>"]`.
 
 `sleep-analyzer/` binds the reconciler to a Role of its own rather than the
 ClusterRole of step 1: `create` on Secrets, and `get`, `update`, `patch`,
@@ -156,17 +239,19 @@ Secrets, its NATS client keys included, stay unreadable to the reconciler.
 ## Removing a consumer
 
 Delete its entry (`values.yaml` for vmubthh01, `local.consumers` in
-`tofu/consumers.tf` in-cluster). The next run deletes the user, policy and
-Secret, then the bucket if empty. A bucket that still holds objects stops the
-run with `bucket "<key>" is not empty` (`force_destroy` stays off) and the
-Job fails until one of these happens:
+`tofu/consumers.tf` in-cluster; a bucket in `buckets` is removed from
+`values.yaml`). The next run deletes the user, policy and Secret, then the
+bucket if empty. A bucket that still holds objects stops the run with
+`bucket "<key>" is not empty` (`force_destroy` stays off) and the Job fails
+until one of these happens:
 
 - Empty the bucket, and the next run deletes it.
 - Keep the data without management:
   `tofu state rm 'minio_s3_bucket.consumer["<key>"]'` from a one-off Job (see
-  `homelab-pki/README.md`, "Ad-hoc runs"). For a consumer with a file of its
-  own, the address is the file's: `minio_s3_bucket.sleep["<bucket>"]`, or
-  `minio_iam_user.sleep["<user>"]` for a user that holds an object.
+  `homelab-pki/README.md`, "Ad-hoc runs"). For a bucket declared in `buckets`,
+  the address is `minio_s3_bucket.managed["<bucket>"]` (and
+  `minio_s3_bucket_lifecycle.managed["<bucket>"]` for its lifecycle); for a
+  sleep user it remains `minio_iam_user.sleep["<user>"]`.
 
 Removing a vmubthh01 consumer entry also removes that namespace's RoleBindings,
 reader ServiceAccount and SecretStore, and the `s3-<key>` entries from both
@@ -190,12 +275,24 @@ the address is `random_password.sleep["<user>"]`; its Deployments carry
 `reloader.stakater.com/auto`, so Reloader restarts them (a LAN client such as
 the capture box still needs a restart of its own).
 
+For the replicated `hh` target credential, increment/replace
+`random_password.replication_target` in `tofu-vmubthh01/`; the Secret
+`rustfs/s3-replication-target` updates in the same run. The source replication
+rules store that target credential in bucket metadata, so re-apply the
+in-cluster config afterwards (`rustfs-config-reconcile` CronJob or a one-off
+Job) to update the remote target on every replicated source bucket.
+
 ## Off-site `vmubthh01` (`tofu-vmubthh01/`)
 
 `tofu-vmubthh01/` manages the off-site backup rustfs at
 `https://vmubthh01.s.nickv.me`. Its root keys come from Bitwarden
 (`volsync-restic-repo-id-1` / `volsync-restic-repo-secret-1`) via
 `ExternalSecret/rustfs-vmubthh01-root`.
+
+`replicated-buckets.tf` reads the same `buckets.json` and creates the
+same-named target buckets/versioning/lifecycle plus the `replication-target`
+user/policy and `s3-replication-target` Secret for every `buckets` entry with
+`replicate: true`. `buckets.tf`'s shared-root `local.buckets` remains empty.
 
 ### Adding a VolSync consumer (brand new)
 

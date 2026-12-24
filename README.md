@@ -158,7 +158,15 @@ secret).
 - **Capacity:** 4 × 250Gi zvols at `EC:2`, about 500Gi usable. Every byte
   stored costs two on the shared `midline` pool. The zvols are thin, so pool
   space is the real limit; `RustfsHACapacity` warns at 80% of usable.
-- **Not backed up.** NAS snapshots and replication skip the zvols. A consumer that needs a backup copies its bucket elsewhere.
+- **Backups.** NAS snapshots and replication still skip the zvols. The
+  `rustfs-config/values.yaml` `buckets` map is the single declaration of every
+  cluster bucket; `sleep-recordings` and `sleep-private` set `replicate: true`
+  and RustFS bucket replication copies their versions to the same-named
+  buckets on `vmubthh01` (`hh`), including objects that existed before the
+  rule, without propagating deletes. Source versioned buckets keep 7 days of
+  noncurrent versions; `hh` expires `sleep-recordings/snapshots/` after 30
+  days. `sleep-results` is deliberately not versioned or replicated; see
+  `rustfs-config/README.md`.
 - **LAN uploads (fixed 2026-11-28).** Uploads over about 64KB from LAN hosts
   to any ClusterIP used to stall about 52 seconds. LAN clients send through
   the router and replies return direct, and the router's automatic outbound
