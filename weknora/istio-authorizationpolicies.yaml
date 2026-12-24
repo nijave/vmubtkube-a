@@ -79,7 +79,9 @@ spec:
 ---
 # The frontend is a boundary workload (bypass-inbound-capture): plaintext
 # inbound from LAN clients skips ztunnel, but inbound HBONE from meshed callers
-# is still policy-checked. Allow all of it so the mesh-wide default deny
+# is still policy-checked. This rule has no source restriction, but it is
+# limited to the HTTPS port 8443 (LAN-serving and meshed HBONE callers
+# including Paseo) so the mesh-wide default deny
 # (istio-authorizationpolicy-mesh-default-deny.yaml) does not close the
 # frontend to meshed pods; nginx TLS and application login are its controls.
 apiVersion: security.istio.io/v1
@@ -95,4 +97,6 @@ spec:
       app.kubernetes.io/component: frontend
   action: ALLOW
   rules:
-  - {}
+  - to:
+    - operation:
+        ports: ["8443"]
