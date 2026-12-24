@@ -828,10 +828,14 @@ Full uninstall (only after every enrollment is reverted):
 - **`15008` and `169.254.7.127/32` rules matter only where a NetworkPolicy
   still exists.** After Phase 1 retirement, every Phase 1 transitional NP
   (including the trace connector's own NP) is deleted; only unrelated
-  unmeshed/boundary policies remain. There, keep `15008` on source-specific
-  rules — never a from-less/open `15008` rule — and allow
-  `169.254.7.127/32` for kubelet probes. A meshed workload with no
-  NetworkPolicy needs neither; its probes bypass ztunnel.
+  unmeshed/boundary policies remain. For unmeshed and source-restricted
+  policies, keep `15008` on source-specific rules and never add a
+  from-less/open `15008` rule. A boundary workload with an allow-all
+  AuthorizationPolicy (rule 4c) is the exception: its from-all `15008` rule
+  is equivalent to the plaintext from-all ports that policy already admits,
+  and ztunnel still enforces the allow-all AuthorizationPolicy on the inner
+  port. Allow `169.254.7.127/32` where kubelet probes need it. A meshed
+  workload with no NetworkPolicy needs neither; its probes bypass ztunnel.
 - **Link-local reach is broad after Phase 1 NP deletion (accepted risk).**
   Any host-network process on the same node can reach every port on the
   formerly-NP-selected pods through `169.254.7.127/32` and bypass ztunnel
