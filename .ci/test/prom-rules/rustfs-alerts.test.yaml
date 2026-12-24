@@ -26,6 +26,8 @@ tests:
         values: '1000e9+0x180'
       - series: 'rustfs_cluster_health_drives_offline_count{namespace="rustfs",exported_instance="10.0.0.1"}'
         values: '0+0x180'
+      - series: 'rustfs_replication_average_queued_count{namespace="rustfs",exported_instance="10.0.0.1"}'
+        values: '0+0x180'
       - series: 'kube_statefulset_status_replicas_ready{namespace="rustfs",statefulset="rustfs"}'
         values: '4+0x180'
     alert_rule_test:
@@ -37,6 +39,7 @@ tests:
       - {eval_time: 3h, alertname: RustfsHAWriteQuorumLost, exp_alerts: []}
       - {eval_time: 3h, alertname: RustfsHADriveOffline, exp_alerts: []}
       - {eval_time: 3h, alertname: RustfsHACapacity, exp_alerts: []}
+      - {eval_time: 3h, alertname: RustfsReplicationBacklog, exp_alerts: []}
 
   # The regression this file exists for: the CI cache is dead (no woodpecker
   # series at all) while the HA instance is healthy. Before the namespace
@@ -226,3 +229,21 @@ tests:
             exp_annotations:
               summary: HA rustfs has fewer than 4 ready pods
               description: "3 of 4 rustfs pods are ready. The service still reads and writes on 3, but a second loss stops writes. If a node is down for good, follow the failed-node procedure in README.md."
+
+  - name: HA replication backlog fires once across nodes
+    interval: 1m
+    input_series:
+      - series: 'rustfs_replication_average_queued_count{namespace="rustfs",rustfs_node="10.0.0.1"}'
+        values: '4+0x120'
+      - series: 'rustfs_replication_average_queued_count{namespace="rustfs",rustfs_node="10.0.0.2"}'
+        values: '4+0x120'
+      - series: 'rustfs_replication_average_queued_count{namespace="woodpecker",exported_job="rustfs-ci-cache"}'
+        values: '4+0x120'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: RustfsReplicationBacklog
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: rustfs}
+            exp_annotations:
+              summary: HA rustfs has a persisting replication backlog
+              description: "Replicated buckets on HA rustfs have had queued replication work for over 30 minutes. sleep-recordings and sleep-private replicate to vmubthh01; check the target's health and reachability, the s3-replication-target credential and the rustfs pod logs."

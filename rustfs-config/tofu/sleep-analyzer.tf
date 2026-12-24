@@ -1,7 +1,7 @@
-# sleep-analyzer (health/sleep, plan 4b): two buckets shared by three users.
-# local.consumers in consumers.tf gives one user one bucket with readwrite or
-# readonly rights; these users share buckets and have rights per prefix, so
-# they are declared here with the same resources and the same Secret shape.
+# sleep-analyzer (health/sleep, plan 4b): sleep users, per-prefix policies and
+# Secrets. Bucket and lifecycle resources live in buckets.tf and are generated
+# from the shared rustfs-config/values.yaml `buckets` map; this file keeps the
+# sleep-specific IAM users that share those buckets with rights per prefix.
 #
 #   sleep-capture  the capture box: read and write sleep-recordings, delete
 #                  under snapshots/ only
@@ -19,8 +19,8 @@
 #
 # Only the root key deletes under raw/ of sleep-recordings: once the box has
 # deleted a recording, raw/ holds the only copy. No lifecycle rule expires
-# anything; the one rule per bucket aborts multipart uploads that never
-# finished.
+# raw/ or manifests/; buckets.tf adds versioned cleanup only for the
+# replicated buckets.
 #
 # Secret s3-<user> goes to namespace sleep-analyzer, whose Role gives the
 # reconciler write access to the three names only (README.md, "A consumer with
@@ -28,11 +28,10 @@
 # the Secrets carry no BUCKET field.
 locals {
   sleep_namespace = "sleep-analyzer"
-  sleep_buckets   = toset(["sleep-recordings", "sleep-results", "sleep-private"])
 
-  sleep_recordings = "arn:aws:s3:::${minio_s3_bucket.sleep["sleep-recordings"].bucket}"
-  sleep_results    = "arn:aws:s3:::${minio_s3_bucket.sleep["sleep-results"].bucket}"
-  sleep_private    = "arn:aws:s3:::${minio_s3_bucket.sleep["sleep-private"].bucket}"
+  sleep_recordings = "arn:aws:s3:::${minio_s3_bucket.managed["sleep-recordings"].bucket}"
+  sleep_results    = "arn:aws:s3:::${minio_s3_bucket.managed["sleep-results"].bucket}"
+  sleep_private    = "arn:aws:s3:::${minio_s3_bucket.managed["sleep-private"].bucket}"
   sleep_list       = ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"]
   sleep_write      = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
 
@@ -60,24 +59,6 @@ locals {
       { Effect = "Allow", Action = local.sleep_list, Resource = [local.sleep_results] },
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${local.sleep_results}/*"] },
     ]
-  }
-}
-
-# force_destroy stays false, as for every consumer bucket.
-resource "minio_s3_bucket" "sleep" {
-  for_each = local.sleep_buckets
-  bucket   = each.key
-}
-
-resource "minio_s3_bucket_lifecycle" "sleep" {
-  for_each = minio_s3_bucket.sleep
-  bucket   = each.value.bucket
-
-  rule {
-    id = "abort-unfinished-uploads"
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 1
-    }
   }
 }
 
