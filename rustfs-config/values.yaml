@@ -1,3 +1,22 @@
+# Buckets on the in-cluster HA rustfs. The key is the bucket name. Optional:
+#   replicate: true - enable versioning and replicate the whole bucket to the
+#     same-named bucket on vmubthh01 through RustFS bucket replication. The
+#     target bucket, target versioning, target lifecycle, a generated
+#     replication-target user/policy and Secret rustfs/s3-replication-target
+#     are created from the same entry. Defaults to false.
+#   targetLifecycle: optional rules applied to the replicated target bucket
+#     only: list of {prefix, expirationDays, noncurrentDays}.
+buckets:
+  sleep-recordings:
+    replicate: true
+    targetLifecycle:
+      - prefix: snapshots/
+        expirationDays: 30
+        noncurrentDays: 1
+  sleep-private:
+    replicate: true
+  sleep-results: {}
+
 # The single list of vmubthh01 consumers. Each entry renders BOTH:
 #   - the OpenTofu consumer map (templates/tofu-configmaps.yaml embeds it as
 #     volsync-consumers.json, read by tofu-vmubthh01/consumers.tf), and
