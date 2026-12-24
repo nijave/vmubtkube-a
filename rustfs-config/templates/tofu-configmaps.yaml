@@ -37,6 +37,8 @@ data:
 {{ .Files.Get "tofu-vmubthh01/buckets.tf" | indent 4 }}
   consumers.tf: |
 {{ .Files.Get "tofu-vmubthh01/consumers.tf" | indent 4 }}
+  replicated-buckets.tf: |
+{{ .Files.Get "tofu-vmubthh01/replicated-buckets.tf" | indent 4 }}
   buckets.json: |
 {{ .Values.buckets | toJson | indent 4 }}
   .terraform.lock.hcl: |

@@ -47,6 +47,43 @@ resource "minio_s3_bucket_lifecycle" "managed" {
   }
 }
 
+data "kubernetes_secret_v1" "replication_target" {
+  count = length(local.replicated_buckets) > 0 ? 1 : 0
+
+  metadata {
+    name      = "s3-replication-target"
+    namespace = "rustfs"
+  }
+}
+
+resource "minio_s3_bucket_replication" "managed" {
+  for_each = local.replicated_buckets
+  bucket   = minio_s3_bucket.managed[each.key].bucket
+
+  resync_version = 1
+
+  rule {
+    enabled                     = true
+    priority                    = 1
+    existing_object_replication = true
+    delete_replication          = false
+    delete_marker_replication   = false
+
+    target {
+      bucket              = each.key
+      host                = "vmubthh01.s.nickv.me"
+      secure              = true
+      path_style          = "on"
+      region              = "us-east-1"
+      health_check_period = "60s"
+      access_key          = data.kubernetes_secret_v1.replication_target[0].data["AWS_ACCESS_KEY_ID"]
+      secret_key          = data.kubernetes_secret_v1.replication_target[0].data["AWS_SECRET_ACCESS_KEY"]
+    }
+  }
+
+  depends_on = [minio_s3_bucket_versioning.managed]
+}
+
 # Existing cluster buckets and lifecycle resources keep their state across the
 # move from sleep-analyzer.tf; these blocks must accompany every resource below.
 moved {
