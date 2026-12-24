@@ -277,10 +277,10 @@ spec:
         app.kubernetes.io/name: weknora
         app.kubernetes.io/instance: weknora
         app.kubernetes.io/component: frontend
-        istio.io/dataplane-mode: ambient
-        # Pod-level ambient enrollment. External LAN ingress lands on 8443 with
-        # no SPIFFE identity, so inbound capture is bypassed (same pattern as
-        # Contour Envoy); frontend -> app outbound stays ambient/HBONE.
+        # Ambient capture comes from the namespace weknora label, with inbound
+        # capture bypassed: external LAN ingress lands on 8443 with no SPIFFE
+        # identity (ambient.istio.io/bypass-inbound-capture below; same pattern
+        # as Contour Envoy); frontend -> app outbound stays ambient/HBONE.
       annotations:
         ambient.istio.io/bypass-inbound-capture: "true"
     spec:
