@@ -9,7 +9,8 @@ Synced/Healthy. No manifest changes came out of the audit.
 
 This runbook originally documented the Vikunja stack; it now also covers the
 later ambient enrollments: the CNPG default cluster (section 7), Immich,
-WeKnora, and the completed Thanos stack (section 8). The Phase 0 inventory
+WeKnora, the completed Thanos stack (section 8), and the Phase 2
+existing-namespace completion (section 10). The Phase 0 inventory
 and policy lists were refreshed by the 2026-12-22T20:26–20:38Z Phase 0 audit;
 section 3 keeps the original 2026-12-21 Vikunja-stack audit rows, adds the
 CNPG and Thanos rows, and points to sections 7–8 for detail.
@@ -28,6 +29,23 @@ live `ipBlocks`, and 11 Phase 1 NetworkPolicies deleted. Sections 1–2, 4,
 CNPG operator/Prometheus/OTel, and the external `docker01` remote writer) are
 historical where superseded. Full Phase 1 identities, final policies, audit
 evidence, accepted risks, rollback, and deferred items are in section 9.
+
+**Phase 2 existing-namespace completion (spec:
+`docs/superpowers/specs/2026-12-23-istio-ambient-rollout-completion-phase-2-existing-namespaces-design.md`;
+plan:
+`docs/superpowers/plans/2026-12-23-istio-ambient-rollout-completion-phase-2-existing-namespaces.md`)**
+completed on 2026-12-24 and is recorded from the live read-only final audit at
+2026-12-24T05:20Z (context `kubernetes-admin@kubernetes`): 55/55 Applications
+Synced/Healthy, 57 Running ambient pods with an empty expected/live diff, 3
+namespace ambient labels (`immich`, `weknora`, `thanos`; `default` remains
+pod-level), 33 AuthorizationPolicies all `ZtunnelAccepted=True` with zero
+source `ipBlocks`, and 15 NetworkPolicies (`weknora/weknora-frontend`
+boundary + 14 unrelated; `weknora-postgres` retired). The WeKnora Postgres is
+enrolled with its own identity (ServiceAccount `weknora-postgres`). Sections
+1–2, 4, and 6 now reflect this final Phase 2 state and sections 7–9 keep
+their Phase 1 evidence with historical markers; the full Phase 2 scope, PR
+ledger, audit evidence, accepted limitations, rollback, and deferred
+follow-ups are in section 10.
 
 ## Policy selection guidance
 
@@ -138,9 +156,10 @@ policy on this cluster.
    be opted out) because of mesh-wide default deny. A namespace label also
    captures CronJobs, VolSync movers and other short-lived pods, so each
    phase must account for them. With pod-level labels, a chart or template
-   change can silently drop the label and un-enroll a pod. Phase 0 remains
-   pod-level with no namespace labels; later design phases perform the
-   namespace switches. `hostNetwork` pods are never captured by ambient.
+   change can silently drop the label and un-enroll a pod. Phase 0 stayed
+   pod-level; Phase 2 switched `immich`, `weknora`, and `thanos` to namespace
+   labels; `default` and the Phase 3 namespaces follow. `hostNetwork` pods
+   are never captured by ambient.
 7. **When Istio is unhealthy:** if ztunnel is down on a node, the in-pod
    redirect rules stay in place with nothing listening, so traffic to and
    from enrolled pods on that node fails closed. On new nodes, istiod's node
@@ -165,13 +184,51 @@ policy on this cluster.
 
 ## 1. Enrolled workloads and identities
 
-Phase 1 enrollment is pod-level (`istio.io/dataplane-mode: ambient` on the
-pod template). **No namespace is labeled yet** (`monitoring`, `cnpg-system`,
-`projectcontour`, `default` and the rest stay off; later design phases perform
-namespace switches under rule 6), and there are **no waypoints and no Gateway
-API CRDs** — L4 ztunnel policy only.
+Phase 2 enrollment is namespace-level for `immich`, `weknora`, and `thanos`
+(`istio.io/dataplane-mode: ambient` on the Namespace objects); `default`
+remains pod-level, and `monitoring`, `cnpg-system`, `projectcontour` and the
+rest stay off (deferred follow-ups; rule 6). There are still **no waypoints
+and no Gateway API CRDs** — L4 ztunnel policy only.
 
-Live state at the 2026-12-23T05:27–05:28Z Phase 1 audit (verification re-run
+Live state at the 2026-12-24T05:20Z final Phase 2 audit (context
+`kubernetes-admin@kubernetes`): **3 namespace ambient labels** (`immich`,
+`weknora`, `thanos`) and **57 Running ambient pods** with an empty
+expected/live diff; every Running captured pod carries
+`ambient.istio.io/redirection=enabled` and no pod carries
+`cni.projectcalico.org/allowedSourcePrefixes`. Per-namespace Running ambient
+pods: `immich` 5, `weknora` 5, `thanos` 15 (25 in the labeled namespaces; the
+other 32 are pod-labeled ambient pods in `default`, `monitoring`,
+`projectcontour`, and `cnpg-system`). Counts are dated observations (HPAs and
+node count can change them); verify the full UID set rather than treating 57
+as fixed.
+
+Namespace-label enrollment table (2026-12-24 final audit):
+
+| Namespace | Label | Running ambient pods | Notes |
+|---|---|---|---|
+| `immich` | ambient | 5 | `immich-1`, `immich-2` (SA `immich`), `immich-machine-learning`, `immich-server`, `immich-valkey`; captured via the namespace label after pod-label cleanup. Accepted live CNPG residue: `immich-1` has no pod label after natural recreation, `immich-2` still carries the ambient pod label (section 10). |
+| `weknora` | ambient | 5 | `valkey` (SA `valkey`), `weknora-app` and `weknora-docreader` (SA `weknora`), `weknora-frontend` (SA `weknora-frontend`, boundary annotation preserved), and CNPG `weknora-1` — now meshed: SA `weknora-postgres`, automount false, projected token, captured HBONE. No pod-labeled ambient pods remain. |
+| `thanos` | ambient | 15 | All eight workload kinds (section 8); pod labels removed from manifests. |
+| `default` | — (pod-level) | 3 | `vikunja` and CNPG `default-1`/`default-2` keep pod labels; the namespace label is deferred to Phase 3. |
+
+(The completed `default/vikunja-bootstrap-user` hook pod is Succeeded and is
+excluded from the Running count.)
+
+All four VolSync `ReplicationSource` schedules (`immich/immich`,
+`immich/postgres-data`, `weknora/valkey`, `weknora/weknora-data-files`) had
+scheduled mover pods created after the namespace labels that were observed
+captured (`redirection=enabled`) and completed `Succeeded` in the 05:30Z
+window on 2026-12-24; per-source evidence in section 10.
+
+Unmeshed namespaces/workloads (2026-12-24): `cnpg-system/barman-cloud`, the
+rest of `monitoring` (blackbox-exporter, event-exporter,
+fluent-bit-journald, kubeadm-cert-exporter, prom-kp-operator,
+kube-state-metrics, node-exporter, snmp-exporter and others; the `monitoring`
+namespace label is deferred), HyperDX/rustfs and other unmeshed components,
+and the `woodpecker` CNPG cluster. The `weknora` CNPG cluster was enrolled in
+Phase 2 (section 10).
+
+Historical Phase 1 state at the 2026-12-23T05:27–05:28Z audit (verification re-run
 05:28:15–05:28:29Z, context `kubernetes-admin@kubernetes`): **56
 ambient-labeled pods = 55 Running + 1 Succeeded** (completed
 `default/vikunja-bootstrap-user-2mvwv` hook pod), **zero namespace labels**.
@@ -238,7 +295,8 @@ At the original Vikunja-stack audit all three workloads ran with
 `automountServiceAccountToken: false` (Envoy's SA already had automount off
 before enrollment).
 
-Unmeshed after Phase 1 (2026-12-23): `cnpg-system/barman-cloud` plugin
+Unmeshed after Phase 1 (2026-12-23, historical; the `weknora` CNPG cluster
+joined the mesh in Phase 2 — section 10): `cnpg-system/barman-cloud` plugin
 Deployment (SA `plugin-barman-cloud`; `cnpg-system` namespace label deferred),
 the rest of `monitoring` (blackbox-exporter, event-exporter,
 fluent-bit-journald, kubeadm-cert-exporter, prom-kp-operator,
@@ -263,16 +321,21 @@ Envoy has `app=envoy`.
 
 ## 2. Policies and rollout order
 
-### AuthorizationPolicies (31 live at the 2026-12-23 Phase 1 audit; all `ZtunnelAccepted=True`)
+### AuthorizationPolicies (33 live at the 2026-12-24 Phase 2 audit; all `ZtunnelAccepted=True`)
 
 The two policies below were the entire set at the original 2026-12-21
 Vikunja-stack audit; the live cluster had 21 at the 2026-12-22 Phase 0 audit
-(historical) and now has **31 AuthorizationPolicies**, all
+(historical) and 31 at the 2026-12-23 Phase 1 audit, and has **33
+AuthorizationPolicies** at the 2026-12-24 Phase 2 audit — all
 `ZtunnelAccepted=True` and all active on their enrolled selectors (none are
-pre-staged or inert), grouped by namespace:
+pre-staged or inert), grouped by namespace. The two additions since Phase 1
+are `weknora/weknora-postgres-allow` (Phase 2) and `default/paseo-allow`
+(an unrelated Paseo PR merged after the Phase 2 plan baseline; accepted,
+principal-only, no from-less rule):
 
 - `cnpg-system` (1): `cnpg-operator-allow`
-- `default` (2): `cnpg-default-allow` (CNPG, section 7), `vikunja-allow`
+- `default` (3): `cnpg-default-allow` (CNPG, section 7), `vikunja-allow`,
+  `paseo-allow` (unrelated Paseo PR; principal-only)
 - `immich` (4): `immich-machine-learning-allow`, `immich-postgres-allow`,
   `immich-server-allow`, `immich-valkey-allow`
 - `istio-system` (1): `allow-nothing` (mesh-wide default deny)
@@ -286,8 +349,8 @@ pre-staged or inert), grouped by namespace:
   `thanos-index-cache-memcached-allow`, `thanos-query-allow`,
   `thanos-receive-controller-allow`, `thanos-receive-ingestor-default-allow`,
   `thanos-receive-router-allow`, `thanos-store-allow`
-- `weknora` (4): `valkey-allow`, `weknora-app-allow`, `weknora-docreader-allow`,
-  `weknora-frontend-allow-all`
+- `weknora` (5): `valkey-allow`, `weknora-app-allow`, `weknora-docreader-allow`,
+  `weknora-frontend-allow-all`, `weknora-postgres-allow` (Phase 2)
 
 Zero live AuthorizationPolicies contain a source `ipBlocks` rule, and none in
 the repo AP manifests do either (Phase 1 retirement). Phase 1 added the 10
@@ -304,7 +367,15 @@ Files: `istio-authorizationpolicy-vikunja.yaml` (PR 6) and
 `istio-authorizationpolicy-python-envoy-authz.yaml` (PR 4, inert until PR 5
 enrolled authz).
 
-### NetworkPolicy allowances (ambient-specific, final Phase 1 state)
+Phase 2 added one destination policy for the newly meshed WeKnora Postgres
+(`weknora/istio-authorizationpolicies.yaml`); it is the only access policy on
+the captured Postgres:
+
+| Policy | Namespace | Selector | Action | Rules |
+|---|---|---|---|---|
+| `AuthorizationPolicy/weknora-postgres-allow` | `weknora` | `cnpg.io/cluster: weknora` | `ALLOW` | Exactly 4 principal-only rules: `cluster.local/ns/weknora/sa/weknora` (app/docreader) → `5432`; `cluster.local/ns/weknora/sa/weknora-postgres` (Postgres self) → `5432`, `8000`; `cluster.local/ns/cnpg-system/sa/cnpg-manager` (operator) → `8000`; `cluster.local/ns/monitoring/sa/prom-kp-prometheus` → `9187`. No from-less rule and no source `ipBlock`. |
+
+### NetworkPolicy allowances (ambient-specific; final Phase 2 state)
 
 One policy layer per meshed workload: every Phase 1 destination is governed
 only by its AuthorizationPolicy (and the design rule 2/3 open rules where
@@ -338,14 +409,25 @@ three captured writers (`prom-kp-prometheus`, `prometheus-ext`,
 `prom-remote-write.k8s.somemissing.info` hostname and port-80 alias after the
 external `docker01` Prometheus retired (section 8).
 
-**16 unrelated NetworkPolicies remain** (unmeshed workloads, unchanged): 5
-in `argocd` (`application-controller`, `notifications-controller`, `redis`,
-`repo-server`, `server`), `nats/nats`, `papra/docling`, `papra/papra`, two in
-`rustfs` (`rustfs` + `rustfs-metrics`), two in `sleep-analyzer`
-(`allow-contour-to-sleep-web` + `deny-ingress`), two in `weknora`
-(`weknora-frontend` + `weknora-postgres`), and two in `woodpecker`
-(`buildkitd` + `rustfs`). `169.254.7.127/32` link-local rules now matter only
-where one of these unrelated NetworkPolicies exists.
+**Final Phase 2 state (2026-12-24): 15 NetworkPolicies** — the
+`weknora/weknora-frontend` boundary policy plus 14 unrelated policies from
+other namespaces (5 in `argocd` (`application-controller`,
+`notifications-controller`, `redis`, `repo-server`, `server`), `nats/nats`,
+`papra/docling`, `papra/papra`, two in `rustfs` (`rustfs` +
+`rustfs-metrics`), two in `sleep-analyzer` (`allow-contour-to-sleep-web` +
+`deny-ingress`), and two in `woodpecker` (`buildkitd` + `rustfs`)).
+**`NetworkPolicy/weknora-postgres` was deleted in Phase 2**, together with
+the temporary outer `15008` and link-local `169.254.7.127/32` → `8000`
+kubelet-probe rules that existed during capture (section 10); the resulting
+broad link-local reach on WeKnora Postgres ports is an accepted risk
+(sections 6 and 10). There are no NetworkPolicies in `default`, `immich`, or
+`thanos`, no live NetworkPolicy `ipBlock` rule remains, and no paired
+inner-port + `15008` rule remains anywhere. `169.254.7.127/32` link-local
+rules now matter only where one of these unrelated NetworkPolicies exists.
+
+(Historical Phase 1 state, 2026-12-23: 16 unrelated NetworkPolicies remained,
+including both `weknora` policies — `weknora-frontend` +
+`weknora-postgres`.)
 
 ### Safe enrollment/rollout order (Vikunja stack, historical)
 
@@ -398,7 +480,7 @@ are in rows 25–33:
 | 8 | Envoy | Contour xDS / OTel collector / unmeshed backends & external endpoints (e.g. selfoss, sleep-web, renovate-release-api, external IPs) | `8001` / `4317` / app ports | HBONE / unmeshed passthrough | **Updated 2026-12-23:** OTel collector is captured and accepts Envoy on `4317` by principal; Contour xDS and unmeshed endpoints remain passthrough with source IP preserved. |
 | 9 | Vikunja bootstrap Job (`default/sa/vikunja`, ambient, component `vikunja-bootstrap`) | CNPG `default-rw:5432` | `5432` | HBONE | Allowed by `cnpg-default-allow` principal `default/sa/vikunja`; hook Job runs each ArgoCD sync (section 7). Completed hook pod at Phase 1 audit: `default/vikunja-bootstrap-user-2mvwv` (Succeeded). |
 | 10 | CNPG self (`default/sa/cnpg-default`) | peer CNPG pods | `5432`, `8000` | HBONE | Streaming replication (`5432`) and instance-manager peer isolation checks (`8000`); allowed by `cnpg-default-allow` principal `default/sa/cnpg-default` (section 7), final AP principal-only. |
-| 11 | CNPG operator (`cnpg-system/sa/cnpg-manager`, 1 pod) | CNPG pods | `8000` | HBONE | **Updated 2026-12-23: operator captured.** Allowed by `cnpg-default-allow` and `immich-postgres-allow` principal `cluster.local/ns/cnpg-system/sa/cnpg-manager`; NetworkPolicy/ipBlock removed. Operator also calls unmeshed weknora/woodpecker CNPG plaintext passthrough. |
+| 11 | CNPG operator (`cnpg-system/sa/cnpg-manager`, 1 pod) | CNPG pods | `8000` | HBONE | **Updated 2026-12-23: operator captured.** Allowed by `cnpg-default-allow` and `immich-postgres-allow` principal `cluster.local/ns/cnpg-system/sa/cnpg-manager`; NetworkPolicy/ipBlock removed. Operator also calls the then-unmeshed weknora/woodpecker CNPG plaintext passthrough (historical; the `weknora` CNPG cluster is captured since Phase 2 — section 10). |
 | 12 | Prometheus `monitoring/prom-kp-prometheus` (2 pods) | CNPG pods | `9187` | HBONE | **Updated 2026-12-23: Prometheus captured.** Metrics scrape allowed by `cnpg-default-allow`/`immich-postgres-allow` principal `cluster.local/ns/monitoring/sa/prom-kp-prometheus`; NetworkPolicy/ipBlock removed. |
 | 13 | Kubelet probes (link-local) | CNPG pods | `8000` | Unmeshed (link-local) | SNAT'd to `169.254.7.127/32`; NetworkPolicy deleted, probes bypass ztunnel. Broad link-local reach is accepted risk (sections 6, 9). |
 | 14 | CNPG Barman plugin sidecar | S3 (`vmubthh01.s.nickv.me`) | `443` | Unmeshed (egress) | Outbound HTTPS; no egress policy (section 7); barman remains unmeshed. |
@@ -419,7 +501,7 @@ are in rows 25–33:
 | 29 | OTel `otel-agent-gateway` (2) | `otel-agent-trace-connector` | `4317` | HBONE | **New 2026-12-23:** gateway principal allowed by `otel-agent-trace-connector-allow`; connector pods ambient with redirection enabled; component targets up. |
 | 30 | `otel-agent-trace-connector` (2) | central `otel-collector`; `thanos-receive-router` | `4317`; `19291` | HBONE | **New 2026-12-23:** connector principal allowed by central collector's from-less `4317` rule and router's principal-only `19291` rule; Thanos writer fresh and nonzero. |
 | 31 | `otel-logs` DaemonSet (8) | central collector / log export pipeline (HyperDX unmeshed downstream) | — | HBONE / open | **New 2026-12-23:** 8/8 pods ambient and running, targets up, exporter/receiver traffic nonzero, no errors/denies; HyperDX remains unmeshed. |
-| 32 | CNPG operator (`cnpg-system/sa/cnpg-manager`, 1) | CNPG `default`/`immich` status; unmeshed `weknora`/`woodpecker` CNPG and `barman-cloud` | `8000` | HBONE / plaintext | **New 2026-12-23:** captured operator principal `cnpg-manager` allowed on CNPG `8000`; CNPG clusters default(2), immich(2), weknora(1), woodpecker(2) all healthy. |
+| 32 | CNPG operator (`cnpg-system/sa/cnpg-manager`, 1) | CNPG `default`/`immich`/`weknora` status; unmeshed `woodpecker` CNPG and `barman-cloud` (2026-12-23 historical: `weknora` CNPG also unmeshed then) | `8000` | HBONE / plaintext | **New 2026-12-23; updated 2026-12-24 (Phase 2):** captured operator principal `cnpg-manager` allowed on CNPG `8000`; since Phase 2 the captured `weknora-1` is reached by principal via `weknora-postgres-allow` (section 10); CNPG clusters default(2), immich(2), weknora(1), woodpecker(2) all healthy. |
 | 33 | kube-apiserver | CNPG admission webhook `cnpg-webhook-service:443` → pod | `9443` | From-less open (design rule 3) | **New 2026-12-23:** `cnpg-operator-allow` from-less `9443`; nine `failurePolicy: Fail` webhooks depend on ztunnel on operator node (accepted risk, sections 6/9). |
 
 **Audit conclusion:** the 2026-12-21 Vikunja-stack audit found no additional
@@ -503,43 +585,68 @@ evidence and accepted risks: section 9.
 
 ## 4. Validation commands
 
-Inventory/state checks (final Phase 1 live state after the 2026-12-23 audit):
+Inventory/state checks (final Phase 2 live state after the 2026-12-24 audit;
+Phase 1 expectations are marked historical where they differ):
 
 ```bash
-kubectl get pods -A -l istio.io/dataplane-mode=ambient -o wide
-# Expected: the current ambient-labeled pods from section 1 (2026-12-23
-# Phase 1 audit: 56 = 55 Running + completed default/vikunja-bootstrap-user
-# hook pod; 21 Phase 1 Running pods across 10 workloads). HPA/node drift can
-# change counts, so verify the live UID set; no namespaces labeled.
+# Namespace labels are the enrollment source of truth since Phase 2.
+kubectl get ns -l istio.io/dataplane-mode=ambient -o json | jq -r '.items[].metadata.name' | sort
+# Expected: exactly 3 — immich, thanos, weknora (default, monitoring and
+# cnpg-system remain unlabeled).
+# Expected Running ambient set, computed from the labeled namespaces plus
+# pod-labeled ambient pods elsewhere (HPA/node drift can change the count, so
+# compare UID sets rather than treating 57 as fixed):
+NS=$(kubectl get ns -l istio.io/dataplane-mode=ambient -o json \
+  | jq -r '[.items[].metadata.name] | join("|")')
+kubectl get pods -A -o json | jq -r --arg ns "$NS" '
+  .items[]
+  | select(.status.phase=="Running" and ((.spec.hostNetwork // false) | not))
+  | select((.metadata.namespace | test("^(" + $ns + ")$"))
+      or .metadata.labels["istio.io/dataplane-mode"] == "ambient")
+  | select(.metadata.labels["istio.io/dataplane-mode"] != "none")
+  | [.metadata.namespace,.metadata.name,.metadata.uid] | @tsv' | sort \
+  > /tmp/expected-running-ambient.tsv
+wc -l /tmp/expected-running-ambient.tsv
+# Expected at the 2026-12-24 audit: 57 rows (25 in the three labeled
+# namespaces — immich 5, weknora 5, thanos 15 — plus 32 pod-labeled ambient
+# pods in default/monitoring/projectcontour/cnpg-system). Historical Phase 1
+# observation: 56 ambient-labeled pods = 55 Running + the completed
+# default/vikunja-bootstrap-user hook pod.
 kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.labels["istio.io/dataplane-mode"]=="ambient") | [.metadata.namespace,.metadata.name,.status.phase,(.metadata.annotations["ambient.istio.io/redirection"]//"missing")] | @tsv' | sort
-# Expected: 55 Running rows all "enabled" + the Succeeded bootstrap hook
-# "missing"; no cni.projectcalico.org/allowedSourcePrefixes on any ambient pod.
-kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.labels["istio.io/dataplane-mode"]=="ambient") | .metadata.annotations["cni.projectcalico.org/allowedSourcePrefixes"] // empty' | wc -l
-# Expected: 0.
+# Expected: the pod-labeled ambient pods only — namespace-labeled pods do not
+# need a pod label. Running rows all "enabled"; the Succeeded bootstrap hook
+# "missing"; the accepted immich-2 CNPG residual appears here (section 10);
+# no cni.projectcalico.org/allowedSourcePrefixes on any ambient pod.
+kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.labels["istio.io/dataplane-mode"]=="ambient" or .metadata.namespace == "immich" or .metadata.namespace == "weknora" or .metadata.namespace == "thanos") | .metadata.annotations["cni.projectcalico.org/allowedSourcePrefixes"] // empty' | wc -l
+# Expected: 0 (cluster-wide 0 at the final audit).
 kubectl get authorizationpolicy -A -o json | jq -r '.items[] | [.metadata.namespace, .metadata.name, .spec.action, ([.status.conditions[]? | .type+"="+.status] | join(","))] | @tsv'
-# Expected: the 31 AuthorizationPolicies listed in section 2, all
+# Expected: the 33 AuthorizationPolicies listed in section 2, all
 # ZtunnelAccepted=True and all active on enrolled selectors (cnpg-system: 1;
-# default: 2; immich: 4; istio-system: 1; monitoring: 8; projectcontour: 3;
-# thanos: 8; weknora: 4).
+# default: 3; immich: 4; istio-system: 1; monitoring: 8; projectcontour: 3;
+# thanos: 8; weknora: 5). Historical Phase 1 count: 31.
 kubectl get authorizationpolicy -A -o json \
   | jq '[.items[] | select(.spec.rules[]?.from[]?.source.ipBlocks != null)] | length'
 # Expected: 0 (zero live source ipBlocks; none in repo AP manifests).
 kubectl get networkpolicy -A -o json \
   | jq -r '.items[] | [.metadata.namespace,.metadata.name] | @tsv' | sort
-# Expected: 16 unrelated policies only (argocd 5, nats/nats, papra/docling,
-# papra/papra, rustfs/rustfs + rustfs-metrics, sleep-analyzer 2, weknora 2,
-# woodpecker/buildkitd + rustfs).
+# Expected: 15 policies (weknora/weknora-frontend boundary + 14 unrelated:
+# argocd 5, nats/nats, papra/docling, papra/papra, rustfs/rustfs +
+# rustfs-metrics, sleep-analyzer 2, woodpecker/buildkitd + rustfs).
+# Historical Phase 1 count: 16 (weknora-postgres was deleted in Phase 2).
 kubectl -n default get networkpolicy vikunja
 kubectl -n projectcontour get networkpolicy python-envoy-authz
-# Expected: NotFound for both — neither workload has a NetworkPolicy; the
+kubectl -n weknora get networkpolicy weknora-postgres
+# Expected: NotFound for all three — no NetworkPolicy on those workloads; the
 # AuthorizationPolicy is the only ingress policy for each. All 11 Phase 1
 # NetworkPolicies (including default/cnpg-default, immich/*, thanos/*, and
-# monitoring/otel-agent-trace-connector) are deleted (section 9).
+# monitoring/otel-agent-trace-connector) are deleted (section 9), and
+# NetworkPolicy/weknora-postgres was deleted in Phase 2 (section 10).
 ```
 
 Capture alert / KSM intent-source checks (Phase 0 alert live after PR #1871
 merged and ArgoCD `kube-prometheus` Synced/Healthy; run against both
-Prometheus replicas; counts below are the final Phase 1 audit observations):
+Prometheus replicas; expected values below are the final Phase 2 audit
+observations of 2026-12-24, with Phase 1 counts kept as historical notes):
 
 ```bash
 kubectl -n monitoring get prometheusrule istio-alerts -o json \
@@ -551,11 +658,20 @@ kubectl -n monitoring get deploy prom-kube-state-metrics -o json \
 # and --metric-annotations-allowlist=pods=[ambient.istio.io/redirection].
 # kube-state-metrics has two replicas; deduplicate by (namespace, pod, uid)
 # before counting — raw counts are doubled.
-# Build live UID sets once, then run the same checks on both replicas:
+# Build the expected/intent and live-captured UID sets once, then run the
+# same checks on both replicas:
+NS=$(kubectl get ns -l istio.io/dataplane-mode=ambient -o json \
+  | jq -r '[.items[].metadata.name] | join("|")')
+kubectl get pods -A -o json | jq -r --arg ns "$NS" '
+  .items[]
+  | select(.status.phase=="Running" and ((.spec.hostNetwork // false) | not))
+  | select((.metadata.namespace | test("^(" + $ns + ")$"))
+      or .metadata.labels["istio.io/dataplane-mode"] == "ambient")
+  | select(.metadata.labels["istio.io/dataplane-mode"] != "none")
+  | [.metadata.namespace,.metadata.name,.metadata.uid] | @tsv' | sort \
+  > /tmp/expected-running-ambient.tsv
 kubectl get pods -A -o json \
-  | jq -r '.items[] | select(.metadata.labels["istio.io/dataplane-mode"]=="ambient") | [.metadata.namespace,.metadata.name,.metadata.uid] | @tsv' | sort > /tmp/live-ambient-pods.tsv
-kubectl get pods -A -o json \
-  | jq -r '.items[] | select(.status.phase=="Running" and (.spec.hostNetwork|not) and (.metadata.labels["istio.io/dataplane-mode"]=="ambient")) | [.metadata.namespace,.metadata.name,.metadata.uid] | @tsv' | sort > /tmp/live-running-ambient-pods.tsv
+  | jq -r '.items[] | select(.status.phase=="Running" and (.spec.hostNetwork|not) and (.metadata.annotations["ambient.istio.io/redirection"]=="enabled")) | [.metadata.namespace,.metadata.name,.metadata.uid] | @tsv' | sort > /tmp/live-captured-pods.tsv
 POD=prometheus-prom-kp-prometheus-0
 PORT=19090
 kubectl -n monitoring port-forward pod/$POD $PORT:9090 >/tmp/prom-pf.log 2>&1 &
@@ -565,33 +681,40 @@ sleep 1
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
   --data-urlencode 'query=count(count by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="ambient"}))' \
   | jq -r '.data.result[0].value[1] // "missing"'
-# Expected: 56 (the live ambient-labeled pod count at the 2026-12-23 audit;
-# HPA/node replicas update it).
+# Expected: the pod-labeled ambient pod count only (namespace-labeled pods
+# do not appear in kube_pod_labels; historical Phase 1 observation: 56).
+# Verify the UID set, not the count.
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
   --data-urlencode 'query=count(count by (namespace, pod, uid) (kube_pod_annotations{annotation_ambient_istio_io_redirection="enabled"}))' \
   | jq -r '.data.result[0].value[1] // "missing"'
-# Expected: 55 (every Running ambient pod; completed bootstrap pod lacks it).
+# Expected: 57 (every Running captured pod at the 2026-12-24 audit, whether
+# captured via a pod label or a namespace label; historical Phase 1: 55).
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
   --data-urlencode 'query=count(count by (namespace) (kube_namespace_labels))' \
   | jq -r '.data.result[0].value[1] // "missing"'
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
   --data-urlencode 'query=count(count by (namespace) (kube_namespace_labels{label_istio_io_dataplane_mode=~".+"}))' \
   | jq -r '.data.result[0].value[1] // "0"'
-# Expected: 27 namespaces at the 2026-12-22 audit (re-check live;
-# deduplicated, raw count(kube_namespace_labels) is 54 because KSM has two
-# replicas); ambient-labeled namespace count 0.
+# Expected: ambient-labeled namespace count 3 (immich, thanos, weknora) at
+# the 2026-12-24 audit; the 27 total namespace count is the historical
+# 2026-12-22 observation (re-check live; deduplicated, raw
+# count(kube_namespace_labels) is 54 because KSM has two replicas).
 # Full UID-set check (diff -u must be empty); compare each replica's TSV with
 # the live TSV:
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
   --data-urlencode 'query=max by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="ambient"} == 1)' \
   | jq -r '.data.result[] | [.metric.namespace,.metric.pod,.metric.uid] | @tsv' | sort > "/tmp/ksm-labels-$POD.tsv"
-diff -u /tmp/live-ambient-pods.tsv "/tmp/ksm-labels-$POD.tsv"
-# Expected: empty diff (56 rows, equal to live ambient-labeled pod UIDs).
+diff -u /tmp/expected-running-ambient.tsv "/tmp/ksm-labels-$POD.tsv"
+# Expected: empty diff (57 rows at the 2026-12-24 audit — the alert intent UID
+# set, i.e. the IstioPodNotCaptured expr's pod-label branch `or`
+# namespace-label branch without the captured `unless`, equals the
+# Kubernetes-derived expected Running ambient set on each replica).
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
   --data-urlencode 'query=max by (namespace, pod, uid) (kube_pod_annotations{annotation_ambient_istio_io_redirection="enabled"} == 1)' \
   | jq -r '.data.result[] | [.metric.namespace,.metric.pod,.metric.uid] | @tsv' | sort > "/tmp/ksm-annotations-$POD.tsv"
-diff -u /tmp/live-running-ambient-pods.tsv "/tmp/ksm-annotations-$POD.tsv"
-# Expected: empty diff (55 rows, equal to live Running ambient pod UIDs).
+diff -u /tmp/live-captured-pods.tsv "/tmp/ksm-annotations-$POD.tsv"
+# Expected: empty diff (57 rows at the 2026-12-24 audit — the captured UID
+# set equals the live captured Running set).
 curl -fsSG "http://127.0.0.1:$PORT/api/v1/rules" \
   | jq -r '.data.groups[] | select(.name=="istio") | .rules[] | select(.name=="IstioPodNotCaptured") | [.name,.state,.health] | @tsv'
 # Expected: IstioPodNotCaptured	inactive	ok normally; firing only if a real uncaptured pod exists.
@@ -605,12 +728,114 @@ trap - EXIT
 Repeat the same block with `POD=prometheus-prom-kp-prometheus-1` and a
 different local `PORT` (e.g. `19091`) — the block kills its own port-forward
 on exit, so the second run is independent — including both `diff -u` UID-set
-checks; each replica's TSV must diff empty against the live ambient/Running TSV sets,
-and both replicas must independently report the rule healthy/inactive with
-`ALERTS` empty. The alert-only KSM metrics are dropped from Thanos remote
+checks; each replica's intent TSV must diff empty against
+`/tmp/expected-running-ambient.tsv` and each replica's captured TSV against
+`/tmp/live-captured-pods.tsv`, and both replicas must independently report
+the rule healthy/inactive with `ALERTS` empty. The alert-only KSM metrics are
+dropped from Thanos remote
 write: querying `kube_pod_labels`, `kube_pod_annotations`, and
 `kube_namespace_labels` through `thanos-query` returns status success with 0
 series.
+
+Phase 2 WeKnora Postgres / backup / VolSync / observability checks (final
+audit observations of 2026-12-24T05:20Z):
+
+```bash
+# WeKnora Postgres identity and capture
+kubectl -n weknora get cluster weknora \
+  -o jsonpath='{.status.phase}{"\t"}{.status.readyInstances}{"\t"}{.spec.serviceAccountName}{"\n"}'
+# Expected: Cluster in healthy state	1	weknora-postgres
+kubectl -n weknora get cluster weknora \
+  -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}{"\t"}{.status.conditions[?(@.type=="LastBackupSucceeded")].status}{"\n"}'
+# Expected: True	True
+kubectl -n weknora get pod weknora-1 \
+  -o jsonpath='{.spec.serviceAccountName}{"\t"}{.spec.automountServiceAccountToken}{"\t"}{.metadata.labels["istio.io/dataplane-mode"]}{"\t"}{.metadata.annotations["ambient.istio.io/redirection"]}{"\n"}'
+# Expected: weknora-postgres	false	<no pod label>	enabled — captured via
+# the namespace label; projected serviceAccountToken source present.
+kubectl -n weknora get rolebindings -o json \
+  | jq -r '.items[] | select(.metadata.name=="weknora" or .metadata.name=="weknora-barman-cloud") | [.metadata.name, ([.spec.subjects[]?.name] | join(","))] | @tsv'
+# Expected: both RoleBindings name only weknora-postgres.
+# RBAC matrix: the new SA allowed on all five named permissions, the old app
+# SA denied on each:
+for res in "secret/postgres-weknora-user" "secret/s3-cnpg-weknora" \
+  "clusters.postgresql.cnpg.io/weknora" "objectstores.barmancloud.cnpg.io/weknora-s3"; do
+  kubectl -n weknora auth can-i get "$res" --as=system:serviceaccount:weknora:weknora-postgres || true
+  kubectl -n weknora auth can-i get "$res" --as=system:serviceaccount:weknora:weknora || true
+done
+kubectl -n weknora auth can-i update clusters.postgresql.cnpg.io/weknora \
+  --subresource=status --as=system:serviceaccount:weknora:weknora-postgres || true
+# Expected: yes (new SA) / no (old SA) for the four gets, and yes for the
+# status-subresource update.
+
+# WeKnora backups: daily schedule 0 0 4 * * *; WAL archiving and the Barman
+# metric present after the SA-migration/capture transitions; a completed
+# Backup after both transitions.
+kubectl -n weknora get scheduledbackup weknora-daily-backup \
+  -o jsonpath='{.spec.schedule}{"\t"}{.status.nextScheduleTime}{"\n"}'
+# Expected at the final audit: 0 0 4 * * *	2026-12-25T04:00:00Z. The
+# 2026-12-24T04:00Z daily run failed because the Task 8 pod recreation
+# restarted the instance manager during the backup; an authorized temporary
+# immediate ScheduledBackup produced the completed Backup
+# weknora-phase2-verify-backup-20261224045432 (started 04:54:33Z, completed
+# 04:55:06Z, owner Cluster) and the temporary ScheduledBackup was deleted
+# afterwards (section 10).
+kubectl -n weknora get backup -o json \
+  | jq -r '.items[] | [.metadata.name, (.status.phase // "-"), (.status.startedAt // "-"), ((.status.completionTime // .status.stoppedAt) // "-")] | @tsv'
+# WAL archiving and Barman backup metric (local prom-kp Prometheus):
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=max by (namespace,pod) (cnpg_pg_stat_archiver_last_archived_time{namespace="weknora"})' | jq -c '.data.result'
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/query" \
+  --data-urlencode 'query=max by (namespace,pod) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="weknora"})' | jq -c '.data.result'
+# Expected: both present for weknora-1 with timestamps after the SA migration
+# and capture transitions.
+
+# VolSync mover accounting: one captured + completed scheduled mover per
+# ReplicationSource (all four, individually):
+for rs in "immich immich" "immich postgres-data" "weknora valkey" \
+  "weknora weknora-data-files"; do
+  set -- $rs
+  kubectl -n "$1" get replicationsource "$2" -o jsonpath='{.status.lastSyncTime}{"\n"}'
+done
+# Then inspect the window's mover pods/jobs and require the redirection
+# annotation plus a completed/Succeeded job (mover pods are ephemeral), e.g.:
+for pair in "immich volsync-src-immich" "immich volsync-src-postgres-data" \
+  "weknora volsync-src-valkey" "weknora volsync-src-weknora-data-files"; do
+  set -- $pair
+  kubectl -n "$1" get pods -l "job-name=$2" \
+    -o jsonpath='{.items[*].metadata.annotations["ambient.istio.io/redirection"]}{"\n"}'
+done
+# Expected at the final audit: all four mover pods created after the namespace
+# labels were observed captured (`redirection=enabled`) and completed
+# `Succeeded` in the 05:30Z window on 2026-12-24 — immich/immich
+# (volsync-src-immich-zstjm, start 05:30:09Z, job completed 05:31:04Z,
+# lastSync 05:31:03Z), immich/postgres-data (volsync-src-postgres-data-rvgvp,
+# start 05:30:08Z, job completed 05:31:13Z, lastSync 05:31:12Z),
+# weknora/valkey (volsync-src-valkey-6nldc, start 05:30:11Z, job completed
+# 05:30:53Z, lastSync 05:30:52Z), weknora/weknora-data-files
+# (volsync-src-weknora-data-files-t6jgn, start 05:30:09Z, job completed
+# 05:30:50Z, lastSync 05:30:49Z). Full mover-pod UIDs in section 10.
+
+# Trace connector: 2 replicas healthy; if a target/query/log path is idle at
+# audit time, record it explicitly as idle rather than untested.
+kubectl -n monitoring get deploy otel-agent-trace-connector \
+  -o jsonpath='{.status.readyReplicas}{"\n"}'
+# Expected: 2 (final audit: both replicas healthy with no errors/warnings; a
+# historical 2h instant query through Thanos succeeded).
+
+# Alert families on both prom-kp replicas — all inactive/ok with ALERTS
+# empty: IstioPodNotCaptured, IstioPolicyDenials, CNPGBackupFailed,
+# CNPGBackupMetricsMissing, CNPGBackupNeverCompleted, CNPGBackupStale,
+# CNPGWALArchivingStalled, WeKnoraPVCAlmostFull, WeKnoraRestartLooping,
+# WeKnoraUnavailable, PrometheusExtRemoteWriteFailing,
+# OtelCollector{EnqueueFailures,ExportFailures,IngestRejections,
+# QueueNearlyFull}, AgentGateway{BackendErrors,ExportFailures,
+# MissingBackends,QueueFull}, AgentTraceConnector{ExportDrops,
+# IngestRejections,MetricsExportFailures,MetricsTranslationFailures}.
+curl -fsSG "http://127.0.0.1:$PORT/api/v1/rules" \
+  | jq -r '.data.groups[].rules[] | select(.type=="alerting" and (.health!="ok" or .state!="inactive")) | [.name,.state,.health] | @tsv'
+# Expected: none of the in-scope families listed; at the final audit every
+# family above was inactive/ok with value 0 on both replicas.
+```
 
 ztunnel workload identity via `config_dump` (never print or store the full
 dump — it contains workload certificates):
@@ -963,7 +1188,10 @@ Full uninstall (only after every enrollment is reverted):
   with 0 restarts, max CPU 0.135 cores, max memory 62.6Mi, and only low
   background CFS throttling (`8z55g` 0.043, `g9mzw` 0.003, `skdq8` 0.002
   periods/s at 10m; 0.077/0.007/0.003 at 5m), non-sustained and below
-  thresholds. Capturing shared callers expands the ztunnel fail-closed scope
+  thresholds. At the 2026-12-24 Phase 2 final audit the DaemonSet was 8/8
+  with max CPU ~0.093 cores, max memory ~61.5Mi, and CFS throttling
+  ~0.0035 periods/s (`ztunnel-cm7zf`, decayed from the Task 6 transient;
+  `container="istio-proxy"` series). Capturing shared callers expands the ztunnel fail-closed scope
   (scrapes, alerting, Grafana, OTel ingestion, and CNPG operator
   reconciliation depend on ztunnel on their nodes). Stop and roll back if any
   ztunnel pod sustains CPU above `0.4` cores (80% of the `500m` limit),
@@ -1014,10 +1242,58 @@ Full uninstall (only after every enrollment is reverted):
   UDP syslog bypasses ztunnel; application TLS/auth remains the boundary on
   those ports. Moving the remaining LAN endpoints to external-dns TLS/auth is
   deferred, not solved by Phase 1.
-- **No namespace labels yet.** Phase 1 remained pod-level; `monitoring` and
-  `cnpg-system` namespace labels and `barman-cloud` enrollment are deferred
-  follow-ups (labeling `monitoring` now would capture many unmeshed
-  exporters/workloads on SA `default` or without ALLOW policies).
+- **Namespace labels since Phase 2 (2026-12-24).** `immich`, `weknora`, and
+  `thanos` are labeled `istio.io/dataplane-mode: ambient`; `default` remains
+  pod-level, and `monitoring`/`cnpg-system` labels plus `barman-cloud`
+  enrollment remain deferred follow-ups (labeling `monitoring` now would
+  capture many unmeshed exporters/workloads on SA `default` or without ALLOW
+  policies).
+- **Namespace labels capture existing and future pods dynamically.** The
+  istio-cni node agent watches Namespaces and enqueues all pods in the
+  namespace when a label lands, so no restart is needed to capture existing
+  pods; the same mechanism captures future VolSync movers, CronJobs, and any
+  new workload. Every pod in a labeled namespace must have an ALLOW policy (or
+  an explicit `istio.io/dataplane-mode: none` opt-out) because of the
+  mesh-wide default deny — a future CNPG-generated Job in `weknora` is the
+  known example (section 10). The `IstioPodNotCaptured` alert's
+  namespace-label branch is live and keeps these namespaces covered even if a
+  chart drops a pod label.
+- **Removing pod labels rolls workloads.** Pod-label cleanup changes pod
+  templates and rolls Deployments/StatefulSets; the namespace label keeps new
+  and existing pods captured through the rollout. Removing a namespace label
+  with pod labels already stripped would unmesh the namespace — never do that
+  (rollback order in section 10).
+- **WeKnora Postgres identity and policy.** `ServiceAccount/weknora-postgres`
+  (automount false, projected token) replaced the shared app SA through CNPG
+  `spec.serviceAccountName`; the field is immutable once set and CNPG does not
+  migrate existing RoleBindings, so both RoleBindings were pre-patched with
+  the new subject before the spec change and the old `weknora` subject removed
+  after verification; the single-instance restart is brief and bounded.
+  `weknora-postgres-allow` (4 principal-only rules) is the only access policy
+  on the captured Postgres.
+- **WeKnora Postgres NetworkPolicy retirement.** While the Postgres was
+  captured under `NetworkPolicy/weknora-postgres`, that policy carried a
+  temporary outer `15008` rule and a link-local `169.254.7.127/32` → `8000`
+  probe rule so meshed traffic and kubelet probes kept passing; both temporary
+  rules were deleted together with the whole NetworkPolicy after capture and
+  flows were verified. The accepted consequence: host-network processes on the
+  same node can reach the Postgres ports through `169.254.7.127/32` and bypass
+  ztunnel (the Phase 1 link-local reach risk, now applying to WeKnora
+  Postgres too).
+- **WeKnora frontend boundary preserved.** `weknora-frontend` keeps
+  `bypass-inbound-capture: "true"`, its `weknora-frontend` NetworkPolicy
+  (`8443`, `15008`), and the allow-all AuthorizationPolicy; LAN ingress
+  remains nginx TLS/application login, not ztunnel.
+- **Immich CNPG pod-label residue (accepted).** Removing the CNPG
+  `inheritedMetadata` ambient label does not unlabel running pods; at the
+  final audit `immich-1` had lost the label at natural recreation while
+  `immich-2` still carried it. Both are captured via the namespace label
+  regardless; do not force a database restart solely for metadata cleanup.
+- **ztunnel CFS throttle series:** measure ztunnel throttling with
+  `container="istio-proxy"` series — the pod-level cgroup series double
+  counts. Task 6 rollout transient: `ztunnel-cm7zf` showed rollout-related CFS
+  throttling up to ~0.45 periods/s during storage rollouts, which decayed
+  below 0.01 after the rollout; steady-state capacity stayed within limits.
 - **Gateway API/waypoint deferred**: no Gateway API CRDs are installed and
   none are needed for L4 ztunnel policies; adding a waypoint later requires
   pinned Gateway API CRDs and a separate design.
@@ -1061,9 +1337,10 @@ transitional NetworkPolicy description below are preserved as historical.
   (1 pod, SA `cnpg-manager`, automount unset = API default true, ambient) and
   `prom-kp-prometheus` (2 pods, SA `prom-kp-prometheus`, automount true,
   ambient; `prometheus-ext` does not select the Postgres PodMonitor).
-- Unmeshed (2026-12-23): `barman-cloud` plugin Deployment (`cnpg-system`,
-  SA `plugin-barman-cloud`), the rest of `monitoring`, and the
-  `weknora`/`woodpecker` CNPG clusters. Historical 2026-12-22 audit state:
+- Unmeshed (2026-12-23, historical): `barman-cloud` plugin Deployment
+  (`cnpg-system`, SA `plugin-barman-cloud`), the rest of `monitoring`, and the
+  `weknora`/`woodpecker` CNPG clusters — the `weknora` CNPG cluster joined the
+  mesh in Phase 2 (section 10). Historical 2026-12-22 audit state:
   CNPG operator, `barman-cloud`, and Prometheus were listed as unmeshed.
 
 ### Policies
@@ -1138,7 +1415,7 @@ that stage.
 
 | Source | Destination | Port | Enforcement / observation |
 |---|---|---|---|
-| CNPG operator (captured SA `cnpg-manager`, 1 pod, automount unset/API default true) | `default`/`immich` CNPG status | `8000` | Principal in `cnpg-default-allow` and `immich-postgres-allow`; no NetworkPolicy/ipBlock; operator also reaches unmeshed `weknora`/`woodpecker` plaintext passthrough |
+| CNPG operator (captured SA `cnpg-manager`, 1 pod, automount unset/API default true) | `default`/`immich` CNPG status | `8000` | Principal in `cnpg-default-allow` and `immich-postgres-allow`; no NetworkPolicy/ipBlock; operator also reaches the then-unmeshed `weknora`/`woodpecker` plaintext passthrough (historical; `weknora` captured since Phase 2 — section 10) |
 | `prom-kp-prometheus` (captured, 2 pods) | `default`/`immich` CNPG metrics | `9187` | Principal in both CNPG APs; no NetworkPolicy/ipBlock; `prometheus-ext` does not select the Postgres PodMonitor |
 | kube-apiserver | CNPG operator webhook `cnpg-webhook-service:443` → `9443` | `9443` | From-less open design rule 3 exception in `cnpg-system/cnpg-operator-allow`; nine `failurePolicy: Fail` webhooks depend on ztunnel on operator node |
 | Kubelet probes (link-local `169.254.7.127/32`) | CNPG pods | `8000` | NetworkPolicy deleted; probes bypass ztunnel (broad link-local reach accepted risk) |
@@ -1359,10 +1636,12 @@ token and the memcached chart ServiceAccounts stay in place.
   Postgres PodMonitor today, and the final `cnpg-default-allow` uses the
   `prom-kp-prometheus` principal on `9187` (no `ipBlock`). Keep both workloads
   consistent; do not add a from-less `8000`/`9187` rule.
-- **WeKnora's CNPG cluster stays unmeshed**: unlike the four ambient WeKnora
-  app pods, the `weknora` CNPG instances remain out of the mesh with a
-  different policy model; do not align the two clusters without a separate
-  design.
+- **WeKnora's CNPG cluster (historical Phase 1 note; superseded by Phase
+  2)**: it stayed out of the mesh with a different policy model until Phase 2
+  enrolled it — dedicated SA `weknora-postgres`, the `weknora` namespace
+  label, the one-layer `weknora-postgres-allow` policy, and
+  `NetworkPolicy/weknora-postgres` retired. See section 10 for the record,
+  rollback, and accepted limitations.
 
 ## 8. Thanos stack enrollment
 
@@ -1387,9 +1666,11 @@ no paired inner-port + `15008` rules remain.
 
 ### Enrolled workloads and identities
 
-All enrollment is pod-level (`istio.io/dataplane-mode: ambient` on the pod
-template; memcached via chart `podLabels`); **no namespace is labeled** and
-there are no waypoints or Gateway API objects. 15 Running pods at audit:
+All enrollment was pod-level at the Phase 0/1 audits
+(`istio.io/dataplane-mode: ambient` on the pod template; memcached via chart
+`podLabels`) — **no namespace was labeled** then (historical; Phase 2
+switched `thanos` to the namespace label and removed the pod labels, section
+10) — and there are no waypoints or Gateway API objects. 15 Running pods at audit:
 
 | Workload | Pods at audit | ServiceAccount (SPIFFE identity) | Notes |
 |---|---|---|---|
@@ -1402,7 +1683,8 @@ there are no waypoints or Gateway API objects. 15 Running pods at audit:
 | `caching-bucket-memcached` Deployment | 1 — `caching-bucket-memcached-7db6dc7889-wfhxh` (`192.168.237.236`) | `caching-bucket-memcached` → `cluster.local/ns/thanos/sa/caching-bucket-memcached` | Chart `cloudpirates/memcached` 0.14.15 via `application.thanos-caching-bucket.yaml`; automount false; 2/2 containers, 0 restarts |
 | `index-cache-memcached` Deployment | 1 — `index-cache-memcached-5b86bc7fd-4xdq7` (`192.168.232.146`) | `index-cache-memcached` → `cluster.local/ns/thanos/sa/index-cache-memcached` | Chart `cloudpirates/memcached` 0.14.15 via `application.thanos-index-cache.yaml`; automount false; 2/2 containers, 0 restarts |
 
-Namespace `thanos` is not labeled: all eight workload kinds are enrolled
+Namespace `thanos` was not labeled at these audits (historical; labeled
+ambient in Phase 2 — section 10): all eight workload kinds were enrolled
 pod-level and later design phases perform namespace switches under rule 6.
 At the 2026-12-22 audit, the `monitoring` workloads
 (`prom-kp-prometheus`, `prometheus-ext`, `prom-grafana`,
@@ -1864,7 +2146,8 @@ alert reused unchanged.
 
 ### Identities and automount (2026-12-23 audit)
 
-Live ambient state: **0 namespace labels**; **56 ambient-labeled pods = 55
+Historical Phase 1 ambient state: **0 namespace labels** (Phase 2 added the
+three namespace labels — section 10); **56 ambient-labeled pods = 55
 Running + 1 Succeeded** (`default/vikunja-bootstrap-user-2mvwv`); all 55
 Running ambient pods have `ambient.istio.io/redirection=enabled` and none has
 `cni.projectcalico.org/allowedSourcePrefixes`. The 21 new Phase 1 Running
@@ -1933,7 +2216,9 @@ No paired inner-port + `15008` rules remain in `default`/`immich`/`thanos`.
 `monitoring/otel-agent-trace-connector`. Files
 `thanos/networkpolicies.yaml` and `immich/networkpolicies.yaml` were deleted;
 NetworkPolicy documents were removed from `cluster.default.yaml` and
-`otel-agent-trace-connector.yaml`. **16 unrelated NPs remain** (argocd 5,
+`otel-agent-trace-connector.yaml`. **16 unrelated NPs remained** (historical
+Phase 1 count; 15 remain after Phase 2 deleted `weknora/weknora-postgres` —
+section 10) (argocd 5,
 `nats/nats`, `papra/docling`, `papra/papra`, `rustfs/rustfs`,
 `rustfs/rustfs-metrics`, `sleep-analyzer/allow-contour-to-sleep-web`,
 `sleep-analyzer/deny-ingress`, `weknora/weknora-frontend`,
@@ -2022,9 +2307,10 @@ from `192.168.231.192` to router `19291` and no other denies.
   design rule 2; syslog UDP bypasses ztunnel; application TLS/auth remains the
   boundary. Move them to external-dns TLS/auth as appropriate in a later
   change.
-- **No namespace labels yet:** Phase 1 stayed pod-level; `monitoring` and
-  `cnpg-system` namespace labels remain deferred, and `barman-cloud` remains
-  unmeshed.
+- **No namespace labels yet (historical Phase 1 note):** Phase 1 stayed
+  pod-level. Phase 2 labeled `immich`, `weknora`, and `thanos` (section 10);
+  `monitoring` and `cnpg-system` namespace labels remain deferred, and
+  `barman-cloud` remains unmeshed.
 - **ztunnel fail-closed scope and resource headroom:** shared callers add
   scrape, alerting, Grafana, OTel ingestion, and CNPG reconciliation
   dependencies on ztunnel; capacity observations are below thresholds
@@ -2062,7 +2348,8 @@ tenants/capture alert healthy, and no unexplained denies after every step.
 ```bash
 # Ambient inventory / policy final checks (also sections 4, 7, 8)
 kubectl get ns -l istio.io/dataplane-mode=ambient
-# Expected: No resources found (0 namespace labels).
+# Expected: No resources found (0 namespace labels). (Historical Phase 1
+# expectation; Phase 2 expects exactly 3 — section 10.)
 kubectl get pods -A -l istio.io/dataplane-mode=ambient --field-selector=status.phase=Running --no-headers | wc -l
 # Expected at 2026-12-23 audit: 55 Running (+ 1 Succeeded hook = 56 labeled).
 kubectl get authorizationpolicy -A -o json \
@@ -2094,8 +2381,9 @@ kubectl -n monitoring get authorizationpolicy alertmanager-allow -o yaml | grep 
    `thanos-query`, syslog, OTel LAN) to external-dns TLS/auth as appropriate.
 3. Enroll `hyperdx-otel-collector` and the `rustfs` metrics sidecar with their
    Phase 3 namespaces; then tighten central/OTel egress policy.
-4. Phase 2 handoff: enroll WeKnora Postgres with its own SA; switch `immich`,
-   `weknora`, `thanos` to namespace labels; keep `default` pod-level.
+4. Done (Phase 2, 2026-12-24): enrolled WeKnora Postgres with its own SA;
+   switched `immich`, `weknora`, `thanos` to namespace labels; kept `default`
+   pod-level (section 10).
 5. Done: ztunnel drains for up to 300s on an upgrade (section 6, "ztunnel
    upgrades").
 6. Keep existing Phase 0 parked minors and optional drain observability parked
@@ -2103,3 +2391,240 @@ kubectl -n monitoring get authorizationpolicy alertmanager-allow -o yaml | grep 
 7. Done: `prometheus-ext-alerts.yaml` alerts when `prometheus-ext` falls behind
    or loses samples on remote write. The `PrometheusRemote*` alerts select
    `job="prom-kp-prometheus"` and do not cover it.
+
+## 10. Phase 2 existing-namespace completion
+
+**Spec:**
+`docs/superpowers/specs/2026-12-23-istio-ambient-rollout-completion-phase-2-existing-namespaces-design.md`;
+**plan:**
+`docs/superpowers/plans/2026-12-23-istio-ambient-rollout-completion-phase-2-existing-namespaces.md`.
+Completed 2026-12-24; final read-only audit recorded at 2026-12-24T05:20Z
+(context `kubernetes-admin@kubernetes`). Phase 2 finished the namespaces that
+were already in the mesh: it confirmed the Phase 1 clean-up, enrolled the
+WeKnora Postgres with its own identity, and switched `immich`, `weknora`, and
+`thanos` from pod labels to namespace labels. `default` stays pod-level.
+
+### Scope and order
+
+Per the spec's decision 1: prove namespace labeling on existing workloads
+before the only new capture —
+
+1. Confirm the Phase 1 clean-up: no AP source `ipBlock`, no paired
+   inner-port + `15008` NetworkPolicy rule, `thanos-query` `9090` from-less
+   open, router principal-only.
+2. Label `immich`, clean its pod labels.
+3. Label `thanos`, clean its pod labels in three rollout batches (memcached
+   caches; query/router/controller Deployments; store/compact/ingestor
+   StatefulSets).
+4. Prepare and migrate the WeKnora Postgres identity, label `weknora`
+   (which dynamically captures the Postgres), retire
+   `NetworkPolicy/weknora-postgres`, clean WeKnora pod labels.
+5. Final audit and this runbook section.
+
+### PR ledger
+
+Phase 2 landed as isolated PRs, in task order: #1952, #1953, #1959, #1962,
+#1963, #1964, #1966, #1971, #1973, #1975, #1976 (the final audit/close-out PR
+records this section; docs-only, no cluster effect).
+
+### Namespace labels and pod-label cleanup
+
+- `immich/namespace.immich.yaml`, `weknora/namespace.weknora.yaml`, and
+  `namespace.thanos.yaml` carry `istio.io/dataplane-mode: ambient`; final
+  count is exactly 3 (`default`, `monitoring`, `cnpg-system` and all others
+  unlabeled).
+- Pod-level ambient labels were removed from the `immich`, `thanos`, and
+  `weknora` workload manifests. Removing pod template labels rolls the
+  controllers; the namespace label kept every pod captured through the
+  rollouts. Live residue (accepted): `immich-1` has no ambient pod label
+  after natural recreation, `immich-2` still carries one (CNPG does not
+  remove labels from existing pods); both are captured via the namespace
+  label. No pod-labeled ambient pods remain in `weknora` or `thanos`.
+- The namespace label also captures future VolSync movers, CronJobs, and new
+  workloads; mover capture is verified below. There are no opt-outs in the
+  three namespaces.
+
+### WeKnora Postgres identity, SA migration, RoleBindings, RBAC
+
+- `ServiceAccount/weknora/weknora-postgres` (automount false) was added and
+  the CNPG Cluster migrated with `spec.serviceAccountName: weknora-postgres`
+  (immutable once set; permanent prerequisite). The live
+  `RoleBinding/weknora` and `RoleBinding/weknora-barman-cloud` were
+  pre-patched with the new subject before the spec change; after the Postgres
+  pod rolled and was verified, the old `ServiceAccount/weknora` subject was
+  removed. RoleBindings stay operator-generated/out of Git, as with the
+  CNPG `default` migration (upstream #11332 workaround).
+- Final RBAC matrix at the 2026-12-24 audit: the new SA is allowed
+  `get secret/postgres-weknora-user`, `get secret/s3-cnpg-weknora`,
+  `get clusters.postgresql.cnpg.io/weknora`,
+  `update clusters.postgresql.cnpg.io/weknora --subresource=status`, and
+  `get objectstores.barmancloud.cnpg.io/weknora-s3`; the old app SA `weknora`
+  is denied on all five. Both RoleBindings name only
+  `ServiceAccount:weknora:weknora-postgres`.
+- The pod identity: `weknora-1` runs as SA `weknora-postgres`, automount
+  false, projected `serviceAccountToken` source, captured (HBONE). The
+  single-instance restart was brief and bounded (Task 8); CNPG reports
+  `Cluster in healthy state`, ready 1, `ContinuousArchiving=True`,
+  `LastBackupSucceeded=True`.
+
+### Final policy matrix and NetworkPolicy retirement
+
+- `AuthorizationPolicy/weknora/weknora-postgres-allow` selects
+  `cnpg.io/cluster: weknora` with exactly 4 principal-only rules:
+  `weknora` (app/docreader) → `5432`; `weknora-postgres` (Postgres self) →
+  `5432`, `8000`; `cnpg-manager` (operator) → `8000`; `prom-kp-prometheus` →
+  `9187`. No from-less rule, no source `ipBlock`, no `15008` in the AP.
+  This makes WeKnora Postgres a one-layer policy workload, matching the CNPG
+  `default`/`immich` model; the `weknora-frontend` boundary (NetworkPolicy
+  `8443`,`15008` + allow-all AP + `bypass-inbound-capture`) is preserved.
+- **Final AuthorizationPolicy count is 33, not the plan's 32:** Phase 2
+  added `weknora-postgres-allow` (32 at the Phase 2 task baseline), and an
+  unrelated Paseo PR added `default/paseo-allow` after the Phase 2 plan
+  baseline, reaching 33. All 33 are `ZtunnelAccepted=True`, and zero APs
+  carry a source `ipBlocks` rule. `paseo-allow` is accepted as-is
+  (principal-only); it is not a Phase 2 change.
+- **NetworkPolicy retirement:** `NetworkPolicy/weknora-postgres` was deleted
+  after capture and flows were verified. While the captured Postgres was
+  still selected by that NetworkPolicy, it temporarily carried an outer
+  `15008` rule (sources: WeKnora app/docreader pods, the CNPG cluster pods,
+  the `cnpg-system` operator, `monitoring` Prometheus) and a link-local
+  `169.254.7.127/32` → TCP `8000` kubelet-probe rule, so meshed traffic and
+  probes kept passing until retirement; both temporary rules were deleted
+  with the whole NetworkPolicy. Accepted consequence: host-network processes
+  on the same node can reach WeKnora Postgres ports through
+  `169.254.7.127/32` and bypass ztunnel (link-local reach risk; node access
+  control is the boundary).
+- **Final NetworkPolicy count is 15:** `weknora/weknora-frontend` (the one
+  in-scope boundary policy) plus 14 unrelated policies from other namespaces
+  (argocd 5, `nats/nats`, `papra/docling`, `papra/papra`, `rustfs/rustfs` +
+  `rustfs-metrics`, `sleep-analyzer` 2, `woodpecker` 2). No NetworkPolicy
+  exists in `default`/`immich`/`thanos`; no paired inner+`15008` rule and no
+  live NetworkPolicy `ipBlock` rule remains.
+- `thanos-query` `9090` stays a from-less design rule 2 open rule (plus
+  explicit principals) and the router stays principal-only — unchanged by
+  Phase 2.
+
+### Final audit evidence (2026-12-24T05:20Z)
+
+- Applications: 55/55 Synced/Healthy.
+- Namespace labels: exactly 3 (`immich`, `thanos`, `weknora`);
+  `default`, `monitoring`, `cnpg-system` unlabeled.
+- Ambient pods: 57 expected Running ambient pods (all Running non-hostNetwork
+  pods in the three labeled namespaces plus pod-labeled ambient pods
+  elsewhere; no explicit `none`), empty expected/live diff; all captured pods
+  `redirection=enabled`; zero `allowedSourcePrefixes`. Per labeled namespace:
+  `immich` 5, `weknora` 5, `thanos` 15.
+- WeKnora pod inventory at audit: `valkey` (SA `valkey`), `weknora-1`
+  (SA `weknora-postgres`), `weknora-app`, `weknora-docreader` (SA `weknora`),
+  `weknora-frontend` (SA `weknora-frontend`, bypass annotation true) — all
+  captured, no WeKnora pod ambient labels in manifests.
+- Policies: 33 AuthorizationPolicies, all `ZtunnelAccepted=True`, zero source
+  `ipBlocks`; `weknora-postgres-allow` matches its exact shape
+  (app 5432, self 5432/8000, operator 8000, prom-kp 9187; no from-less rule);
+  `thanos-query` from-less `9090` and router principal-only unchanged.
+  15 NetworkPolicies as above; no paired `15008`; no NP `ipBlock`.
+- KSM/alerts on both `prom-kp` replicas: namespace labels exactly 3
+  (`immich` 1, `thanos` 1, `weknora` 1); alert intent UID set equals the
+  expected Running ambient UID set; captured UID set equals the live captured
+  set; `IstioPodNotCaptured`, `IstioPolicyDenials`, `CNPGBackup*`,
+  `CNPGWALArchivingStalled`, `WeKnora*`, `PrometheusExt*`,
+  `OtelCollector.*`, `AgentGateway.*`, and `AgentTraceConnector.*` all
+  inactive/ok with value 0 on both replicas.
+- CNPG: clusters `default`(2), `immich`(2), `weknora`(1), `woodpecker`(2)
+  healthy; weknora ready 1 with `ContinuousArchiving=True` /
+  `LastBackupSucceeded=True`.
+- WeKnora backups: WAL archive metric and Barman
+  `last_available_backup_timestamp` present after the SA-migration/capture
+  transitions. The daily scheduled backup `weknora-daily-backup-20261224040000`
+  failed because the Task 8 pod recreation restarted the instance manager
+  during the backup window; an authorized temporary immediate ScheduledBackup
+  then produced the completed Backup `weknora-phase2-verify-backup-20261224045432`
+  (started 2026-12-24T04:54:33Z, stopped/completed 04:55:06Z, owner Cluster);
+  the temporary ScheduledBackup was deleted afterwards. Next daily run:
+  2026-12-25T04:00:00Z (`weknora-daily-backup`, schedule `0 0 4 * * *`).
+- VolSync mover capture (05:30Z window, 2026-12-24), one captured + completed
+  scheduled mover per source:
+  - `immich/immich`: pod `volsync-src-immich-zstjm`,
+    UID `8ffd9987-8bff-4930-bd94-fa4d2d218f35`, start 05:30:09Z, observed
+    Running with `redirection=enabled`, job `volsync-src-immich` completed
+    05:31:04Z, lastSync 05:31:03Z.
+  - `immich/postgres-data`: pod `volsync-src-postgres-data-rvgvp`,
+    UID `5f1374b4-ee30-43e6-b3f4-4a1b3d4c4ef0`, start 05:30:08Z,
+    `redirection=enabled`, job completed 05:31:13Z, lastSync 05:31:12Z.
+  - `weknora/valkey`: pod `volsync-src-valkey-6nldc`,
+    UID `957bfd79-65b9-4f36-ac58-9abe3a43273f`, start 05:30:11Z,
+    `redirection=enabled`, job completed 05:30:53Z, lastSync 05:30:52Z.
+  - `weknora/weknora-data-files`: pod `volsync-src-weknora-data-files-t6jgn`,
+    UID `e12a6be1-d92b-4da2-a108-ecebbfc513ac`, start 05:30:09Z,
+    `redirection=enabled`, job completed 05:30:50Z, lastSync 05:30:49Z.
+- Prometheus/observability: activeTargets 200/200 `up` (down 0); in-scope
+  `immich`/`weknora`/`thanos` targets 20/20 `up`; remote-write failed and
+  retried increases 0 over 10m, queue age ~4.3s, samples pending ~442; Thanos
+  tenants `vmubtkube-a`/`ext` fresh with no warnings, `dedup=false`; trace
+  connector 2 replicas healthy with no errors (no active ingest observed at
+  audit time — idle path recorded explicitly, not silently skipped);
+  historical 2h instant query succeeded; memcached cache hits 8191 of 14066
+  requests, operation failures 0; compact healthy (56 blocks marked).
+- LAN checks: `immich.apps.somemissing.info` ping `pong`, WeKnora HTTP 200,
+  Thanos ready `OK`.
+- ztunnel: 8/8 pods, capacity within thresholds at the final audit — max CPU
+  ~0.093 cores (`ztunnel-zdsd2`), max memory ~61.5Mi (`ztunnel-cm7zf`), CFS
+  throttling ~0.0035 periods/s (`ztunnel-cm7zf`), measured with
+  `container="istio-proxy"` series (pod-level cgroup series double counts).
+  Task 6 rollout transient: `ztunnel-cm7zf` throttling up to ~0.45 periods/s
+  during storage rollouts decayed below 0.01 after the rollout; no sustained
+  breach at steady state. In-scope ztunnel workloads all HBONE:
+  `immich` 5, `thanos` 15, `weknora` 5.
+- Transient app note: the WeKnora app pod restarted once during the Task 11
+  startup window due to the concurrent valkey rollout (Redis connection
+  reset); it recovered to Ready with restart count 1 and no ongoing errors.
+- `default` confirmation: no namespace label, 0 NetworkPolicies, 3
+  AuthorizationPolicies (`cnpg-default-allow`, `paseo-allow`,
+  `vikunja-allow`) accepted, no source `ipBlocks`, no from-less rules, and no
+  `default` manifest changes in Phase 2 PRs.
+
+### Accepted limitations
+
+- **Future CNPG-generated Jobs in `weknora` (fail-closed):** any operator Job
+  carrying `cnpg.io/cluster: weknora` in the labeled namespace is captured by
+  the namespace label and selected by `weknora-postgres-allow`, but has no
+  matching inbound rule, so it stays fail-closed (denied, not exposed). The
+  same default-deny applies to any new workload in the three labeled
+  namespaces: it needs an ALLOW policy or an explicit `none` opt-out.
+- **Immich CNPG pod-label residue:** `immich-2` retains the ambient pod label
+  until natural recreation; accepted, capture is by namespace label
+  regardless.
+- **Link-local reach on WeKnora Postgres** after the NetworkPolicy deletion
+  (as in Phase 1).
+- **WeKnora app/docreader still share SA `weknora`** (Postgres only got its
+  own identity); the split is a deferred follow-up.
+- **ztunnel fail-closed scope** widens with each labeled namespace; capacity
+  is observed within thresholds, and the existing ztunnel alerts remain.
+
+### Rollback order and caveats
+
+Docs-only record; reverting this section restores prior runbook text with no
+cluster effect. For live Phase 2 changes, the strict reverse order per the
+spec: revert pod-label cleanup PRs first (pod labels roll back in; the
+namespace label keeps capture), restore `NetworkPolicy/weknora-postgres`
+(including the temporary `15008`/link-local probe rules) before reverting the
+`weknora` namespace label if the Postgres capture must be undone, then revert
+the namespace-label PRs. Never remove `ServiceAccount/weknora-postgres`, its
+RoleBindings, or `spec.serviceAccountName` (immutable), and never remove an
+ALLOW policy while its workload is still captured — under
+`istio-system/allow-nothing` that fails closed. Removing a namespace label
+with pod labels already stripped would unmesh the namespace; restore pod
+labels and verify capture first.
+
+### Deferred follow-ups
+
+1. `default` namespace label (Phase 3): account for its remaining workloads
+   and temporary opt-outs first.
+2. Phase 3 namespaces (`papra`, `sleep-analyzer`, `nats`, `rustfs`, rest of
+   `projectcontour`, `hyperdx`, `argocd`, `woodpecker`, `media`) per the
+   high-level design.
+3. `monitoring` and `cnpg-system` namespace labels (including
+   `barman-cloud` enrollment or opt-out).
+4. WeKnora app/docreader ServiceAccount split (docreader identity).
+5. Done in Phase 2: WeKnora Postgres enrollment and identity split, `immich`/
+   `weknora`/`thanos` namespace labels, Phase 1 clean-up confirmation.
