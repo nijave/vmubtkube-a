@@ -1,3 +1,16 @@
+# Pre-staged dedicated ServiceAccount for the WeKnora CNPG Postgres instance.
+# It is created ahead of the immutable Cluster.spec.serviceAccountName
+# migration (Phase 2 Task 8) so RoleBindings can be widened first; CNPG
+# projects this identity via the kube-api-access token into the instance
+# pods. Do NOT set spec.serviceAccountName on the Cluster yet. The
+# chart-owned ServiceAccount weknora is unchanged.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: weknora-postgres
+  namespace: weknora
+automountServiceAccountToken: false
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
