@@ -38,6 +38,12 @@ spec:
           replicaCount: 1
           strategy:
             type: Recreate
+          image:
+            repository: wechatopenai/weknora-app
+            # Temporary pin to upstream main (commit 3d8a814284a4622f48c9353df37044d3c8265142)
+            # for the ParadeDB keyword-search fix (#6325, PR #6326). The digest pins
+            # the multi-arch OCI index so the rolling main tag cannot drift underneath us.
+            tag: main@sha256:388e2b5d9568ededba9bacfd6367582900237dca822ddb2a2f5277d4bda4c3e6
           extraEnv:
             - name: FRONTEND_BASE_URL
               value: https://weknora.k8s.somemissing.info
