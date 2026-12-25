@@ -15,7 +15,7 @@ spec:
     - name: gickup
       rules:
         - alert: GickupJobFailed
-          expr: max by (namespace, job_name) (kube_job_failed{namespace="gickup", job_name=~"gickup-.*"}) > 0
+          expr: max by (namespace, job_name) (kube_job_status_failed{namespace="gickup", job_name=~"gickup-.*"}) > 0
           for: 5m
           labels:
             severity: warning
