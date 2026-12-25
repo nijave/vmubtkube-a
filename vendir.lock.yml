@@ -72,20 +72,18 @@ directories:
   path: vendored/bjw-s-common/base
 - contents:
   - git:
-      commitTitle: 'fix(chat): anchor mention file browser above input and align popup
-        styles...'
-      sha: 71c32af9273482e0dad013d0e3bea2f4d719516c
+      commitTitle: 'chore(release): prepare WeKnora v0.9.3 (#7262)...'
+      sha: 4818e29f8a7dd6d33402181e4eb7441a6691270f
       tags:
-      - v0.9.1
+      - v0.9.3
     path: .
   path: vendored/weknora/upstream
 - contents:
   - git:
-      commitTitle: 'fix(chat): anchor mention file browser above input and align popup
-        styles...'
-      sha: 71c32af9273482e0dad013d0e3bea2f4d719516c
+      commitTitle: 'chore(release): prepare WeKnora v0.9.3 (#7262)...'
+      sha: 4818e29f8a7dd6d33402181e4eb7441a6691270f
       tags:
-      - v0.9.1
+      - v0.9.3
     path: .
   path: vendored/weknora/frontend
 kind: LockConfig
