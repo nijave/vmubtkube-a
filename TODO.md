@@ -60,7 +60,7 @@ docker-datasource hostRules.
   pin the `:latest` + `imagePullPolicy: Always` tags to `:tag@sha256:...` form
   — priority order: `cukk.yaml` (node-upgrade operator, cluster-wide
   node/eviction RBAC), `python-envoy-authz.yaml` (Contour ext-authz path),
-  `cpu-benchmark.yaml`, `local_files/qds.yaml` (untracked).
+  `cpu-benchmark.yaml`.
 
 Resolved by the `renovate-release-api` deployment (PR #441, design doc
 `docs/renovate-private-registry-datasource-design.md`): a Go service in
@@ -77,8 +77,7 @@ SHAs never order, so latest-tracking is the only flow that yields updates;
 the bootstrap copied `146445b` to `latest`, and its CI must keep publishing
 `latest`. Digest pinning — the formerly blocked tail — now
 arrives as Renovate `pinDigest` PRs, which also flip each workload's
-`imagePullPolicy` to `IfNotPresent`. Remaining when its manifest lands
-in git: `local_files/qds.yaml` (qdirstat-cache-writer, untracked). The
+`imagePullPolicy` to `IfNotPresent`. The
 forked `qdm12/gluetun` is no longer planned: `deluge.yaml` and
 `rtorrent.yaml` run upstream `ghcr.io/qdm12/gluetun:v3.41.3`, because the
 NFS mounts rule out `hostUsers: false`. The mirror script now skips lines annotated
@@ -171,11 +170,10 @@ Unscheduled but agreed-relevant; roughly by value:
   Recreate/Auto mode — inert without an updater, but set their
   `updatePolicy.updateMode: "Off"` to match the fleet before any updater
   ever lands.
-- **Working-tree cleanup**: `local_files/gluetun-poc.yaml` (keys revoked;
-  sanitize to ExternalSecret pattern or delete) and `local_files/qds.yaml`
-  (debug pod with rw hostPath `/`) are still untracked under the gitignored
-  `local_files/`, not the repo root; `storageclasses.yaml` is a committed empty
-  file.
+- **Working-tree cleanup** — RESOLVED 2026-12-25: deleted the untracked
+  `local_files/gluetun-poc.yaml` (revoked keys) and `local_files/qds.yaml`
+  (debug pod with rw hostPath `/`); `storageclasses.yaml` remains a committed
+  empty file.
 
 ## 8. Smaller conventions/cleanups
 

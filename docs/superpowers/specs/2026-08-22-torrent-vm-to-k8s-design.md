@@ -1,7 +1,7 @@
 # Torrent stack migration: vmubttorrent01 (Docker Compose) → Kubernetes
 
 Date: 2026-08-22
-Status: implemented; `rtorrent` runs in `media` and the VM is shut off.
+Status: implemented; `rtorrent` runs in `media`. The VM was deleted 2026-12-25.
 Related: [2026-08-22-deluge-vm-to-k8s-design.md](2026-08-22-deluge-vm-to-k8s-design.md)
 (deluge/unpackerr on vmcent74deluge — separate VM, separate AirVPN identity,
 independent migration, already live)
@@ -396,7 +396,9 @@ down before the pod connects.
    from `rtorrent-rpc-auth`.
 9. Re-enable download clients; run one small end-to-end test download.
 10. Burn-in 24–48 h: alerts quiet, upload moving. Power the VM off (not
-    wiped) and hold ~1 week before decommissioning.
+    wiped) and hold ~1 week before decommissioning. **Done 2026-12-25**:
+    undefined `vmubttorrent01`, deleted its LVs and cloud-init ISO,
+    removed the DHCP staticmap, DNS records, and NFS export entry.
 
 Unlike the deluge-era plan, there is no overlap window where both stacks seed
 concurrently: the VM tunnel must be down before the pod dials in (one live
@@ -435,15 +437,19 @@ again.
 
 ## Follow-ups / cleanup
 
-- `local_files/gluetun-poc.yaml` + `local_files/qds.yaml` cleanup (keys
+- ~~`local_files/gluetun-poc.yaml` + `local_files/qds.yaml` cleanup (keys
   revoked; TODO.md item 7) is still outstanding — the deluge migration did
-  not do it. This migration deletes both at decom.
+  not do it. This migration deletes both at decom.~~ **Done 2026-12-25**:
+  both deleted during the deluge VM decommission.
 - Add `ghcr.io/hotio/rflood` and `docker.io/aauren/rtorrent-exporter` to
   Renovate tracking if not automatic (the custom-image build removed them
-  from the loop before).
-- Remove this VM's monitoring touchpoints listed under Monitoring at decom;
-  update TODO.md entries.
+  from the loop before). **Done.**
+- ~~Remove this VM's monitoring touchpoints listed under Monitoring at decom;
+  update TODO.md entries.~~ **Done**: `vmubttorrent01:9100` and its rules
+  retired; rtorrent alerts moved to in-cluster Prometheus.
 - Refreshed `docs/agent-memory/project_gluetun_fork.md` on 2026-12-25:
   upstream gluetun v3.41.3 kernelspace works; fork is retired/fallback-only.
-- VM config source of truth lives in the infra workspace
-  (`hosts/vmubttorrent01/`) — retire its WG/compose state there at decom.
+- ~~VM config source of truth lives in the infra workspace
+  (`hosts/vmubttorrent01/`) — retire its WG/compose state there at decom.~~
+  **Done 2026-12-25**: removed `hosts/vmubttorrent01/`, the old compose
+  state under `infra/docker/rtorrent/` and `infra/docker/docker-compose.yaml`.
