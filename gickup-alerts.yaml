@@ -1,0 +1,60 @@
+# Alerts for the gickup git mirror (namespace gickup, gickup/cronjob.gickup.yaml).
+# Job failure and mirror staleness come from kube-state-metrics series,
+# aggregated with max by (...) to collapse duplicate series from the two KSM
+# replicas. PVC usage comes from kubelet volume metrics.
+# Design: docs/superpowers/specs/2026-12-25-gickup-git-mirror-design.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: gickup
+  namespace: monitoring
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: gickup
+      rules:
+        - alert: GickupJobFailed
+          # kube_job_failed{condition="true"} is the terminal JobFailed
+          # condition, not the failed-pod count: with backoffLimit: 1 a first
+          # failed pod followed by success must stay quiet.
+          expr: max by (namespace, job_name) (kube_job_failed{namespace="gickup", job_name=~"gickup-.*", condition="true"}) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Gickup CronJob has a failed run"
+            description: >-
+              Job gickup/{{ $labels.job_name }} failed. Check its pod logs for
+              the failing repository: kubectl -n gickup logs -l job-name={{ $labels.job_name }}.
+              Fix or remove the entry in the gickup-config ConfigMap; the mirror
+              stays on the PVC. Deleting the failed Job clears the alert.
+        - alert: GickupMirrorStale
+          expr: |-
+            (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="gickup", cronjob="gickup"})) > 2 * 3600
+            or
+            absent(kube_cronjob_status_last_successful_time{namespace="gickup", cronjob="gickup"})
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Gickup git mirror has not synced recently"
+            description: >-
+              CronJob gickup/gickup has not completed successfully for over 2
+              hours, or no successful run has been recorded. Check recent Jobs
+              and pod logs: kubectl -n gickup get jobs.
+        - alert: GickupPVCAlmostFull
+          expr: >-
+            max by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_used_bytes{namespace="gickup", persistentvolumeclaim="gickup-mirror"}
+              /
+              kubelet_volume_stats_capacity_bytes{namespace="gickup", persistentvolumeclaim="gickup-mirror"}
+            ) > 0.8
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Gickup mirror PVC is over 80% full"
+            description: >-
+              PVC gickup/gickup-mirror is {{ $value | humanizePercentage }} full.
+              Expand the PVC or remove entries from the gickup-config ConfigMap.

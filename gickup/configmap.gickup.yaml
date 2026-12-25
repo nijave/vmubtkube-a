@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gickup-config
+  namespace: gickup
+data:
+  conf.yml: |
+    gitcmd: true
+    source:
+      any:
+        - url: https://github.com/teogabrielofc/miragem
+          user: teogabrielofc
+    destination:
+      local:
+        - path: /mirror
+          structured: true
+          bare: true
+          mirror: true
+          lfs: false
