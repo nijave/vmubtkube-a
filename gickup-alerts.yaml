@@ -15,7 +15,10 @@ spec:
     - name: gickup
       rules:
         - alert: GickupJobFailed
-          expr: max by (namespace, job_name) (kube_job_status_failed{namespace="gickup", job_name=~"gickup-.*"}) > 0
+          # kube_job_failed{condition="true"} is the terminal JobFailed
+          # condition, not the failed-pod count: with backoffLimit: 1 a first
+          # failed pod followed by success must stay quiet.
+          expr: max by (namespace, job_name) (kube_job_failed{namespace="gickup", job_name=~"gickup-.*", condition="true"}) > 0
           for: 5m
           labels:
             severity: warning
@@ -23,9 +26,9 @@ spec:
             summary: "Gickup CronJob has a failed run"
             description: >-
               Job gickup/{{ $labels.job_name }} failed. Check its pod logs for
-              the failing repository: kubectl -n gickup logs job/{{ $labels.job_name }}.
+              the failing repository: kubectl -n gickup logs -l job-name={{ $labels.job_name }}.
               Fix or remove the entry in the gickup-config ConfigMap; the mirror
-              stays on the PVC.
+              stays on the PVC. Deleting the failed Job clears the alert.
         - alert: GickupMirrorStale
           expr: |-
             (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="gickup", cronjob="gickup"})) > 2 * 3600
@@ -35,10 +38,11 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "Gickup git mirror has not synced for over 2 hours"
+            summary: "Gickup git mirror has not synced recently"
             description: >-
               CronJob gickup/gickup has not completed successfully for over 2
-              hours. Check recent Jobs and pod logs: kubectl -n gickup get jobs.
+              hours, or no successful run has been recorded. Check recent Jobs
+              and pod logs: kubectl -n gickup get jobs.
         - alert: GickupPVCAlmostFull
           expr: >-
             max by (namespace, persistentvolumeclaim) (
