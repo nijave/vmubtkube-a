@@ -8,7 +8,7 @@ in the HyperDX/ClickStack instance in the `hyperdx` namespace.
 - **Export snapshot:** [`coding-agent-model-metrics.json`](./coding-agent-model-metrics.json)
   (full dashboard document as stored in Mongo).
 - **Data source:** ClickHouse `otel.otel_traces`, filtered to canonical spans
-  from the [otel-agent-trace-connector](../../../otel-agent-trace-connector.yaml):
+  from the [otel-agent-trace-connector](../../otel-agent-trace-connector.yaml):
   `SpanName LIKE 'chat %'` and
   `ResourceAttributes['telemetry.source'] = 'coding-agent'`. The connector's
   `resource/coding_agent` processor tags everything it exports, so this filter

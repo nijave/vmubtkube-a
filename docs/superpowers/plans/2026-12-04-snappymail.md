@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-03-snappymail-design.md`
 
+**Status:** completed — SnappyMail is live in namespace `default`.
+
 ## Global Constraints
 
 - Execute from a clean git branch or worktree based on `main` (never commit SnappyMail changes onto `feat/papra`; copy/preserve `docs/superpowers/specs/2026-12-03-snappymail-design.md` onto the new branch and stage explicit paths only — never blanket `git add`).

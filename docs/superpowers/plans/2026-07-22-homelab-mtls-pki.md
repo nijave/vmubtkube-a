@@ -10,6 +10,8 @@
 
 **Design spec:** `docs/superpowers/specs/2026-07-22-homelab-mtls-pki-design.md` (authoritative; read it first).
 
+**Status:** superseded by the `nijave/pki` provider migration (`2026-08-01-homelab-pki-provider-migration.md`); see `homelab-pki/README.md` for current operations.
+
 ## Global Constraints
 
 - **Preserve the CA.** Never generate/re-key the CA. The reconciler only *signs* with the imported CA cert+key.

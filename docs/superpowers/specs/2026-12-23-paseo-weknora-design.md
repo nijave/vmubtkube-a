@@ -1,6 +1,6 @@
 # Paseo–WeKnora MCP integration and Istio enrollment — design
 
-Status: proposed, 2026-12-23.
+Status: implemented (2026-12-25); execution record in `2026-12-23-paseo-weknora.md`.
 
 ## Purpose
 

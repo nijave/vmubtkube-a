@@ -6,7 +6,7 @@
 > OpenTofu config and shared VolSync RBAC/`SecretStore/volsync-s3-creds`; see
 > `rustfs-config/README.md`.
 
-Status: proposed, 2026-12-03.
+Status: implemented (2026-12-13); later WeKnora MCP and ambient-enrollment changes are in `2026-12-23-paseo-weknora-design.md`.
 
 ## Purpose
 

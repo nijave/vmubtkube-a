@@ -1,6 +1,6 @@
 # Papra (private document archive) — design
 
-Status: proposed, 2026-12-03.
+Status: implemented (2026-12-03).
 
 ## Purpose
 

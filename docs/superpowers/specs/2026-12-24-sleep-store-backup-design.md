@@ -1,6 +1,6 @@
 # Bucket replication from the shared `rustfs-config` chart — Design
 
-Status: proposed, 2026-12-24.
+Status: implemented (2026-12-23). Merged in PR #1965 (`07b282a`); provider pinned in PR #1974 (`abcb135`) to `aminueza/minio ~> 3.38.6` because 3.39+ (madmin-go v4) sends an `insecureTLS` field RustFS 1.1.0 rejects (rustfs/rustfs#10932). The target policy also grants `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Live reconcilers verified 2026-12-25.
 
 ## Intent and Why
 

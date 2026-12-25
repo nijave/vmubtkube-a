@@ -1,6 +1,6 @@
 # HA rustfs (general in-cluster S3) — design
 
-Status: proposed, 2026-11-25.
+Status: implemented (2026-11-25); see README "HA rustfs (S3)". Bucket replication was added later by `2026-12-24-sleep-store-backup-design.md`.
 
 ## Purpose
 

@@ -1,4 +1,4 @@
-# Istio ambient mesh runbook — Vikunja stack (Istio 1.32.2, cluster vmubtkube-a)
+# Istio ambient mesh runbook (Istio 1.32.2, cluster vmubtkube-a)
 
 Durable runbook and audit record for the ambient rollout on `vmubtkube-a`
 (spec: `docs/superpowers/specs/2026-12-20-istio-ambient-design.md`; plan:

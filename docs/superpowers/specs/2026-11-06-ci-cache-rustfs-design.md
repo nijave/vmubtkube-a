@@ -1,6 +1,6 @@
 # CI cross-run cache on rustfs — design
 
-Status: proposed, 2026-11-07. Evidence base: `docs/ci-flakiness-2026-11-06.md`
+Status: implemented (2026-11-08); see README "Manifest validation" and `woodpecker/rustfs.woodpecker.yaml`. Evidence base: `docs/ci-flakiness-2026-11-06.md`
 (step metrics + retained CI logs) and the follow-up artifact survey in the same
 investigation.
 

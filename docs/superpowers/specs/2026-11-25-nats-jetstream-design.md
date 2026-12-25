@@ -1,7 +1,7 @@
 # HA NATS JetStream with cert-manager mTLS
 
 **Date**: 2026-11-25
-**Status**: Design — not yet implemented
+**Status**: Implemented (2026-11-25) — three-node NATS JetStream cluster and alerts are live.
 
 ---
 

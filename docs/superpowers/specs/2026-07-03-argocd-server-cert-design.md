@@ -1,6 +1,7 @@
 # ArgoCD server certificate via Let's Encrypt (dnsimple DNS-01)
 
 Date: 2026-07-03
+**Status:** implemented — `proxy_argocd_webhook.yaml` carries the `Certificate` that serves `argocd-server-tls`.
 
 ## Problem
 

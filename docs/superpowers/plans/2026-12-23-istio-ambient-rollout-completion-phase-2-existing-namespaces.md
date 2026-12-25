@@ -10,7 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-23-istio-ambient-rollout-completion-phase-2-existing-namespaces-design.md`
 
-> **Status: proposed (2026-12-23).** This plan is not approved or executed yet.
+> **Status: complete (2026-12-24).** All tasks landed in PRs #1952, #1953,
+> #1959, #1962, #1963, #1964, #1966, #1971, #1973, #1975, and #1976; the final
+> audit is in `docs/istio-ambient-runbook.md` section 10. The checkboxes below
+> are marked complete; the dated baseline counts in the state note are
+> historical.
 >
 > **State note:** Baseline observations are from the 2026-12-23 read-only audit immediately after Phase 1 and the post-Phase-1 documentation updates. Counts are dated observations (HPA/node/log/target drift is possible); verify full live pod UID sets and independently derived controller/CNPG inventories rather than treating fixed counts as invariants.
 >
@@ -283,7 +287,7 @@ fi
 - Consumes: Application `immich` Synced/Healthy; five running `immich` pods (`immich-1`, `immich-2`, `immich-machine-learning`, `immich-server`, `immich-valkey`) captured by pod labels with SAs `immich`, `immich-machine-learning`, `immich-server`, `immich-valkey`; zero namespace ambient labels; no `immich` NetworkPolicies; 31 APs accepted and no source `ipBlocks`.
 - Produces: `Namespace/immich` labeled `istio.io/dataplane-mode: ambient`; all five existing pods remain captured with unchanged UIDs/SA/pod labels; namespace-label KSM series live; no pod template rollout.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -301,7 +305,7 @@ kubectl -n immich get networkpolicy -o json | jq '.items | length'
 
 Expected: branch created; context `kubernetes-admin@kubernetes`; `immich` Synced/Healthy; namespace has no ambient label; all five pods Running, ambient, `redirection=enabled`, expected SAs; zero live source `ipBlocks`; zero `immich` NetworkPolicies. If any precondition differs, stop and report.
 
-- [ ] **Step 2: Add the namespace label.**
+- [x] **Step 2: Add the namespace label.**
 
 In `immich/namespace.immich.yaml`:
 
@@ -317,7 +321,7 @@ metadata:
 
 Preserve `kubernetes.io/metadata.name` and all other metadata.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -336,7 +340,7 @@ gh pr create --base main --head feat/istio-phase2-immich-namespace \
 
 Expected: namespace label assertions pass; validators pass; PR opened. Wait for merge, ArgoCD `immich` (and root) Synced/Healthy at the merge revision, then run Step 4.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl get ns immich -o json | jq -r '.metadata.labels["istio.io/dataplane-mode"]'
@@ -349,7 +353,7 @@ Run Common verification recipes for namespace labels, both Prometheus replicas' 
 
 Expected: five pods unchanged/captured; namespace label ambient; KSM namespace series present on both replicas; `IstioPodNotCaptured` 0 and rule healthy; in-scope targets all up; `immich.apps.somemissing.info` LAN ping succeeds; no new ztunnel denies or capacity threshold breach.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the namespace label PR only. Wait for ArgoCD sync; because all five pods still carry their pod-level ambient labels, they remain captured and the namespace label removal only removes namespace-level intent. Verify pods still captured and `IstioPodNotCaptured` 0. Do not proceed to Task 2 cleanup until this rollback path is understood. If rollback happens after Task 2 has removed pod labels, restore pod labels first (revert Task 2), verify capture, then remove the namespace label.
 
@@ -367,7 +371,7 @@ Revert the namespace label PR only. Wait for ArgoCD sync; because all five pods 
 - Consumes: Task 1 namespace label live and verified; five ambient `immich` pods; CNPG `immich/immich` healthy/readyInstances 2 with inherited pod labels and stable UIDs; chart values root `controllers.main.pod.labels` containing only the ambient label; no CNPG restart annotation.
 - Produces: desired manifests without pod-level ambient labels; `immich-server`, `immich-machine-learning`, `immich-valkey` roll once under the namespace label; `immich-1`/`immich-2` remain healthy and may retain live inherited labels; APs/policies unchanged; `NetworkPolicy` none.
 
-- [ ] **Step 1: Branch from latest `origin/main` and capture the pre-change baseline.**
+- [x] **Step 1: Branch from latest `origin/main` and capture the pre-change baseline.**
 
 ```bash
 git fetch origin
@@ -386,7 +390,7 @@ kill "$PF" 2>/dev/null || true; trap - EXIT; rm -f /tmp/prom-pf.log
 
 Expected: namespace label ambient; `immich` and `immich-app` Synced/Healthy; five pods captured; Cluster healthy/readyInstances 2; four `immich` activeTarget rows (2 Postgres replicas + 2 `immich-server` endpoint rows) all up; re-derive the target identity set rather than hard-coding counts. Stop if preconditions fail. Schedule this task for a low-activity maintenance window because `immich-server` and `immich-machine-learning` use `strategy: Recreate` and will briefly go down during the rollout.
 
-- [ ] **Step 2: Remove the chart pod label and CNPG inherited label from manifests.**
+- [x] **Step 2: Remove the chart pod label and CNPG inherited label from manifests.**
 
 In `immich/application.immich.yaml`, remove the
 `controllers.main.pod.labels.istio.io/dataplane-mode: ambient` entry (and its
@@ -411,7 +415,7 @@ replace its comment with a note that namespace labeling provides capture and
 fresh pods do not need the inherited label. Keep the `Cluster` `name`,
 `enablePDB`, storage, backup, database, and other fields unchanged.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -443,7 +447,7 @@ gh pr create --base main --head chore/istio-phase2-immich-pod-labels \
 
 Expected: both label assertions empty; `validate.sh`/`validate-pluto.sh` pass; `validate-helm.sh` passes or aborts on the documented local Helm 3.14.3 immich case (record the log; note local coverage stops at that abort; CI `validate-helm` must pass before merge and is authoritative); PR opened. Wait for merge, ArgoCD `immich` and `immich-app` Synced/Healthy at the merge revision, and the three Deployment rollouts to complete. Expect brief Immich downtime from the Recreate strategy.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application immich immich-app -o json | jq -r '.items[] | [.metadata.name,.status.sync.status,.status.health.status] | @tsv'
@@ -461,7 +465,7 @@ Run Common recipes: expected Running set/KSM annotation UID diff, both-replica K
 
 Expected: `immich` parent Synced/Healthy at the merged Git revision; `immich-app` Synced/Healthy at chart target/revision `0.14.0` with desired values and rendered Deployment templates carrying no ambient pod label; three deployment pods have new UIDs and are captured via namespace (no pod ambient label); CNPG pods remain healthy, same UIDs, still captured via namespace (residual pod label allowed); all `immich` target identities (baseline four activeTarget rows: 2 Postgres + 2 `immich-server`) remain up; LAN health OK; no Phase 2 alerts; `IstioPolicyDenials` 0; ztunnel capacity below thresholds.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert this PR: chart pod labels return and trigger Deployment rollouts; CNPG inherited metadata returns (no automatic CNPG rollout; existing CNPG pods are already captured by namespace and retain/restore metadata as CNPG reconciles). Wait for rollouts and verify capture via namespace or restored pod labels; keep Namespace/immich ambient label. Do not remove the namespace label until pod labels are verified live. No policy/SA change is involved.
 
@@ -478,7 +482,7 @@ Revert this PR: chart pod labels return and trigger Deployment rollouts; CNPG in
 - Consumes: root Application `vmubtkube-a` and `thanos`/memcached Apps Synced/Healthy; 15 ambient `thanos` pods with pod labels and expected SAs; zero source `ipBlocks`; 8 principal-only APs in `thanos` including `thanos-query-allow` from-less `9090`; no `thanos` NetworkPolicies.
 - Produces: `Namespace/thanos` labeled `istio.io/dataplane-mode: ambient`; all 15 pods remain captured with unchanged UIDs/templates; namespace-label KSM series live; no policy/template rollout.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -494,7 +498,7 @@ kubectl -n thanos get authorizationpolicy thanos-receive-router-allow -o json | 
 
 Expected: root and three Thanos/memcached Apps Synced/Healthy; namespace has no ambient label; 15 Running captured pods (2 query, 2 router, 1 controller, 2 store, 1 compact, 5 ingestors, 2 memcached) with expected SAs; query AP includes a from-less `9090` rule; router AP is principal-only; no `ipBlock`. Stop if any precondition differs.
 
-- [ ] **Step 2: Add the namespace label.**
+- [x] **Step 2: Add the namespace label.**
 
 In `namespace.thanos.yaml`:
 
@@ -508,7 +512,7 @@ metadata:
   name: thanos
 ```
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -527,7 +531,7 @@ gh pr create --base main --head feat/istio-phase2-thanos-namespace \
 
 Expected: assertions/validators pass; PR opened; wait for merge and ArgoCD root `vmubtkube-a` and `thanos` Synced/Healthy at merge revision.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl get ns thanos -o json | jq -r '.metadata.labels["istio.io/dataplane-mode"]'
@@ -539,7 +543,7 @@ Run Common recipes: namespace count includes `thanos`; both replicas KSM/alert; 
 
 Expected: namespace ambient; all 15 pods captured with unchanged UIDs; KSM namespace series present on both replicas; `IstioPodNotCaptured`/`IstioPolicyDenials` 0; targets/LAN/tenancy pass; no capacity threshold breach.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the namespace label PR only. All 15 pods still have their pod labels, so they remain captured; verify and keep the namespace label removed. If rollback occurs after any Task 4–6 cleanup, restore the removed pod labels first, verify capture, then remove the namespace label.
 
@@ -557,7 +561,7 @@ Revert the namespace label PR only. All 15 pods still have their pod labels, so 
 - Consumes: Task 3 namespace label verified; both memcached Deployments each with one ambient pod using existing chart SAs and `automountServiceAccountToken: false`; two memcached metrics targets up; store cache traffic healthy.
 - Produces: `valuesObject.podLabels` ambient removed from both root-level Application manifests; both memcached Deployments roll under the namespace label; no ServiceAccount/chart version/policy/ServiceAccount change.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -573,7 +577,7 @@ test -s /tmp/phase2-thanos-store-before.tsv
 
 Expected: `thanos` namespace ambient; both memcached Apps Synced/Healthy; exactly one ambient/captured pod per memcached cache with SAs `caching-bucket-memcached`/`index-cache-memcached`; store pods captured. Stop if not.
 
-- [ ] **Step 2: Remove `podLabels` from both memcached Application values.**
+- [x] **Step 2: Remove `podLabels` from both memcached Application values.**
 
 In each of `application.thanos-caching-bucket.yaml` and
 `application.thanos-index-cache.yaml`, delete the top-level
@@ -582,7 +586,7 @@ In each of `application.thanos-caching-bucket.yaml` and
 resources, PDB, metrics, service accounts, and all other values. Add/update a brief comment that namespace `thanos`
 provides ambient intent.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -614,7 +618,7 @@ gh pr create --base main --head chore/istio-phase2-thanos-memcached-pod-labels \
 
 Expected: assertions/`validate.sh`/`validate-pluto.sh` pass; `validate-helm.sh` passes or aborts on the documented local Helm 3.14.3 immich case (record the log; local coverage stops at that abort; CI `validate-helm` must pass before merge); PR opened; wait for merge, ArgoCD root, `thanos-bucket-memcached`, `thanos-index-memcached`, and `thanos` Synced/Healthy, and both memcached Deployments rollout complete.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application thanos-bucket-memcached thanos-index-memcached thanos -o json | jq -r '.items[] | [.metadata.name,.status.sync.status,.status.health.status] | @tsv'
@@ -627,7 +631,7 @@ Run Common recipes: expected running/KSM UID diff; both-replica KSM/alert checks
 
 Expected: both memcached Deployments rolled, new pods captured via namespace with no pod ambient label; both memcached targets `up==1`; store→memcached traffic and cache hits healthy; alerts quiet; capacity below thresholds.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the PR to restore `podLabels`; both memcached Deployments roll and are captured by restored pod labels (namespace label remains). Verify targets/store cache; no SA/policy changes.
 
@@ -646,7 +650,7 @@ Revert the PR to restore `podLabels`; both memcached Deployments roll and are ca
 - Consumes: Task 3 namespace label; Task 4 memcached cleanup complete; query (2), receive-router (2), receive-controller (1) ambient pods with existing SAs/automount settings, PDBs (`thanos-query`, `thanos-receive-router`), and query from-less `9090`/router principal-only policies.
 - Produces: ambient pod-template label removed from these three Deployments; only these three workloads roll under the namespace label; policies, services, HPAs, PDBs, SAs, ports unchanged.
 
-- [ ] **Step 1: Branch from latest `origin/main` and capture baseline.**
+- [x] **Step 1: Branch from latest `origin/main` and capture baseline.**
 
 ```bash
 git fetch origin
@@ -661,7 +665,7 @@ kubectl -n thanos get pdb -o json | jq -r '.items[] | [.metadata.name,.spec.minA
 
 Expected: `thanos` Synced/Healthy; 2 query, 2 router, 1 controller ready and pod-label ambient; HPAs/PDBs present; no policies changed. Stop if not.
 
-- [ ] **Step 2: Remove the ambient pod-template label from each manifest.**
+- [x] **Step 2: Remove the ambient pod-template label from each manifest.**
 
 Delete only the `istio.io/dataplane-mode: ambient` key from `spec.template.metadata.labels` in:
 - `thanos/thanos-query-deployment.yaml`
@@ -670,7 +674,7 @@ Delete only the `istio.io/dataplane-mode: ambient` key from `spec.template.metad
 
 Keep all other labels/annotations, `serviceAccountName`/`serviceAccount`, `automountServiceAccountToken`, ports, probes, HPA/PDB, and container specs unchanged. Update any nearby stale comment if present.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -692,7 +696,7 @@ gh pr create --base main --head chore/istio-phase2-thanos-serving-pod-labels \
 
 Expected: assertions/validators pass; PR opened; wait for merge, `thanos` Synced/Healthy, and the three Deployment rollouts complete.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application thanos -o jsonpath='{.status.sync.status}{"\t"}{.status.health.status}{"\n"}'
@@ -707,7 +711,7 @@ Run Common recipes: expected/KSM UID diff; both-replica KSM/alert checks; target
 
 Expected: three Deployments rolled; new pods captured via namespace without pod ambient labels; 5 target rows (2 query, 2 router, 1 controller) up; remote write/query/controller healthy; alerts quiet; capacity below thresholds.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert this PR; the three Deployments roll with pod labels restored while namespace label remains. Verify target/hpa/pdb and remote-write/query health.
 
@@ -726,7 +730,7 @@ Revert this PR; the three Deployments roll with pod labels restored while namesp
 - Consumes: Task 3 namespace label; Tasks 4–5 complete; store 2, compact 1, ingestor 5 ambient pods with existing SAs/automount bindings, PDBs (`thanos-store`, `thanos-receive-ingestor-default`), and principal-only APs.
 - Produces: ambient pod-template label removed from these three StatefulSets; these workloads roll under the namespace label; policies, storage, SAs, PDBs, services unchanged.
 
-- [ ] **Step 1: Branch from latest `origin/main` and capture baseline.**
+- [x] **Step 1: Branch from latest `origin/main` and capture baseline.**
 
 ```bash
 git fetch origin
@@ -744,7 +748,7 @@ kill "$PF" 2>/dev/null || true; trap - EXIT; rm -f /tmp/prom-pf.log
 
 Expected: `thanos` Synced/Healthy; store 2/2, compact 1/1, ingestor 5/5 ready with pod-label ambient; PDBs present; all store/compact/ingestor targets up. Stop if not.
 
-- [ ] **Step 2: Remove the ambient pod-template label from each StatefulSet manifest.**
+- [x] **Step 2: Remove the ambient pod-template label from each StatefulSet manifest.**
 
 Delete only the `istio.io/dataplane-mode: ambient` key from `spec.template.metadata.labels` in:
 - `thanos/thanos-store-statefulSet.yaml`
@@ -753,7 +757,7 @@ Delete only the `istio.io/dataplane-mode: ambient` key from `spec.template.metad
 
 Preserve all other labels, `serviceAccountName`, `automountServiceAccountToken`, volumes, probes, PDB, HPA, and storage specs. Do not change `podManagementPolicy` or strategy.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -775,7 +779,7 @@ gh pr create --base main --head chore/istio-phase2-thanos-storage-pod-labels \
 
 Expected: assertions/validators pass; PR opened; wait for merge, `thanos` Synced/Healthy, and all three StatefulSet rollouts complete (potentially sequential; allow generous timeout).
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application thanos -o jsonpath='{.status.sync.status}{"\t"}{.status.health.status}{"\n"}'
@@ -798,7 +802,7 @@ Run Common recipes: expected/KSM UID diff; both-replica KSM/alerts; in-scope tar
 
 Expected: all three StatefulSets rolled; 8 new pods captured via namespace without pod ambient labels; all 15 Thanos pods running/captured; all 15 Thanos baseline target identities up (in-scope 20/20 baseline); tenancy/historical/cache/compact healthy; alerts quiet; capacity below thresholds. Treat an ingestor rollout timeout as an observation/poll condition, not automatic rollback, while pods are terminating or being replaced with progress.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert this PR; StatefulSets roll with pod labels restored while namespace label remains. Distinguish slow from stuck: inspect StatefulSet `currentRevision`/`updateRevision`, pod revision labels, readiness, and termination progress; the 900-second termination grace on ingestors means a rollout can take time. If a replacement pod remains stuck after the reverted template is confirmed live and rollout progress has stopped, with PDB/ingestor availability and Thanos remote-write/tenant health checked, an explicitly human-authorized recovery may delete only the single stuck pod so the StatefulSet recreates it from the reverted template; do not delete multiple ingestor pods at once and never act without that authorization. Verify rollouts complete, targets/tenancy/cache/compact/LAN remain healthy.
 
@@ -817,7 +821,7 @@ Revert this PR; StatefulSets roll with pod labels restored while namespace label
 - Consumes: `weknora` Application Synced/Healthy; `weknora-1` unmeshed Running SA `weknora`, automount false, healthy `instances: 1`, `ContinuousArchiving`/`LastBackupSucceeded`; existing APs (`weknora-app-allow`, `weknora-docreader-allow`, `valkey-allow`, `weknora-frontend-allow-all`); NetworkPolicies `weknora-frontend` and `weknora-postgres`; four other WeKnora pods ambient with pod labels; live CNPG RoleBindings `weknora` and `weknora-barman-cloud` with subject `ServiceAccount/weknora/weknora`.
 - Produces: `ServiceAccount/weknora/weknora-postgres` (`automountServiceAccountToken: false`); `AuthorizationPolicy/weknora-postgres-allow` principal-only with app/self/operator/prometheus rules; `NetworkPolicy/weknora-postgres` outer-only `15008` ingress rule for app/docreader, CNPG self, CNPG operator, and monitoring Prometheus pods plus a separate `169.254.7.127/32` -> TCP `8000` kubelet-probe ingress rule; Postgres still unmeshed on SA `weknora`; all existing flows unchanged.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -834,7 +838,7 @@ kubectl -n weknora get sa weknora-postgres -o name 2>/dev/null || echo "SA wekno
 
 Expected: `weknora` Synced/Healthy; `weknora-1` Running/unmeshed SA `weknora`, automount false; Cluster healthy/readyInstances 1 with `ContinuousArchiving` and `LastBackupSucceeded` true; existing NP unique ports `[5432,8000,9187]` with no `15008` and no `169.254.7.127/32`; both RoleBindings list `ServiceAccount:weknora:weknora`; SA `weknora-postgres` absent. Stop if not.
 
-- [ ] **Step 2: Add the dedicated ServiceAccount manifest (pre-stage only).**
+- [x] **Step 2: Add the dedicated ServiceAccount manifest (pre-stage only).**
 
 At the top of `weknora/cluster.weknora.yaml`, before the `Cluster` document, add:
 
@@ -850,7 +854,7 @@ automountServiceAccountToken: false
 
 Add a comment above it stating it is pre-staged for the immutable `Cluster.spec.serviceAccountName` migration and will be projected by CNPG's `kube-api-access` token; do not add `serviceAccountName` to the Cluster yet. Do not modify the existing `weknora` SA owned by the chart or any Secret.
 
-- [ ] **Step 3: Add the principal-only Postgres AuthorizationPolicy.**
+- [x] **Step 3: Add the principal-only Postgres AuthorizationPolicy.**
 
 Append this document to `weknora/istio-authorizationpolicies.yaml`:
 
@@ -904,7 +908,7 @@ spec:
 
 Update the file header: remove/supersede any "CNPG stays unmeshed" statement; state that in Phase 2 all five WeKnora workloads will be captured after Task 9, the Postgres has dedicated SA `weknora-postgres`, app/docreader share SA `weknora`, and no `ipBlock`/paired `15008` rules remain after retirement (this policy is inert until Task 9). Preserve the four existing AP documents unchanged in selector/rules.
 
-- [ ] **Step 4: Add the temporary outer-only `15008` and link-local probe NetworkPolicy rules.**
+- [x] **Step 4: Add the temporary outer-only `15008` and link-local probe NetworkPolicy rules.**
 
 Under `NetworkPolicy/weknora-postgres` in `weknora/networkpolicies.yaml`, add these two ingress rules before the existing ingress rules (keep the existing `5432`, `8000`, and `9187` rules unchanged for rollback until retirement):
 
@@ -953,7 +957,7 @@ Under `NetworkPolicy/weknora-postgres` in `weknora/networkpolicies.yaml`, add th
 
 The `15008` rule is outer-only (no inner port in the same rule); the probe rule is a separate `ipBlock` rule for port `8000` only. Update the file comment to note `weknora-postgres` is still present transitionally and will be deleted after capture/verification, while `weknora-frontend` stays as the boundary policy. Do not delete either NetworkPolicy yet.
 
-- [ ] **Step 5: Assert, validate, commit, and open the PR.**
+- [x] **Step 5: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -1018,7 +1022,7 @@ gh pr create --base main --head feat/istio-phase2-weknora-postgres-prep \
 
 Expected: SA assertion false; Cluster serviceAccountName absent; `AP_CHECK=true` (exact action/selector/rule count/one source+operation per rule/one principal per rule/no ipBlock or extra keys/exact four principal+port pairs); `NP_CHECK=true` (exact podSelector/policyTypes/5 rules/all peers for 15008 and inner rules/separate link-local probe rule/no 15008+inner pairing); repo hook `weknora-extension-versions` passes (unaffected); validators pass; PR opened. Wait for merge and `weknora` Application Synced/Healthy.
 
-- [ ] **Step 6: Post-merge verification (pre-stage only, no capture).**
+- [x] **Step 6: Post-merge verification (pre-stage only, no capture).**
 
 ```bash
 kubectl -n argocd get application weknora -o jsonpath='{.status.sync.status}{"\t"}{.status.health.status}{"\n"}'
@@ -1030,7 +1034,7 @@ kubectl -n weknora get pod weknora-1 -o json | jq -r '[.metadata.name,.metadata.
 
 Run Common recipes: in-scope targets (20/20; `weknora/postgres` target still up), capture alerts quiet, CNPG health/backup, ztunnel dump (Postgres still `TCP`, existing WeKnora four pods HBONE), app/frontend/DB flows unchanged, no new denies; verify SA not automounted and no `serviceAccountName` change. Expected: `weknora` Synced/Healthy; SA exists with automount false; AP exists and `ZtunnelAccepted=True`; NP contains the 15008 and 169.254.7.127/32 probe rules plus existing rules; Postgres pod unchanged/unmeshed SA `weknora`; targets/flows/backup/alerts unchanged.
 
-- [ ] **Step 7: Rollback.**
+- [x] **Step 7: Rollback.**
 
 Full revert is allowed only before Task 8 merges. Before Task 8, revert the PR: SA/AP/NP changes are inert while Postgres is unmeshed; verify the SA is absent, AP/NP restored, and existing Postgres/app/metrics/backup flows unchanged. After Task 8 merges, never revert `ServiceAccount/weknora-postgres` or its RoleBindings; after Task 9 captures Postgres, never remove `AuthorizationPolicy/weknora-postgres-allow` while Postgres remains captured. Rollback of the temporary NetworkPolicy rules is conditional on capture state: before Task 9 capture, removing only the temporary `15008`/link-local rules is safe because Postgres is unmeshed and the inner rules cover plaintext flows; while Postgres is captured and selected by `NetworkPolicy/weknora-postgres`, retain both temporary rules (or restore the complete NetworkPolicy first); remove temporary rules only after Postgres is unmeshed and plaintext connectivity/probes have recovered. Keep the SA, AP, and Cluster `serviceAccountName` intact in all post-Task-8 rollbacks. Do not proceed to Task 8 until this pre-stage is merged/verified.
 
@@ -1047,7 +1051,7 @@ Full revert is allowed only before Task 8 merges. Before Task 8, revert the PR: 
 - Consumes: Task 7 SA/AP/NP pre-staged and live; live RoleBindings `weknora` and `weknora-barman-cloud` with `ServiceAccount/weknora/weknora` and no new SA subject; `weknora-1` unmeshed/healthy; no namespace label; backups complete.
 - Produces: live pre-patched RoleBindings with both old and new SA subjects before merge; CNPG `spec.serviceAccountName: weknora-postgres`; Postgres pod recreated unmeshed with SA `weknora-postgres`, automount false, projected token; after verification old `weknora` subject removed from both RoleBindings; app SA loses CNPG read access; CNPG healthy/backup-archiving.
 
-- [ ] **Step 1: Branch from latest `origin/main` and record preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and record preconditions.**
 
 ```bash
 git fetch origin
@@ -1068,7 +1072,7 @@ Expected: `weknora` Synced/Healthy; SA `weknora-postgres` exists with automount 
 kubectl -n weknora patch cluster weknora --dry-run=server --type=merge -p '{"spec":{"serviceAccountName":"weknora-postgres"}}' >/tmp/weknora-sa-dryrun.out && echo dry-run-ok
 ```
 
-- [ ] **Step 2: Pre-patch both live CNPG-generated RoleBindings with the new SA subject (orchestrator; do not commit).**
+- [x] **Step 2: Pre-patch both live CNPG-generated RoleBindings with the new SA subject (orchestrator; do not commit).**
 
 Run before merging the PR so the recreated pod has permissions from first start:
 
@@ -1101,7 +1105,7 @@ done
 
 Every pre-merge check must return `yes`; do not merge if any is `no`. Do not print Secret data or resourceVersion. If pre-patch must be aborted before merge, remove only the new subject from both RoleBindings with the same replace pattern and verify the old subject remains.
 
-- [ ] **Step 3: Add the immutable `serviceAccountName` to the Cluster manifest.**
+- [x] **Step 3: Add the immutable `serviceAccountName` to the Cluster manifest.**
 
 In `weknora/cluster.weknora.yaml` under the `Cluster` `spec:` add:
 
@@ -1115,7 +1119,7 @@ In `weknora/cluster.weknora.yaml` under the `Cluster` `spec:` add:
 
 Do not modify the pre-staged SA, AP, NP, workload images, storage, or backup plugin.
 
-- [ ] **Step 4: Assert, validate, commit, and open the PR.**
+- [x] **Step 4: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -1134,7 +1138,7 @@ gh pr create --base main --head feat/istio-phase2-weknora-sa \
 
 Expected: assertions/validators pass; repo hook `weknora-extension-versions` passes (unaffected); the Step 2 pre-merge new-SA `can-i` matrix was repeated immediately before merge and returned `yes` for every row; PR opened. Schedule this task during low activity: the CNPG operator recreates `weknora-1` with the new SA (single-instance brief restart). Wait for merge and ArgoCD `weknora` sync; do not remove the old subject until Step 5 passes.
 
-- [ ] **Step 5: Post-merge rollout verification and RoleBinding cleanup.**
+- [x] **Step 5: Post-merge rollout verification and RoleBinding cleanup.**
 
 ```bash
 set -euo pipefail
@@ -1197,7 +1201,7 @@ done
 
 Expected: both RoleBindings list only `ServiceAccount:weknora:weknora-postgres` (plus any unrelated subjects if present); new SA answers `yes` for `secret/postgres-weknora-user`, `secret/s3-cnpg-weknora`, `clusters.postgresql.cnpg.io/weknora`, status subresource update on that cluster, and `objectstores.barmancloud.cnpg.io/weknora-s3`; old app SA answers `no` for all five named CNPG permissions; pod new UID unmeshed on new SA with projected token; Cluster healthy, record the pod recreation timestamp and require `cnpg_pg_stat_archiver_last_archived_time > transition` and `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 0` (Common recipes) before removing the old subject; backups/metrics/app unaffected; no new denials.
 
-- [ ] **Step 6: Rollback.**
+- [x] **Step 6: Rollback.**
 
 `spec.serviceAccountName` is immutable once set; do not revert it in place, do not delete `ServiceAccount/weknora-postgres`, and do not restore the old `weknora` subject to CNPG RoleBindings as a rollback. Keep the migrated SA/RoleBindings and the unmeshed cluster. If Task 8's PR must be rolled back before it merges/live sync, remove the new subject from both RoleBindings only while the old subject remains; that is pre-merge rollback, not post-merge rollback. Any later capture/policy rollback proceeds without reverting the SA migration.
 
@@ -1216,7 +1220,7 @@ Expected: both RoleBindings list only `ServiceAccount:weknora:weknora-postgres` 
 - Consumes: Tasks 7–8 verified; SA `weknora-postgres` automount false; AP `weknora-postgres-allow` accepted; NP `weknora-postgres` has pre-staged outer `15008` rule, separate link-local `169.254.7.127/32` -> `8000` probe rule, and existing inner rules; Postgres unmeshed SA `weknora-postgres`; four other WeKnora pods ambient via pod labels; RoleBindings migrated to new SA; backup healthy.
 - Produces: `Namespace/weknora` labeled `istio.io/dataplane-mode: ambient`; Postgres dynamically captured via namespace label (`redirection=enabled`, HBONE) with SA `weknora-postgres`; all five WeKnora pods captured; postgres AP active; NP still present; no pod template rollouts; four pods retain pod labels.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -1246,7 +1250,7 @@ kubectl -n weknora get rolebinding weknora weknora-barman-cloud -o json | jq -r 
 
 Expected: `weknora` Synced/Healthy; namespace no ambient label; all five pod baseline rows saved (Postgres unmeshed SA `weknora-postgres`; regular and native init-container restart counts recorded); AP accepted and complete exact shape passes; NP unique ports have `5432,8000,9187,15008` and exactly one `169.254.7.127/32` -> `8000` probe rule and complete exact shape passes; Cluster serviceAccountName `weknora-postgres`, healthy/ready 1; both RoleBindings subjects only new SA (or no old `weknora` subject). Stop if not.
 
-- [ ] **Step 2: Add the namespace label.**
+- [x] **Step 2: Add the namespace label.**
 
 In `weknora/namespace.weknora.yaml`:
 
@@ -1262,7 +1266,7 @@ metadata:
 
 This is the capture change; do not change other manifests in this PR.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -1281,7 +1285,7 @@ gh pr create --base main --head feat/istio-phase2-weknora-namespace \
 
 Expected: assertions/validators pass; PR opened. Wait for merge and `weknora` Application Synced/Healthy; allow the istio-cni node agent to reconcile the namespace pods (namespace informer enqueues existing pods; no restart expected). Stop and investigate/rollback if Postgres never gets `redirection=enabled`.
 
-- [ ] **Step 4: Post-merge live verification (capture gate; do not delete NetworkPolicy yet).**
+- [x] **Step 4: Post-merge live verification (capture gate; do not delete NetworkPolicy yet).**
 
 ```bash
 kubectl get ns weknora -o json | jq -r '.metadata.labels["istio.io/dataplane-mode"]'
@@ -1313,7 +1317,7 @@ Run Common recipes: expected Running set/KSM annotation UID diff; both-replica K
 
 Expected: namespace ambient; all five pods captured; all five pod names/UIDs/readiness and regular+native-init restart counts match `/tmp/phase2-weknora-before-capture.tsv`; Postgres uses SA `weknora-postgres` and HBONE with `Ready=True`; AP accepted; backup/app/metrics/LAN/flows healthy including a new app DB request and WAL archive after capture timestamp; no denies; no capacity breach; `NetworkPolicy/weknora-postgres` still present with temporary `15008` and probe rules.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert the namespace label PR. Because the four other WeKnora pods still carry pod-level ambient labels, they remain captured; Postgres has no pod label and returns unmeshed, remaining protected by `NetworkPolicy/weknora-postgres` (inner rules) and pre-staged SA/AP/NP remain inert. Verify Postgres unmeshed, app→Postgres plaintext path works under NP, and all existing workloads/targets/backups healthy. Do not delete anything else. If later rollback occurs after Task 10/11, follow those tasks' rollback order first.
 
@@ -1330,7 +1334,7 @@ Revert the namespace label PR. Because the four other WeKnora pods still carry p
 - Consumes: Task 9 verified; all five WeKnora pods captured over HBONE; `weknora-postgres-allow` accepted and covering all live Postgres flows (app SA 5432, self 5432/8000, operator 8000, prom-kp 9187); `NetworkPolicy/weknora-postgres` still present with temporary `15008` and link-local `8000` probe rules; backups/archiving healthy.
 - Produces: only boundary `NetworkPolicy/weknora-frontend` remains in `weknora`; Postgres has one ingress policy layer (principal-only AuthorizationPolicy); header comments accurate; all flows unchanged.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify capture/flow preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and verify capture/flow preconditions.**
 
 ```bash
 git fetch origin
@@ -1356,7 +1360,7 @@ kubectl -n weknora get endpointslice -l kubernetes.io/service-name=weknora-rw -o
 
 Expected: all five pods captured; AP accepted and complete exact shape passes; all five pod names/UIDs/readiness and regular+native-init restart counts match `/tmp/phase2-weknora-before-capture.tsv`; Cluster healthy/ready 1 with backup conditions true; `weknora-rw` EndpointSlice has ready endpoint `weknora-1`; WAL archive timestamp after capture. Verify app/DB/operator/metrics flows via logs/alerts/targets and confirm kubelet probes/Ready/restart counts unchanged before deletion; stop if any failed.
 
-- [ ] **Step 2: Delete `NetworkPolicy/weknora-postgres` and update comments.**
+- [x] **Step 2: Delete `NetworkPolicy/weknora-postgres` and update comments.**
 
 Remove the entire `NetworkPolicy/weknora-postgres` document from
 `weknora/networkpolicies.yaml`, keeping `NetworkPolicy/weknora-frontend`
@@ -1375,7 +1379,7 @@ unchanged. Update the file header and comments to say:
 
 Do not remove `NetworkPolicy/weknora-frontend` or any `AuthorizationPolicy`.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -1395,7 +1399,7 @@ gh pr create --base main --head feat/istio-phase2-weknora-np-retire \
 
 Note: `yq` multi-doc assertions can be unreliable; the `grep -c '^kind: NetworkPolicy'` and `/metadata/name` checks are authoritative; if `yq` prints an error for no matches, use the grep count and a Python/jq multi-doc check rather than treating `no matches` as failure. Expected: one NetworkPolicy remains (`weknora-frontend`); validators pass; PR opened; wait for `weknora` app Synced/Healthy.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application weknora -o jsonpath='{.status.sync.status}{"\t"}{.status.health.status}{"\n"}'
@@ -1415,7 +1419,7 @@ Run Common recipes: in-scope targets (20/20; Postgres target up), both-replica a
 
 Expected: `weknora` Synced/Healthy; only `weknora-frontend` NP remains; all five pods match baseline UID/readiness/restart inventory, Postgres Ready/probes and flows/backups/metrics/app/LAN/alerts unchanged; zero denies; no capacity breach.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert this PR to restore `NetworkPolicy/weknora-postgres` with its inner rules, temporary `15008` rule, and link-local `169.254.7.127/32` -> `8000` probe rule; keep the namespace label and Postgres capture/AP in place. Verify the restored NP selects `cnpg.io/cluster: weknora`, inner/outer/probe rules are present, and flows/probes remain healthy. If later unmeshing WeKnora, restore this NP before removing the namespace label.
 
@@ -1436,7 +1440,7 @@ Revert this PR to restore `NetworkPolicy/weknora-postgres` with its inner rules,
 - Consumes: Tasks 9–10 verified; namespace `weknora` ambient; all 5 pods captured (Postgres via namespace label, other 4 via both namespace+pod labels); `NetworkPolicy/weknora-postgres` retired; frontend boundary NP/annotation/allow-all intact; APs accepted.
 - Produces: pod ambient labels removed from `weknora-app` (`app`, `docreader`), `weknora-valkey`, and `weknora-frontend` manifests; those four Deployments roll under the namespace label; Postgres unchanged; all five captured; frontend bypass annotation and boundary policy preserved; comments reflect final state.
 
-- [ ] **Step 1: Branch from latest `origin/main` and verify preconditions.**
+- [x] **Step 1: Branch from latest `origin/main` and verify preconditions.**
 
 ```bash
 git fetch origin
@@ -1451,7 +1455,7 @@ kubectl -n weknora get networkpolicy -o json | jq -r '.items[].metadata.name'
 
 Expected: all three Apps Synced/Healthy; namespace ambient; all five pods captured (Postgres SA `weknora-postgres`, four other pod labels ambient, frontend `bypass-inbound-capture: true`); only `weknora-frontend` NP remains. Stop if not. Schedule this task during low activity: `weknora-app` and `weknora-valkey` use `Recreate` strategy, so expect brief WeKnora downtime during the rollout.
 
-- [ ] **Step 2: Remove pod ambient labels and stale comments from manifests.**
+- [x] **Step 2: Remove pod ambient labels and stale comments from manifests.**
 
 - `weknora/application.weknora-app.yaml`: remove `podLabels: {istio.io/dataplane-mode: ambient}` under `app` and `docreader`; update comments to say Namespace `weknora` provides ambient capture and the Postgres has dedicated SA `weknora-postgres` (no longer "CNPG stays unmeshed").
 - `weknora/application.weknora-valkey.yaml`: remove `podLabels` ambient and update comment to namespace-level enrollment.
@@ -1461,7 +1465,7 @@ Expected: all three Apps Synced/Healthy; namespace ambient; all five pods captur
 
 Do not change `weknora/cluster.weknora.yaml` (it has no inherited ambient label; namespace label captures Postgres), do not touch `weknora-frontend` NP/allow-all, and do not add pod-level labels elsewhere.
 
-- [ ] **Step 3: Assert, validate, commit, and open the PR.**
+- [x] **Step 3: Assert, validate, commit, and open the PR.**
 
 ```bash
 set -euo pipefail
@@ -1499,7 +1503,7 @@ gh pr create --base main --head chore/istio-phase2-weknora-pod-labels \
 
 Expected: no pod ambient labels remain in these manifests; frontend annotation/SA preserved; one NP; `validate.sh`/`validate-pluto.sh` pass; repo hooks `weknora-extension-versions`/`weknora-frontend-template` pass (unaffected); `validate-helm.sh` passes or aborts on the documented local Helm 3.14.3 immich case (local coverage after the abort is missing; CI `validate-helm` must pass before merge); PR opened. Wait for merge, parent `weknora` and child `weknora-app`/`weknora-valkey` Apps Synced/Healthy, and all affected Deployments rolled out; Postgres pod remains untouched.
 
-- [ ] **Step 4: Post-merge live verification.**
+- [x] **Step 4: Post-merge live verification.**
 
 ```bash
 kubectl -n argocd get application weknora weknora-app weknora-valkey -o json | jq -r '.items[] | [.metadata.name,.status.sync.status,.status.health.status] | @tsv'
@@ -1514,7 +1518,7 @@ Run Common recipes: expected/KSM UID diff; both-replica namespace/alert checks; 
 
 Expected: four Deployments rolled; all five pods Running/captured via namespace label; no WeKnora pod ambient labels; frontend LAN and all flows healthy; backups/targets/alerts/capacity pass.
 
-- [ ] **Step 5: Rollback.**
+- [x] **Step 5: Rollback.**
 
 Revert this PR: pod ambient labels are restored and the four Deployments roll; namespace label remains; capture remains safe either way. Verify rollouts, frontend bypass/NP, all flows/targets/alerts. Do not remove the namespace label unless Tasks 10/9 rollback sequence is followed (`NetworkPolicy/weknora-postgres` restored first, then namespace label).
 
@@ -1533,7 +1537,7 @@ Revert this PR: pod ambient labels are restored and the four Deployments roll; n
 - Consumes: Tasks 1–11 merged and live-verified; all Phase 2 labels/policies/SA cleanups complete; final audit commands and evidence collected; Phase 3 deferred.
 - Produces: runbook final Phase 2 state, namespace-label behavior, WeKnora Postgres identity/policies, NP retirement, VolSync mover accounting, accepted limitations, rollback, validation commands, and Phase 3 handoff; high-level design/spec status updates; final audit evidence recorded.
 
-- [ ] **Step 1: Create the close-out worktree and run the final read-only Phase 2 audit.**
+- [x] **Step 1: Create the close-out worktree and run the final read-only Phase 2 audit.**
 
 ```bash
 git fetch origin
@@ -1559,7 +1563,7 @@ Verify with live commands and record exact dated output (never secrets/full conf
 - ztunnel: every desired pod ready, CPU/memory/throttling within thresholds; no sustained breach; no unexplained denies; record counts/values.
 - `default` confirmation: no namespace label, no source `ipBlocks`, no paired `15008` NP, existing default APs accepted/principal-only, no `default` manifest changes in Phase 2 PRs.
 
-- [ ] **Step 2: Update the runbook with final Phase 2 state and audit record.**
+- [x] **Step 2: Update the runbook with final Phase 2 state and audit record.**
 
 Update `docs/istio-ambient-runbook.md`:
 
@@ -1572,7 +1576,7 @@ Update `docs/istio-ambient-runbook.md`:
 - New section 10 "Phase 2 existing-namespace completion": scope/order, namespace labels and pod-label cleanup, WeKnora Postgres identity/SA migration/RoleBinding/RBAC, final policy matrix and NP retirement (including how the temporary link-local probe rule protected kubelet probes until retirement), audit evidence (dated exact counts/UIDs/targets/backups/VolSync/alerts/ztunnel capacity), accepted limitations (including the future CNPG-generated Job caveat for WeKnora: any operator Job carrying `cnpg.io/cluster: weknora` in the labeled namespace is captured and selected by `weknora-postgres-allow` with no matching inbound rule, so it stays fail-closed), rollback order/caveats, deferred follow-ups (`default` and Phase3 namespaces, monitoring/cnpg-system labels, app/docreader SA split).
 - Use `rg` checks for stale phrases; do not leave claims that `immich`/`weknora`/`thanos` have no namespace labels or that WeKnora CNPG is unmeshed as current-state statements.
 
-- [ ] **Step 3: Update spec/high-level status and self-check docs.**
+- [x] **Step 3: Update spec/high-level status and self-check docs.**
 
 Set the Phase 2 spec status to `implemented (date)` and update the high-level design status to note Phases 0–2 complete (date), Phase 3 next, without rewriting its historical Phase 2 bullets. Optionally add a short status note to this plan (or leave execution checkboxes updated by the executor). From the close-out worktree created in Step 1, run:
 
@@ -1591,18 +1595,18 @@ gh pr create --base main --head docs/istio-phase2-closeout \
 
 Expected: doc assertions; stale-pattern matches reviewed and only historical/marked contexts remain; validators pass; PR merged; root ArgoCD synced/healthy (docs are not deployed); Phase 2 close-out complete.
 
-- [ ] **Step 4: Rollback.**
+- [x] **Step 4: Rollback.**
 
 Docs-only PR; reverting restores prior runbook/status text, no cluster effect. Do not alter already-verified cluster state for a docs rollback.
 
 **Completion gate (Phase 2):**
-- [ ] Tasks 1–11 merged with isolated PRs and live verification records; no skipped gates.
-- [ ] `immich`, `weknora`, `thanos` Namespace labels ambient; `default` still pod-level; 0 ambient pod labels remain in `immich`/`weknora`/`thanos` manifests (except documented CNPG inherited-metadata residue is accepted, not present in manifest; live CNPG pod label may remain until natural recreation).
-- [ ] WeKnora Postgres has SA `weknora-postgres`, automount false, `spec.serviceAccountName` migrated, RoleBindings migrated and old app SA denied; AP accepted; `weknora-1` Ready with probes/restarts healthy; `NetworkPolicy/weknora-postgres` deleted; `weknora-frontend` boundary NP/annotation preserved.
-- [ ] 32 APs all `ZtunnelAccepted=True`; zero AP source `ipBlocks`; 15 live NPs only (including `weknora-frontend`); no paired inner+15008; `thanos-query` 9090 from-less and router principal-only; no `default` changes.
-- [ ] Both kp replicas: KSM namespace labels = 3; alert intent KSM UID set equals expected Running set; captured KSM UID set equals live captured set; `IstioPodNotCaptured`/`IstioPolicyDenials`/`CNPG.*`/`WeKnora*`/`PrometheusExt.*`/`OtelCollector.*`/trace-connector alerts healthy/quiet; active targets baseline 200/200 health up and in-scope 20/20 post-rollout; Thanos tenants fresh/no warnings/dedup=false; LAN checks pass.
-- [ ] WeKnora backups/archiving healthy with WAL archive/Barman metric after migration and capture and a successful scheduled backup completed after both transitions; VolSync mover capture observed/completed for all four ReplicationSources (`immich/immich`, `immich/postgres-data`, `weknora/valkey`, `weknora/weknora-data-files`); trace-connector path verified or explicitly idle; ztunnel 8/8 within capacity thresholds; no unexplained denies.
-- [ ] Runbook section 10 and status updates merged; accepted limitations/deferred Phase 3/monitoring/cnpg-system/`default` handoff recorded.
+- [x] Tasks 1–11 merged with isolated PRs and live verification records; no skipped gates.
+- [x] `immich`, `weknora`, `thanos` Namespace labels ambient; `default` still pod-level; 0 ambient pod labels remain in `immich`/`weknora`/`thanos` manifests (except documented CNPG inherited-metadata residue is accepted, not present in manifest; live CNPG pod label may remain until natural recreation).
+- [x] WeKnora Postgres has SA `weknora-postgres`, automount false, `spec.serviceAccountName` migrated, RoleBindings migrated and old app SA denied; AP accepted; `weknora-1` Ready with probes/restarts healthy; `NetworkPolicy/weknora-postgres` deleted; `weknora-frontend` boundary NP/annotation preserved.
+- [x] 32 APs all `ZtunnelAccepted=True`; zero AP source `ipBlocks`; 15 live NPs only (including `weknora-frontend`); no paired inner+15008; `thanos-query` 9090 from-less and router principal-only; no `default` changes.
+- [x] Both kp replicas: KSM namespace labels = 3; alert intent KSM UID set equals expected Running set; captured KSM UID set equals live captured set; `IstioPodNotCaptured`/`IstioPolicyDenials`/`CNPG.*`/`WeKnora*`/`PrometheusExt.*`/`OtelCollector.*`/trace-connector alerts healthy/quiet; active targets baseline 200/200 health up and in-scope 20/20 post-rollout; Thanos tenants fresh/no warnings/dedup=false; LAN checks pass.
+- [x] WeKnora backups/archiving healthy with WAL archive/Barman metric after migration and capture and a successful scheduled backup completed after both transitions; VolSync mover capture observed/completed for all four ReplicationSources (`immich/immich`, `immich/postgres-data`, `weknora/valkey`, `weknora/weknora-data-files`); trace-connector path verified or explicitly idle; ztunnel 8/8 within capacity thresholds; no unexplained denies.
+- [x] Runbook section 10 and status updates merged; accepted limitations/deferred Phase 3/monitoring/cnpg-system/`default` handoff recorded.
 
 ---
 

@@ -1,7 +1,7 @@
 # Homelab mTLS Client-Cert PKI (declarative, in-Job, CRL-capable)
 
 **Date**: 2026-07-22
-**Status**: Design — not yet implemented
+**Status**: Superseded — implemented first with the Python/cfssl reconciler, then replaced by the declarative `nijave/pki` provider (`2026-08-01-homelab-pki-provider-migration-design.md`). Current state: `homelab-pki/README.md`.
 
 ---
 

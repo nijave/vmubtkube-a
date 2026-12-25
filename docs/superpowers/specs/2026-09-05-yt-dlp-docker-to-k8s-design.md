@@ -1,7 +1,7 @@
 # yt-dlp migration: Docker host → Kubernetes (`vmubtkube-a`)
 
 Date: 2026-09-05
-Status: approved design, pending implementation
+Status: implemented — `yt-dlp` CronJob and `bgutil-provider` run in `media`.
 Related: media-stack siblings already in-cluster (`sabnzbd.yaml`, `jellyfin.yaml`,
 `sonarr.yaml`, `radarr.yaml`, `prowlarr.yaml`). This is a greenfield add — a
 repo-wide grep for `yt-dlp`/`ytdlp`/`bgutil` returns nothing.

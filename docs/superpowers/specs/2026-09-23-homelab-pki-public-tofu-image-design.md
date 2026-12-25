@@ -1,7 +1,7 @@
 # homelab-pki: public OpenTofu image, ConfigMap config, PVC provider cache
 
 **Date**: 2026-09-23
-**Status**: Design — approved in session, pending implementation plan
+**Status**: Implemented — `homelab-pki/` runs the official OpenTofu image; see `homelab-pki/README.md`.
 
 ---
 

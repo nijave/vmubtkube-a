@@ -1,6 +1,6 @@
 # web02 static webroot: vmcent74web02 → Kubernetes
 
-Status: proposed, 2026-12-22.
+Status: implemented (cutover live); VM is shut off; final decommission cleanup is pending (undefined `vmcentweb02` domain and workstation `web02` SSH alias).
 
 ## Purpose
 

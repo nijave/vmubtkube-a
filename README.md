@@ -44,12 +44,15 @@ tracked by Renovate's `kubernetes` manager. Full design:
 ## Manifest validation
 
 CI runs `.ci/validate.sh` (kubeconform, strict; overlays validated as
-`kustomize build` output) plus `.ci/validate-helm.sh`, which renders and
-validates Helm-source and local-chart Applications (including
-`rustfs-config/`) on every PR. To run the checks locally on each commit:
+`kustomize build` output), `.ci/validate-helm.sh` (renders and validates
+Helm-source and local-chart Applications including `rustfs-config/`),
+`.ci/validate-pluto.sh` (deprecated-API check), `.ci/validate-prom-selectors.sh`
+and `.ci/validate-prom-rules.sh` (PrometheusRule selectors, promtool syntax and
+unit tests), `.ci/sync-kube-dashboards.sh --check`, the WeKnora drift checks,
+and `.ci/verify-images.sh` on PRs. To run the local hooks on each commit:
 
 ```
-pre-commit install   # needs kubeconform, pluto, kustomize-or-kubectl, helm, and yq on PATH
+pre-commit install   # needs kubeconform, pluto, promtool, kustomize-or-kubectl, helm, yq, and jq on PATH
 ```
 
 Schemas are cached under `.tmp/`, so repeat runs take ~2s.

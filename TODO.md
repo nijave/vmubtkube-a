@@ -56,11 +56,11 @@ docker-datasource hostRules.
   customManagers regex / packageRules mapping each image; then remove them
   from `ignoreDeps`.
 - Deploy the service from this repo (internal-only, `*.k8s` zone).
-- **Blocked follow-up:** once tracked, pin the `:latest` +
-  `imagePullPolicy: Always` tags to `:tag@sha256:...` form — priority order:
-  `cukk.yaml` (node-upgrade operator, cluster-wide node/eviction RBAC),
-  `python-envoy-authz.yaml` (Contour ext-authz path), `cpu-benchmark.yaml`,
-  `qds.yaml` (untracked).
+- **Original follow-up (now handled by Renovate `pinDigest` PRs, see below):**
+  pin the `:latest` + `imagePullPolicy: Always` tags to `:tag@sha256:...` form
+  — priority order: `cukk.yaml` (node-upgrade operator, cluster-wide
+  node/eviction RBAC), `python-envoy-authz.yaml` (Contour ext-authz path),
+  `cpu-benchmark.yaml`, `local_files/qds.yaml` (untracked).
 
 Resolved by the `renovate-release-api` deployment (PR #441, design doc
 `docs/renovate-private-registry-datasource-design.md`): a Go service in
@@ -77,9 +77,11 @@ SHAs never order, so latest-tracking is the only flow that yields updates;
 the bootstrap copied `146445b` to `latest`, and its CI must keep publishing
 `latest`. Digest pinning — the formerly blocked tail — now
 arrives as Renovate `pinDigest` PRs, which also flip each workload's
-`imagePullPolicy` to `IfNotPresent`. Remaining when their manifests land
-in git: `qds.yaml` (qdirstat-cache-writer) and the forked
-`qdm12/gluetun`. The mirror script now skips lines annotated
+`imagePullPolicy` to `IfNotPresent`. Remaining when its manifest lands
+in git: `local_files/qds.yaml` (qdirstat-cache-writer, untracked). The
+forked `qdm12/gluetun` is no longer planned: `deluge.yaml` and
+`rtorrent.yaml` run upstream `ghcr.io/qdm12/gluetun:v3.41.3`, because the
+NFS mounts rule out `hostUsers: false`. The mirror script now skips lines annotated
 `datasource=custom.` (replacing the ignoreDeps skip list), and blackbox
 probes assert a 200 with a non-empty releases array per tracked image.
 
@@ -148,7 +150,8 @@ Unscheduled but agreed-relevant; roughly by value:
   VolSync movers and other short-lived pods. See "NetworkPolicy and
   AuthorizationPolicy pattern" in `docs/istio-ambient-runbook.md`.
   Still-unmeshed namespaces with plaintext/no-auth services include `hyperdx`,
-  `woodpecker`, `monitoring`, and `argocd`.
+  `woodpecker`, `monitoring`, and `argocd`; the full Phase 3 namespace list and
+  deferred follow-ups are in `docs/istio-ambient-runbook.md` section 10.
 - **Pod Security Standards**: no namespace has PSA labels. Start
   `warn=restricted` everywhere; `enforce=baseline` where workloads allow
   (buildkit and gluetun need exemptions).
@@ -168,10 +171,11 @@ Unscheduled but agreed-relevant; roughly by value:
   Recreate/Auto mode — inert without an updater, but set their
   `updatePolicy.updateMode: "Off"` to match the fleet before any updater
   ever lands.
-- **Working-tree cleanup**: `gluetun-poc.yaml` (keys revoked; sanitize to
-  ExternalSecret pattern or delete) and `qds.yaml` (debug pod with rw
-  hostPath `/`) are still untracked in the repo root; `storageclasses.yaml`
-  is a committed empty file.
+- **Working-tree cleanup**: `local_files/gluetun-poc.yaml` (keys revoked;
+  sanitize to ExternalSecret pattern or delete) and `local_files/qds.yaml`
+  (debug pod with rw hostPath `/`) are still untracked under the gitignored
+  `local_files/`, not the repo root; `storageclasses.yaml` is a committed empty
+  file.
 
 ## 8. Smaller conventions/cleanups
 
@@ -196,8 +200,11 @@ Unscheduled but agreed-relevant; roughly by value:
   are present and correct (benign checker false positive; details in
   `docs/immich-pg18-major-upgrade-2026-08-15.md`). Report upstream if it
   persists.
-- Standardize `proxy_<service>.yaml` naming (three files carry a
-  `_somemissing_info` suffix).
+- Standardize `proxy_<service>.yaml` naming (four files carry a
+  `_somemissing_info` suffix: `proxy_frigate_apps_somemissing_info.yaml`,
+  `proxy_minecraft_somemissing_info.yaml`,
+  `proxy_paseo_apps_somemissing_info.yaml`, and
+  `proxy_vikunja_apps_somemissing_info.yaml`).
 - Consider a GitHub ruleset requiring PRs for `main` — mechanical guarantee
   that nothing lands unreviewed on a self-applying GitOps repo, and it
   branch-contains any leaked push credential.
@@ -282,7 +289,7 @@ scope here, follow-up PRs in those repos:
 
 ## 13. Lint the CI shell: shellcheck (and maybe shfmt) (from the 2026-11-25 bespoke-CI-tooling review)
 
-`.ci/` is 2,027 lines of POSIX sh and nothing lints it: no shellcheck or shfmt
+`.ci/` is 2,432 lines of POSIX sh and nothing lints it: no shellcheck or shfmt
 step in `.woodpecker.yaml`, no hook in `.pre-commit-config.yaml`. The scripts
 already carry `# shellcheck disable=` directives and the 2026-11-06 cache plan
 required `shellcheck -s sh` to pass, so the tool is de facto in use — just not

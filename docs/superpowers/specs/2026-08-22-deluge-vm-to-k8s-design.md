@@ -1,7 +1,7 @@
 # Deluge stack migration: vmcent74deluge (Docker Compose) → Kubernetes
 
 Date: 2026-08-22
-Status: approved design, pending implementation plan
+Status: implemented; `deluge` and `unpackerr` run in `media` and the VM is shut off.
 Related: [2026-08-22-torrent-vm-to-k8s-design.md](2026-08-22-torrent-vm-to-k8s-design.md)
 (rtorrent/Flood/cross-seed on vmubttorrent01 — separate VM, separate AirVPN
 identity, independent migration)
@@ -79,8 +79,8 @@ gluetun container details:
 
 The pod runs upstream gluetun v3.41.3; kernelspace WireGuard needs no TUN
 device. The NFS volume rules out userns (see above). The gluetun-fork
-memory note (`docs/agent-memory/project_gluetun_fork.md`) is stale and
-gets refreshed at decom.
+memory note (`docs/agent-memory/project_gluetun_fork.md`) was refreshed
+2026-12-25 to record that the fork is retired.
 
 deluge container details:
 
@@ -214,8 +214,9 @@ WireGuard key, so the VM tunnel drops before the pod dials in.
    `deluge` job already went in the cutover commit).
 9. Soak ~1 week → decom VM (delete + DNS cleanup), delete
    `local_files/gluetun-poc.yaml` + `local_files/qds.yaml` (closes TODO
-   working-tree-cleanup item), update TODO.md / UNTRACKED.md entries,
-   refresh the stale gluetun-fork memory note.
+   working-tree-cleanup item), update TODO.md / UNTRACKED.md entries
+   (UNTRACKED was refreshed 2026-12-25; the gluetun-fork memory note was
+   updated 2026-12-25).
 
 ## Rollback (<15 min)
 
