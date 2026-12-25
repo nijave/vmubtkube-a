@@ -41,12 +41,14 @@ All other namespaces have a `Namespace` object tracked by an ArgoCD Application.
 
 | Namespace | Kind | Name | Notes |
 |---|---|---|---|
-| `default` | ConfigMap | `mount-test-patches` | Created 2026-12-23 with kubectl; not referenced by repo manifests — test leftover, delete if unused. |
-| `operators` | Service | `clickhouse-operator-metrics` | Older service alongside Helm-managed `clickhouse-operator-altinity-clickhouse-operator-metrics`; verify before deleting. |
 | `woodpecker` | Service | `wp-hsvc-*` | Ephemeral Woodpecker pipeline service while a pipeline runs. |
 
-Resolved since the last audit: `media/gluetun-airvpn` and
-`thanos/thanos-objectstorage` are now ExternalSecret targets managed from this
-repo, and the July 2026 cleanup items (libvirt-csi, ECK/Jaeger, stale CRDs,
-legacy clickhouse-operator Deployment, kubelet-rubber-stamp, metrics-server)
-remain resolved.
+Resolved since the last audit: deleted the `default/mount-test-patches`
+ConfigMap (kubectl test leftover with no live references) and the orphaned
+`operators/clickhouse-operator-metrics` Service (selector matched no pods;
+superseded by the Helm-managed
+`clickhouse-operator-altinity-clickhouse-operator-metrics` Service).
+`media/gluetun-airvpn` and `thanos/thanos-objectstorage` are now ExternalSecret
+targets managed from this repo, and the July 2026 cleanup items (libvirt-csi,
+ECK/Jaeger, stale CRDs, legacy clickhouse-operator Deployment,
+kubelet-rubber-stamp, metrics-server) remain resolved.
