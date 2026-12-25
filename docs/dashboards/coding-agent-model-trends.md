@@ -15,7 +15,7 @@ in the HyperDX/ClickStack instance in the `hyperdx` namespace.
   dashboard is table/KPI-oriented, this one is time-series only.
 - **Sibling of** [`claude-code model trends`](./claude-code-model-trends.md) —
   same six-tile line-chart layout, but scoped to all harnesses the
-  [otel-agent-trace-connector](../../../otel-agent-trace-connector.yaml)
+  [otel-agent-trace-connector](../../otel-agent-trace-connector.yaml)
   normalizes instead of native Claude Code spans.
 
 ## Tiles

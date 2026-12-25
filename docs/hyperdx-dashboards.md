@@ -5,7 +5,7 @@ management, and whether it's usable in this cluster today.
 
 ## Current state here
 
-- Chart version: `clickstack` **3.0.2** (`application.hyperdx.yaml` `targetRevision`).
+- Chart version: `clickstack` **3.9.1** (`application.hyperdx.yaml` `targetRevision`).
 - `hyperdx.ingress.enabled: false` — the app is `ClusterIP` only, reachable at
   `hyperdx.k8s.somemissing.info` via the hand-rolled `hyperdx-app` Service +
   `external-dns` annotation in `application.hyperdx.yaml`.
