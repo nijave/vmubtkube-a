@@ -159,7 +159,7 @@ directories:
       - path: .
         git:
           url: https://github.com/Tencent/WeKnora
-          ref: v0.9.1
+          ref: v0.9.3
         newRootPath: helm
         includePaths:
           - helm/**
@@ -171,7 +171,7 @@ directories:
       - path: .
         git:
           url: https://github.com/Tencent/WeKnora
-          ref: v0.9.1
+          ref: v0.9.3
         newRootPath: frontend
         includePaths:
           - frontend/nginx.conf
