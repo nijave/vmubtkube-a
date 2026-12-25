@@ -4,11 +4,20 @@
 
 **Goal:** Give Paseo's Claude Code and Pi agents access to a dedicated read/write WeKnora MCP endpoint, and enroll the Paseo pod in Istio ambient mesh so only Contour's Envoy can reach its HTTP/WebSocket port.
 
-**Architecture:** Provision a dedicated `weknora-paseo` MCP endpoint and Bitwarden-backed token. Fix `paseo-bootstrap` so Paseo's Claude Code sessions load MCP servers from the active `$CLAUDE_CONFIG_DIR/.claude.json`; add WeKnora to both Claude and Pi configs, seed a skill and guidance, and pre-stage `ServiceAccount/paseo`, `AuthorizationPolicy/paseo-allow`, and the narrowed WeKnora frontend policy while Paseo is unmeshed. Then add the ambient pod label in a separate capture commit and verify mesh traffic.
+**Architecture:** Provision a dedicated `weknora-paseo` MCP endpoint and Bitwarden-backed token. Fix `paseo-bootstrap` so Paseo's Claude Code sessions load MCP servers from the active `$CLAUDE_CONFIG_DIR/.claude.json`; add WeKnora to both Claude and Pi configs, seed a skill and guidance, and pre-stage `ServiceAccount/paseo`, `AuthorizationPolicy/paseo-allow`, and the narrowed WeKnora frontend policy while Paseo is unmeshed. Then add the ambient pod label in a separate capture commit, add the outer HBONE TCP `15008` ingress rule to `NetworkPolicy/weknora-frontend` exposed during capture, and verify mesh traffic.
 
 **Tech Stack:** `nijave/paseo-runner` Node bootstrap + Woodpecker/BuildKit image, WeKnora v0.9.1 MCP endpoint/admin API, Bitwarden/ESO, Claude Code + Pi MCP configs, Istio ambient/ztunnel `AuthorizationPolicy`, Contour mTLS, ArgoCD, kubeconform/pluto/yq/jq.
 
 **Spec:** `docs/superpowers/specs/2026-12-23-paseo-weknora-design.md`. Read it first; this plan implements its decisions.
+
+**Status:** completed; all steps are checked below.
+
+### Execution record
+
+- **Endpoint:** `weknora-paseo` ID `820f91fd-74d7-4b24-9d32-341994978511`, path `/mcp/820f91fd-74d7-4b24-9d32-341994978511`; three KBs, seven tools, 60/min. The token was stored only in Bitwarden as `weknora-paseo-mcp-token` and was never printed or committed.
+- **Merged work:** `paseo-runner` PR #29 merged as `4005464` with image digest `sha256:4b383849d110d999b5e7c96d5b2f16de333a7a2fe1c2a10d69385f7c6582e1f4`; `vmubtkube-a` PR #1955 merged as `5747db7` (Task 3), PR #1957 as `5a24ce1` (Task 4), PR #1958 as `8ba9481` (Task 5 HBONE fix), PR #1960 as `c0d1953` (boundary-workload runbook clarification).
+- **Deviations:** Capture exposed a missing outer HBONE TCP `15008` allowance on `NetworkPolicy/weknora-frontend`; Task 5 fixed it. Negative probes require an HTTP request rather than `nc`/TCP-connect exit status, because ztunnel accepts local TCP before rejecting and closing on policy.
+- **Final verification:** MCP connected in Claude and Pi; read-only smoke (`SMOKE_READ_ONLY_OK`) and full add/update/read/delete smoke (`SMOKE_OK`; temporary document deleted, confirmed 404) passed; ztunnel allowed Paseo→WeKnora and Paseo→`otel-agent-gateway` flows; capture alerts 0 on both Prometheus replicas; LAN WeKnora UI 200; Paseo mTLS `/api/health` 200 and certless rejected; negative probes denied. Renovate later bumped the pinned `paseo-runner` digest independently, and later Phase 2 work moved WeKnora pods to namespace capture.
 
 ## Global Constraints
 
@@ -17,9 +26,9 @@
 - **Endpoint:** Name `weknora-paseo`; KB IDs `401c4f50-8e90-4a6d-8aaa-382a128affbb` (Personal Knowledge Notes), `24ed1471-9d19-4266-9376-14249c527493` (Homelab Infrastructure Docs), `4cb7ae00-ba8c-49ad-b9cd-675d8693c838` (ClaudeSnapshots Archive); exact tools `list_knowledge_bases`, `search_knowledge`, `grep_chunks`, `list_documents`, `read_document`, `add_document`, `update_document`; rate limit `60`/minute; no `delete_document`, `ask`, wiki, or admin tools.
 - **Token wiring:** `ExternalSecret/paseo-secrets` key `WEKNORA_MCP_TOKEN` from Bitwarden key `weknora-paseo-mcp-token`; env var on the `paseo` container only; MCP configs contain literal `Authorization: Bearer ${WEKNORA_MCP_TOKEN}`. Do not put the token in the ConfigMap, PVC, initContainer, `scrapling-mcp`, or `searxng-mcp`.
 - **`paseo-runner` fix:** `paseo-bootstrap` merges `claude-json-overlay.json` into `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set and non-empty, otherwise `$HOME/.claude.json`, preserving existing runtime keys. The `paseo-bootstrap` initContainer must receive `CLAUDE_CONFIG_DIR=/home/paseo/.claude` in `paseo.yaml` because it runs outside the daemon entrypoint. Both `paseo-runner` image references in `paseo.yaml` (initContainer `paseo-bootstrap` and container `paseo`) must pin the same post-fix digest. Do not drop current `paseo.yaml` content from `origin/main`: `GH_TOKEN`/`paseo-github-token`, the current scrapling allowlist, and updated web-research guidance must remain.
-- **Istio:** Workload is pod-labeled `istio.io/dataplane-mode: ambient`; `default` namespace stays unlabeled. Pre-stage `ServiceAccount/paseo`, `AuthorizationPolicy/paseo-allow` (only principal `cluster.local/ns/projectcontour/sa/envoy` to port `6767`), and `weknora-frontend-allow-all` narrowed to no-source port `8443` before capture. Keep `automountServiceAccountToken: false`. No Paseo egress NetworkPolicy or new WeKnora NetworkPolicy; existing SearXNG/Exa/Scrapling/OTel flows unchanged.
+- **Istio:** Workload is pod-labeled `istio.io/dataplane-mode: ambient`; `default` namespace stays unlabeled. Pre-stage `ServiceAccount/paseo`, `AuthorizationPolicy/paseo-allow` (only principal `cluster.local/ns/projectcontour/sa/envoy` to port `6767`), and `weknora-frontend-allow-all` narrowed to no-source port `8443` before capture. Keep `automountServiceAccountToken: false`. The final policy set also adds a from-all TCP `15008` ingress rule to `NetworkPolicy/weknora-frontend` alongside `8443` (Task 5, PR #1958): because the frontend bypasses inbound capture, Calico sees the outer HBONE port and would otherwise drop meshed callers, while ztunnel still enforces the inner-port `8443` AuthorizationPolicy. No Paseo egress NetworkPolicy or new WeKnora NetworkPolicy; leave `weknora-postgres`, all other policies, and existing SearXNG/Exa/Scrapling/OTel flows unchanged.
 - **Rollouts:** Paseo uses `Recreate`; both pre-stage and capture rollouts interrupt active sessions. Schedule in a quiet window. Rollback capture by removing only the ambient pod label; never remove `AuthorizationPolicy/paseo-allow` or `ServiceAccount/paseo` while the pod is captured.
-- **Validation and probes:** Stage explicit paths only; `vmubtkube-a` validators enumerate `git ls-files`, so `git add -N` new files before validation. Run `sh .ci/validate.sh` and `sh .ci/validate-pluto.sh`; run `node --test bootstrap/paseo-bootstrap.test.mjs` in `paseo-runner`. For live negative checks use the Job-owned helper in `docs/superpowers/plans/2026-12-20-istio-ambient.md` (never-true readinessGate, automount off, bounded deadline, foreground cleanup) and delete probes afterward. Verify `kubectl config current-context` is `kubernetes-admin@kubernetes` before live steps.
+- **Validation and probes:** Stage explicit paths only; `vmubtkube-a` validators enumerate `git ls-files`, so `git add -N` new files before validation. Run `sh .ci/validate.sh` and `sh .ci/validate-pluto.sh`; run `node --test bootstrap/paseo-bootstrap.test.mjs` in `paseo-runner`. For live negative ingress checks use the Job-owned helper in `docs/superpowers/plans/2026-12-20-istio-ambient.md` (never-true readinessGate, automount off, bounded deadline, foreground cleanup) with an HTTP request such as busybox `wget -T 5 -O - http://paseo.default.svc.cluster.local:6767/api/health`; do not treat `nc`/TCP-connect exit status as the policy signal, because ztunnel accepts local TCP before rejecting and closing on policy. Delete probes afterward. Verify `kubectl config current-context` is `kubernetes-admin@kubernetes` before live steps.
 
 ## Review Focus
 
@@ -41,6 +50,7 @@
 | `paseo.yaml` | Paseo `ServiceAccount`, `WEKNORA_MCP_TOKEN` ExternalSecret/env, ConfigMap WeKnora MCP/allowlist/skill/guidance, post-fix `paseo-runner` digests, then the ambient label in the capture PR |
 | `istio-authorizationpolicy-paseo.yaml` | New `AuthorizationPolicy/paseo-allow` in `default` |
 | `weknora/istio-authorizationpolicies.yaml` | Narrow existing `weknora-frontend-allow-all` to port `8443` only |
+| `weknora/networkpolicies.yaml` | Add from-all outer HBONE TCP `15008` ingress alongside `8443` on `weknora-frontend` (Task 5); leave `weknora-postgres` unchanged |
 
 ---
 
@@ -52,11 +62,11 @@
 - Consumes: existing WeKnora admin API key in local keyring (`weknora.k8s.somemissing.info` / `nick@venenga.com`) with `X-Tenant-ID: 10000`; existing KB IDs from the spec.
 - Produces: endpoint name `weknora-paseo`, `<ENDPOINT_ID>` for Task 3, and Bitwarden item `weknora-paseo-mcp-token`.
 
-- [ ] **Step 1: Confirm no existing `weknora-paseo` endpoint**
+- [x] **Step 1: Confirm no existing `weknora-paseo` endpoint**
 
 Run an admin `GET /api/v1/mcp-endpoints` with the existing key and tenant header. Expected: no entry named `weknora-paseo`. If one exists, stop and report its metadata rather than creating a duplicate.
 
-- [ ] **Step 2: Owner creates the endpoint and stores the one-time token**
+- [x] **Step 2: Owner creates the endpoint and stores the one-time token**
 
 POST `https://weknora.k8s.somemissing.info/api/v1/mcp-endpoints` with:
 
@@ -85,7 +95,7 @@ POST `https://weknora.k8s.somemissing.info/api/v1/mcp-endpoints` with:
 
 The response returns the endpoint ID and a one-time token. The owner copies only the token into Bitwarden as `weknora-paseo-mcp-token` (without echoing or saving it elsewhere) and records the endpoint ID as `<ENDPOINT_ID>`. Do not write the token to the repo, keyring state, or Paseo PVC.
 
-- [ ] **Step 3: Verify endpoint metadata and Bitwarden presence without printing secrets**
+- [x] **Step 3: Verify endpoint metadata and Bitwarden presence without printing secrets**
 
 Run an admin `GET /api/v1/mcp-endpoints` and assert:
 
@@ -125,7 +135,7 @@ Expected: `true`; `GET` exposes no token (only metadata such as a token hint). C
 - Consumes: `runBootstrap(env)`; `env.HOME`, optional `env.CLAUDE_CONFIG_DIR`.
 - Produces: bootstrap that merges `claude-json-overlay.json` into `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is non-empty, otherwise `$HOME/.claude.json`; a merged `paseo-runner` image digest `<NEW_DIGEST>` for Task 3.
 
-- [ ] **Step 1: Create the branch**
+- [x] **Step 1: Create the branch**
 
 ```bash
 cd ~/Documents/workspace/infra/paseo-runner
@@ -133,7 +143,7 @@ git fetch origin
 git switch -c fix/claude-config-dir origin/main
 ```
 
-- [ ] **Step 2: Add the failing regression test**
+- [x] **Step 2: Add the failing regression test**
 
 Add to `bootstrap/paseo-bootstrap.test.mjs`:
 
@@ -173,12 +183,12 @@ test("bootstrap_merges_claude_overlay_into_config_dir", (t) => {
 });
 ```
 
-- [ ] **Step 3: Run the test to verify it fails**
+- [x] **Step 3: Run the test to verify it fails**
 
 Run: `node --test bootstrap/paseo-bootstrap.test.mjs`
 Expected: `bootstrap_merges_claude_overlay_into_config_dir` fails because the overlay is written to `home/.claude.json` and the seeded `configDir/.claude.json` lacks `hasCompletedOnboarding`/`mcpServers`.
 
-- [ ] **Step 4: Implement the config-dir path**
+- [x] **Step 4: Implement the config-dir path**
 
 In `bootstrap/paseo-bootstrap.mjs`, add a helper and use it for the overlay merge:
 
@@ -198,16 +208,16 @@ ensureDir(path.dirname(claudeJsonPath));
 
 Keep the existing deep merge over `existing` so runtime keys are preserved. Do not change the paths for Claude settings/CLAUDE.md, Pi configs, skills, or SSH setup.
 
-- [ ] **Step 5: Run the test to verify it passes**
+- [x] **Step 5: Run the test to verify it passes**
 
 Run: `node --test bootstrap/paseo-bootstrap.test.mjs`
 Expected: all bootstrap tests pass, including the existing `bootstrap_preserves_state_and_dirty_kb` fallback when `CLAUDE_CONFIG_DIR` is unset.
 
-- [ ] **Step 6: Update the bootstrap contract in `README.md`**
+- [x] **Step 6: Update the bootstrap contract in `README.md`**
 
 Replace the sentence about merging `$HOME/.claude.json` with a statement that `claude-json-overlay.json` is merged into `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, otherwise `$HOME/.claude.json`, preserving existing runtime keys.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add bootstrap/paseo-bootstrap.mjs bootstrap/paseo-bootstrap.test.mjs README.md
@@ -215,7 +225,7 @@ git diff --cached --check
 git commit -m "fix(bootstrap): merge Claude overlay into CLAUDE_CONFIG_DIR"
 ```
 
-- [ ] **Step 8: Merge and record the new image digest**
+- [x] **Step 8: Merge and record the new image digest**
 
 Open a PR, let the `paseo-runner` Woodpecker pipeline pass (`test-bootstrap`, `build-paseo-runner`), merge to `main`, and wait for the main-branch image build. Record the digest:
 
@@ -238,7 +248,7 @@ Expected: a `sha256:...` digest different from the pre-fix `sha256:534abcf7d0c6e
 - Consumes: `<ENDPOINT_ID>` from Task 1; `<NEW_DIGEST>` from Task 2; existing `paseo.yaml` from `origin/main` including `GH_TOKEN`/`paseo-github-token` and current scrapling/web-research config.
 - Produces: Paseo `ServiceAccount/paseo`, WeKnora MCP config in Claude/Pi, seeded `skill-weknora.md`, `AuthorizationPolicy/paseo-allow`, frontend policy restricted to port `8443`, Paseo still unmeshed with new image digest. Task 4 only adds the ambient label.
 
-- [ ] **Step 1: Create the branch from current local `main`**
+- [x] **Step 1: Create the branch from current local `main`**
 
 ```bash
 cd ~/Documents/workspace/infra/k8s-manifests/vmubtkube-a
@@ -246,7 +256,7 @@ git status --short
 git switch -c feat/paseo-weknora main
 ```
 
-- [ ] **Step 2: Edit `paseo.yaml`**
+- [x] **Step 2: Edit `paseo.yaml`**
 
 1. Add to `ExternalSecret/paseo-secrets`:
 
@@ -355,7 +365,7 @@ Use the `weknora` MCP server for personal notes, homelab/infra docs, and Claude 
 
 9. Replace both `paseo-runner` image references (initContainer `paseo-bootstrap` and container `paseo`) with the same `registry.apps.nickv.me/nijave/paseo-runner:latest@<NEW_DIGEST>` line (where `<NEW_DIGEST>` is the full `sha256:...` digest from Task 2); keep the Renovate annotations and other image references unchanged.
 
-- [ ] **Step 3: Create `istio-authorizationpolicy-paseo.yaml` and narrow the WeKnora frontend policy**
+- [x] **Step 3: Create `istio-authorizationpolicy-paseo.yaml` and narrow the WeKnora frontend policy**
 
 Create `istio-authorizationpolicy-paseo.yaml`:
 
@@ -389,9 +399,9 @@ In `weknora/istio-authorizationpolicies.yaml`, change only the `weknora-frontend
         ports: ["8443"]
 ```
 
-Update its comment to state the no-source open rule is limited to the HTTPS port `8443` (LAN-serving and meshed HBONE callers including Paseo); leave all other policies unchanged.
+Update its comment to state the no-source open rule is limited to the HTTPS port `8443` (LAN-serving and meshed HBONE callers including Paseo); leave all other policies unchanged. Note: `NetworkPolicy/weknora-frontend` also needs a from-all TCP `15008` ingress rule for meshed HBONE callers; it was added in the post-capture fix (Task 5, PR #1958), not in the Task 3 PR.
 
-- [ ] **Step 4: Stage and validate manifests**
+- [x] **Step 4: Stage and validate manifests**
 
 ```bash
 git add -N istio-authorizationpolicy-paseo.yaml
@@ -403,7 +413,7 @@ pre-commit run --files paseo.yaml istio-authorizationpolicy-paseo.yaml weknora/i
 
 Expected: all validation commands pass.
 
-- [ ] **Step 5: Run static assertions**
+- [x] **Step 5: Run static assertions**
 
 Set `ENDPOINT_ID` and `NEW_DIGEST` from Tasks 1–2. Run these checks from the repo root (expected result shown after each):
 
@@ -504,7 +514,7 @@ fi
 
 Expected: the block exits 0; every jq assertion prints `true` and no line prints `false` (the final `rg` check prints nothing on success).
 
-- [ ] **Step 6: Commit the pre-stage change**
+- [x] **Step 6: Commit the pre-stage change**
 
 ```bash
 git add paseo.yaml istio-authorizationpolicy-paseo.yaml weknora/istio-authorizationpolicies.yaml
@@ -514,7 +524,7 @@ git commit -m "feat(paseo): add WeKnora MCP integration and pre-stage Istio poli
 
 Open/merge the PR; wait for the ArgoCD root app and Paseo rollout. Because Paseo uses `Recreate`, this interrupts active sessions.
 
-- [ ] **Step 7: Verify live while Paseo is still unmeshed**
+- [x] **Step 7: Verify live while Paseo is still unmeshed**
 
 Run from the cluster context and verify:
 
@@ -545,7 +555,7 @@ kubectl -n default exec deploy/paseo -c paseo -- sh -lc '
 
 Expected: all checks exit 0. `claude mcp list` must be run without unsetting `CLAUDE_CONFIG_DIR`; it must see `weknora` in the pod's real environment.
 
-- [ ] **Step 8: Run the live WeKnora MCP smoke round trip from Paseo and clean up**
+- [x] **Step 8: Run the live WeKnora MCP smoke round trip from Paseo and clean up**
 
 Create `/tmp/weknora-smoke.mjs` on the workstation with this Node fetch client:
 
@@ -676,7 +686,7 @@ Expected: `admin_route_status=401` or `admin_route_status=403` and exit 0.
 - Consumes: Task 3 merged and live-verified; `ServiceAccount/paseo` and `AuthorizationPolicy/paseo-allow` already accepted; `weknora-frontend-allow-all` port-scoped.
 - Produces: Paseo pod captured in ambient mesh with SPIFFE identity `cluster.local/ns/default/sa/paseo`, Contour Envoy inbound on HBONE port `6767`, and verified MCP/OTel/UI/negative flows.
 
-- [ ] **Step 1: Create the capture branch from updated `origin/main`**
+- [x] **Step 1: Create the capture branch from updated `origin/main`**
 
 ```bash
 cd ~/Documents/workspace/infra/k8s-manifests/vmubtkube-a
@@ -684,7 +694,7 @@ git fetch origin
 git switch -c feat/paseo-istio-capture origin/main
 ```
 
-- [ ] **Step 2: Add the ambient pod label**
+- [x] **Step 2: Add the ambient pod label**
 
 In `paseo.yaml`, under `Deployment/paseo` `spec.template.metadata.labels`, add:
 
@@ -694,7 +704,7 @@ istio.io/dataplane-mode: ambient
 
 Do not label the `default` namespace and do not change any other Paseo pod spec.
 
-- [ ] **Step 3: Validate, assert, and commit**
+- [x] **Step 3: Validate, assert, and commit**
 
 ```bash
 git add paseo.yaml
@@ -708,7 +718,7 @@ git commit -m "feat(paseo): enroll pod in Istio ambient mesh"
 
 Open/merge the PR; wait for ArgoCD Synced/Healthy and the Paseo `Recreate` rollout. Schedule during a quiet window.
 
-- [ ] **Step 4: Verify capture, identity, and policy attachment**
+- [x] **Step 4: Verify capture, identity, and policy attachment**
 
 ```bash
 kubectl -n default get pods -l app.kubernetes.io/name=paseo -o json | jq -r '.items[] |
@@ -737,7 +747,9 @@ Expected: a row for the Paseo pod with `default`, pod name, `paseo`, `HBONE`. Ch
 
 Wait at least the 5-minute `for` window and confirm no `IstioPodNotCaptured` alert for Paseo (query Prometheus or use the existing capture-alert check); Paseo readiness/liveness must stay healthy.
 
-- [ ] **Step 5: Verify positive flows**
+**Execution outcome:** capture, identity, and policy checks passed; ztunnel listed `default`/Paseo/`paseo`/`HBONE`. Immediately after capture, MCP calls failed because the missing `15008` NetworkPolicy allowance dropped HBONE; Task 5 fixed that and re-verified the positive and negative flows.
+
+- [x] **Step 5: Verify positive flows**
 
 1. **Contour UI and WebSocket:** Using a client certificate from `homelab-pki/pki-nick-desktop` via temporary files (never print them), request `https://paseo.apps.somemissing.info/api/health` and expect HTTP 200; a certless request is rejected. Open `https://paseo.apps.somemissing.info` in a browser with the client cert and confirm the login page loads and the WebSocket stays connected. Check readiness/liveness probes remain healthy.
 
@@ -752,15 +764,69 @@ Record the actual allowed lines and identities.
 
 3. **Existing flows and LAN UI:** Trigger a short Paseo agent turn so OTel traffic is emitted; verify fresh Paseo spans reach the OTel gateway/HyperDX (or gateway logs show accepted `4317`/`4318` traffic) and are accepted by `otel-agent-gateway-allow`. Verify SearXNG, Exa, and Scrapling MCP health as above. Verify `https://weknora.k8s.somemissing.info/` still loads for a LAN client after narrowing the frontend policy to port `8443`.
 
-- [ ] **Step 6: Run negative ingress probes**
+**Execution outcome (after Task 5):** mTLS `/api/health` 200 and certless TLS rejected; login page `/` 200 (`<title>Paseo</title>`); Paseo runtime metrics showed active WebSocket connections (`activeConnections: 22`); all four MCP servers connected in Claude and Pi; read-only smoke `SMOKE_READ_ONLY_OK`; full smoke `SMOKE_OK` and temporary document deleted (confirmed 404); ztunnel allowed Paseo→`weknora-frontend` HBONE (inner `8443`) and Paseo→`otel-agent-gateway` (`4318`); a fresh `pi` span reached HyperDX ClickHouse (`Compaction [#3]` at 2026-12-24 00:55:06.738Z); LAN WeKnora UI returned 200.
 
-Use the Job-owned helper from `docs/superpowers/plans/2026-12-20-istio-ambient.md` with `registry.apps.nickv.me/library/busybox:1.38.0` and `nc -w 5 paseo.default.svc.cluster.local 6767`. Do not use `app.kubernetes.io/name=paseo` labels on probes (avoid Service selection), and ensure every probe has `automountServiceAccountToken: false`, the never-true readinessGate, bounded deadline, and cleanup.
+- [x] **Step 6: Run negative ingress probes**
 
-1. Plaintext probe with unique labels, SA `default`, no ambient label: expected failed/timeout; ztunnel policy log shows denial of plaintext to Paseo.
-2. HBONE wrong-identity probe with `istio.io/dataplane-mode=ambient`, SA `default`, unique labels: expected failed/timeout; ztunnel deny log shows source identity `cluster.local/ns/default/sa/default` rejected on port `6767`.
+Use the Job-owned helper from `docs/superpowers/plans/2026-12-20-istio-ambient.md` with `registry.apps.nickv.me/library/busybox:1.38.0` and an HTTP request such as `wget -T 5 -O - http://paseo.default.svc.cluster.local:6767/api/health`. Do not use TCP-connect/`nc` exit status as the policy signal: ztunnel can accept local TCP and immediately close on policy rejection, so `nc` may exit 0 even when denied. Do not use `app.kubernetes.io/name=paseo` labels on probes (avoid Service selection), and ensure every probe has `automountServiceAccountToken: false`, the never-true readinessGate, bounded deadline, and cleanup.
 
-If either probe unexpectedly connects, stop and investigate; do not broaden `paseo-allow`. Confirm probe Jobs are deleted and Paseo Service endpoints/pod are unchanged.
+1. Plaintext probe with unique labels, SA `default`, no ambient label: expected `wget` failure (`Connection reset by peer`, nonzero exit); ztunnel policy log shows denial of plaintext to Paseo.
+2. HBONE wrong-identity probe with `istio.io/dataplane-mode=ambient`, SA `default`, unique labels: expected `wget` failure; ztunnel deny log shows source identity `cluster.local/ns/default/sa/default` rejected on port `6767`.
 
-- [ ] **Step 7: Rollback and failure handling**
+If either probe unexpectedly returns a response, stop and investigate; do not broaden `paseo-allow`. Confirm probe Jobs are deleted and Paseo Service endpoints/pod are unchanged.
+
+**Execution outcome:** both `wget` probes exited 1 with `Connection reset by peer`; ztunnel logs recorded `connection closed due to policy rejection: allow policies exist, but none allowed` (plaintext source with no identity; HBONE source identity `cluster.local/ns/default/sa/default`). Probe Jobs were deleted and no Paseo Service change occurred.
+
+- [x] **Step 7: Rollback and failure handling**
 
 If capture or any mesh check fails, roll back by removing only the `istio.io/dataplane-mode: ambient` label from `paseo.yaml`, merging, and verifying the recreated pod is unmeshed with MCP still working. Keep `ServiceAccount/paseo`, `paseo-allow`, and the WeKnora frontend policy in place until the pod is confirmed unmeshed; never remove the sole ALLOW policy while captured. Record ztunnel/Envoy evidence and stop rather than widening policies. If retiring the integration later, remove the endpoint with the admin API, revert the config/image digest/policies, and leave no ambient label on Paseo.
+
+**Execution outcome:** not triggered; the rollout succeeded and the MCP failure was fixed in Task 5.
+
+---
+
+## Task 5 (executed after capture): Fix WeKnora frontend HBONE NetworkPolicy
+
+**Why:** After Paseo enrollment, MCP clients failed (`weknora` state `failed`) because `weknora-frontend` has `ambient.istio.io/bypass-inbound-capture: "true"` and `NetworkPolicy/weknora-frontend` admitted only TCP `8443`. Meshed HBONE traffic reaches the pod on outer port `15008`, which Calico dropped; ztunnel logs showed the HBONE timeout. A temporary `15008` allowance confirmed the diagnosis, then the permanent rule was added.
+
+**Files:**
+- Modify: `weknora/networkpolicies.yaml`
+- Modify: `docs/superpowers/specs/2026-12-23-paseo-weknora-design.md`
+- Modify: `docs/istio-ambient-runbook.md`
+
+**Interfaces:**
+- Consumes: `NetworkPolicy/weknora-frontend` with `8443` from all sources and `AuthorizationPolicy/weknora-frontend-allow-all` restricted to inner port `8443`.
+- Produces: `NetworkPolicy/weknora-frontend` with from-all TCP `8443` and `15008` ingress rules; design and runbook text explaining that bypass-inbound-capture boundary workloads need the outer HBONE port.
+
+- [x] **Step 1: Add the outer HBONE rule**
+
+In `weknora/networkpolicies.yaml`, add a second ingress rule to `weknora-frontend`:
+
+```yaml
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8443
+    - ports:
+        - protocol: TCP
+          port: 15008
+```
+
+Keep `weknora-postgres` and all other policy rules unchanged. Update the file header comments and the design/runbook text to record that Calico sees only outer port `15008` for HBONE while ztunnel still enforces the inner `8443` AuthorizationPolicy.
+
+- [x] **Step 2: Validate, commit, and merge**
+
+```bash
+git add weknora/networkpolicies.yaml docs/superpowers/specs/2026-12-23-paseo-weknora-design.md docs/istio-ambient-runbook.md
+sh .ci/validate.sh
+sh .ci/validate-pluto.sh
+pre-commit run --files weknora/networkpolicies.yaml docs/superpowers/specs/2026-12-23-paseo-weknora-design.md docs/istio-ambient-runbook.md
+git diff --cached --check
+git commit -m "fix(weknora): allow HBONE port 15008 to frontend in NetworkPolicy"
+```
+
+PR #1958 merged as `8ba9481`; ArgoCD synced and applied the updated policy.
+
+- [x] **Step 3: Re-verify through the mesh and clarify the runbook**
+
+Repeat Task 4 Step 4/5 MCP checks: `claude mcp list --json` and `pi mcp list --json` show `exa`, `searxng`, `scrapling`, and `weknora` connected; read-only smoke prints `SMOKE_READ_ONLY_OK`; full smoke prints `SMOKE_OK`, and its temporary document is deleted and confirmed 404. Run Task 4 Step 6 negative probes with `wget`; both fail with `Connection reset by peer` and ztunnel policy-rejection logs. PR #1960 (merge `c0d1953`) clarified runbook wording for boundary-workload `15008` rules.
