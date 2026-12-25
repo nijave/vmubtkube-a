@@ -7,4 +7,4 @@ metadata:
   originSessionId: f172211b-5ef8-4420-bf69-3fb2d3bb7b61
 ---
 
-`registry.apps.nickv.me` is the user's private container registry. It hosts forked/patched versions of upstream images (e.g., `registry.apps.nickv.me/qdm12/gluetun:latest` is a patched gluetun). When you see this hostname in a manifest's `image:` field, assume the image is a local fork rather than a vanilla upstream pull-through.
+`registry.apps.nickv.me` is the user's private container registry, hosted on the Flatcar VM `vmflatregistry01` (`172.16.1.128`). It mirrors upstream images and hosts self-built/forked ones (e.g. the jellyfin fork, `nijave/cukk`, `nijave/yt-dlp`) rather than proxying Docker Hub on pull. When you see this hostname in a manifest's `image:` field, check `renovate.json` and the build source to tell whether it is a local fork or a mirror of an upstream image.

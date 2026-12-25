@@ -363,8 +363,8 @@ order hex tags.
   can't silently truncate.
 - Open: exact service language/build repo (Woodpecker pipeline in this
   repo vs. in the cukk-style source repo), decided at implementation.
-- Open: whether `qdirstat-cache-writer`'s manifest (`qds.yaml`, still
-  untracked) ever lands; the wiring is ready if it does.
+- Open: whether `qdirstat-cache-writer`'s manifest (`local_files/qds.yaml`,
+  still untracked and gitignored) ever lands; the wiring is ready if it does.
 
 ## Implementation status (2026-08-16)
 
@@ -406,5 +406,10 @@ How it landed, including deviations from the sketch above:
   a non-empty `releases` array; one probe per tracked image at 60s
   (each probe walks the repo's full tag list, so not the 10s default),
   alert `RenovateReleasesEndpointFailing` at two consecutive failures.
-- **Still open**: `qds.yaml` (qdirstat-cache-writer) and the forked
-  `qdm12/gluetun` manifest; the wiring is ready when they land.
+- **Later changes:** `homelab-pki` moved to the public OpenTofu image on
+  2026-09-23 (see `docs/superpowers/specs/2026-09-23-homelab-pki-public-tofu-image-design.md`)
+  and its custom-datasource rule and probe were removed. The forked
+  `qdm12/gluetun` never landed and is retired: `deluge.yaml` and
+  `rtorrent.yaml` run upstream `ghcr.io/qdm12/gluetun:v3.41.3`.
+- **Still open**: `local_files/qds.yaml` (qdirstat-cache-writer) is still
+  untracked; the wiring is ready when it lands.

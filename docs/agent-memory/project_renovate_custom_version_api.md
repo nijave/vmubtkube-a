@@ -12,4 +12,9 @@ For tracking self-built images (cukk, python-envoy-authz, cpu-benchmark, etc. on
 1. Private registry: API proxies registry.apps.nickv.me (v2 tag/digest list) → Renovate `releases` JSON; then remove images from `ignoreDeps` and pin the `:latest` tags.
 2. VectorChord CNPG: tags encode multiple software versions (Postgres major + VectorChord + pgvectors). The API must parse compound tags, hold Postgres major constant, and return newest compatible versions — never auto-propose a Postgres major bump (CNPG upgrade semantics).
 
-Decided 2026-07-04 during an IaC best-practices review; tasks tracked in that session's task list.
+Decided 2026-07-04 during an IaC best-practices review. The private-registry
+service shipped on 2026-08-16 (`renovate-release-api`). The VectorChord part
+was instead solved in `renovate.json` with a regex versioning packageRule
+(2026-08-14, `TODO.md` item 4): PG-major and VectorChord-major PRs are
+proposed but require manual `ALTER EXTENSION vchord UPDATE` plus reindex and
+are not automerged. See `docs/renovate-private-registry-datasource-design.md`.

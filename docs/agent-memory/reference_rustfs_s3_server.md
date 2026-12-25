@@ -16,3 +16,8 @@ The S3 endpoint `https://vmubthh01.s.nickv.me` (volsync restic repos, CNPG barma
 - New vmubthh01 VolSync consumers are declared in `rustfs-config/values.yaml`
   (`consumers`) and created by OpenTofu with per-app credentials; only
   legacy/shared-root buckets live in `buckets.tf`.
+- In-cluster HA RustFS buckets are declared in the same `values.yaml` under
+  `buckets` (chart-rendered `buckets.json`); `replicate: true` creates
+  versioning, lifecycle and RustFS bucket replication to the same-named bucket
+  on `vmubthh01` plus the `rustfs/s3-replication-target` Secret, as implemented
+  in `docs/superpowers/specs/2026-12-24-sleep-store-backup-design.md`.
