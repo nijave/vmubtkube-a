@@ -1,0 +1,99 @@
+# Unit tests for gickup-alerts.yaml (PrometheusRule monitoring/gickup).
+# Feeds series from two kube-state-metrics replicas (distinct instance labels)
+# and a decoy namespace to verify aggregation deduplication and scoping.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files:
+  - monitoring/gickup.yaml
+evaluation_interval: 1m
+tests:
+  - name: healthy gickup, nothing fires
+    interval: 1m
+    input_series:
+      - series: 'kube_job_failed{namespace="gickup",job_name="gickup-29123456",instance="10.0.0.1:8080"}'
+        values: '0+0x180'
+      - series: 'kube_job_failed{namespace="gickup",job_name="gickup-29123456",instance="10.0.0.2:8080"}'
+        values: '0+0x180'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="gickup",cronjob="gickup",instance="10.0.0.1:8080"}'
+        values: '-1800+60x180'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="gickup",cronjob="gickup",instance="10.0.0.2:8080"}'
+        values: '-1800+60x180'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
+        values: '10e6+0x180'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
+        values: '5e9+0x180'
+      - series: 'kube_job_failed{namespace="other",job_name="gickup-999",instance="10.0.0.1:8080"}'
+        values: '1+0x180'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="other",persistentvolumeclaim="gickup-mirror"}'
+        values: '10e9+0x180'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="other",persistentvolumeclaim="gickup-mirror"}'
+        values: '5e9+0x180'
+    alert_rule_test:
+      - {eval_time: 3h, alertname: GickupJobFailed, exp_alerts: []}
+      - {eval_time: 3h, alertname: GickupMirrorStale, exp_alerts: []}
+      - {eval_time: 3h, alertname: GickupPVCAlmostFull, exp_alerts: []}
+
+  - name: failed job fires once across dual KSM replicas
+    interval: 1m
+    input_series:
+      - series: 'kube_job_failed{namespace="gickup",job_name="gickup-29123556",instance="10.0.0.1:8080"}'
+        values: '1+0x20'
+      - series: 'kube_job_failed{namespace="gickup",job_name="gickup-29123556",instance="10.0.0.2:8080"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - {eval_time: 4m, alertname: GickupJobFailed, exp_alerts: []}
+      - eval_time: 6m
+        alertname: GickupJobFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: gickup, job_name: gickup-29123556}
+            exp_annotations:
+              summary: "Gickup CronJob has a failed run"
+              description: "Job gickup/gickup-29123556 failed. Check its pod logs for the failing repository: kubectl -n gickup logs job/gickup-29123556. Fix or remove the entry in the gickup-config ConfigMap; the mirror stays on the PVC."
+
+  - name: stale last success fires; recent success stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="gickup",cronjob="gickup",instance="10.0.0.1:8080"}'
+        values: '0+0x200'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="gickup",cronjob="gickup",instance="10.0.0.2:8080"}'
+        values: '0+0x200'
+    alert_rule_test:
+      - {eval_time: 2h20m, alertname: GickupMirrorStale, exp_alerts: []}
+      - eval_time: 2h40m
+        alertname: GickupMirrorStale
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: gickup, cronjob: gickup}
+            exp_annotations:
+              summary: "Gickup git mirror has not synced for over 2 hours"
+              description: "CronJob gickup/gickup has not completed successfully for over 2 hours. Check recent Jobs and pod logs: kubectl -n gickup get jobs."
+
+  - name: missing last success metric fires after 30m
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="other",cronjob="gickup",instance="10.0.0.1:8080"}'
+        values: '0+60x100'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: GickupMirrorStale, exp_alerts: []}
+      - eval_time: 45m
+        alertname: GickupMirrorStale
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: gickup, cronjob: gickup}
+            exp_annotations:
+              summary: "Gickup git mirror has not synced for over 2 hours"
+              description: "CronJob gickup/gickup has not completed successfully for over 2 hours. Check recent Jobs and pod logs: kubectl -n gickup get jobs."
+
+  - name: PVC over 80 percent for 1h fires; below threshold stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_used_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
+        values: '4.5e9+0x70'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
+        values: '5e9+0x70'
+    alert_rule_test:
+      - {eval_time: 59m, alertname: GickupPVCAlmostFull, exp_alerts: []}
+      - eval_time: 61m
+        alertname: GickupPVCAlmostFull
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: gickup, persistentvolumeclaim: gickup-mirror}
+            exp_annotations:
+              summary: "Gickup mirror PVC is over 80% full"
+              description: "PVC gickup/gickup-mirror is 90% full. Expand the PVC or remove entries from the gickup-config ConfigMap."
