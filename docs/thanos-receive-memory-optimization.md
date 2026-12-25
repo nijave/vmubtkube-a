@@ -1,13 +1,13 @@
 # Thanos Receive memory optimization
 
-Status as of 2026-07-06. Tracks the effort to reduce Thanos Receive ingestor
-memory via metric cardinality reduction, plus researched-but-not-yet-applied
-config levers. Written so a fresh agent can pick this up without re-deriving
-the analysis.
+Started 2026-07-06; status updated 2026-12-25. Tracks the effort to reduce
+Thanos Receive ingestor memory via metric cardinality reduction, plus
+researched-but-not-yet-applied config levers. Written so a fresh agent can
+pick this up without re-deriving the analysis.
 
 ## Architecture context
 
-- Thanos v0.41.0 (forked image `registry.apps.nickv.me/thanos/thanos:v0.41.0`),
+- Thanos v0.42.5 (mirror image `registry.apps.nickv.me/thanos/thanos:v0.42.5`),
   router/ingestor split: 2+ routers (Deployment), **5 ingestors**
   (StatefulSet `thanos-receive-ingestor-default`), ketama hashring managed by
   thanos-receive-controller.
@@ -89,12 +89,12 @@ enumerated (e.g. `kube_replicaset_(created|...)` instead of
 | PR | Scope | Logical series | Status |
 |---|---|---|---|
 | [#212](https://github.com/nijave/vmubtkube-a/pull/212) | 7 apiserver `_bucket` families, `etcd_request_duration_seconds_bucket`, `kubernetes_feature_enabled`, `kube_pod_tolerations`, `kube_pod_status_reason`, `grpc_server_handled_total` scoped to `job=kube-etcd` | ~89k | **merged 2026-07-06 00:55Z** |
-| [#213](https://github.com/nijave/vmubtkube-a/pull/213) | `kube_pod_status_{ready,scheduled}` one-hot `condition="false"/"unknown"` (keep `true` — full signal), `workqueue_{queue,work}_duration_seconds_bucket` | ~5.7k | open |
+| [#213](https://github.com/nijave/vmubtkube-a/pull/213) | `kube_pod_status_{ready,scheduled}` one-hot `condition="false"/"unknown"` (keep `true` — full signal), `workqueue_{queue,work}_duration_seconds_bucket` | ~5.7k | **merged 2026-07-07** |
 | [#215](https://github.com/nijave/vmubtkube-a/pull/215) | Third pass informed by Grafana Cloud allow lists: ReplicaSet spec/status mirrors, probe/CRI/CSI buckets, cadvisor internals, node_disk discard/flush/merged, QoS class, PV metadata, node-exporter self-telemetry | ~46.4k | merged 2026-07-08 20:55Z |
-| [#223](https://github.com/nijave/vmubtkube-a/pull/223) | Rollout-validation follow-up: mirrors the node-exporter drops onto prometheus-ext (which had no filtering); reverts the ZFS ZIL drop everywhere — NAS zpools have ZIL/SLOG worth observing, k8s nodes have no ZFS | ~6.3k | open |
+| [#223](https://github.com/nijave/vmubtkube-a/pull/223) | Rollout-validation follow-up: mirrors the node-exporter drops onto prometheus-ext (which had no filtering); reverts the ZFS ZIL drop everywhere — NAS zpools have ZIL/SLOG worth observing, k8s nodes have no ZFS | ~6.3k | merged 2026-07-08 |
 
 Multipliers: logical × 2 (HA senders) = unique; unique × 3 (replication) =
-stored. Projected cumulative effect when all three are merged:
+stored. Projected cumulative effect with all three merged:
 **815k → ~545k unique series (−33%)**.
 
 Pass 3 was built by diffing stored metrics against Grafana Cloud Kubernetes
@@ -178,18 +178,20 @@ store-gateway gap risk); disabling the 30m OOO window (measured OOO ingest is
 ## Current status / next steps
 
 - [x] Pass 1 (#212) merged 2026-07-06, effect confirmed (table above).
-- [ ] Merge #213, then #215 (stacked; GitHub retargets on merge).
+- [x] Merge #213 (2026-07-07), then #215 and #223 (2026-07-08).
 - [ ] Re-measure ~24h after #215 lands: expect ~295k head series/pod,
-      steady memory ~1.8 GB, peaks ~2.5 GB. Same method as above.
-- [ ] Fix thanos-compact limits (prereq for 1h blocks): raise CPU limit
-      ≥1500m, memory limit ≥1.5 Gi. Evidence: 30d CPU p95 947m throttling 5%,
-      memory pinned at the 768Mi limit, 13 restarts.
+      steady memory ~1.8 GB, peaks ~2.5 GB. Same method as above. Not yet
+      recorded in this doc.
+- [x] Fix thanos-compact limits (prereq for 1h blocks): memory limit raised
+      to 2Gi (#225, 2026-07-08) and CPU limit raised to 2000m (#230,
+      2026-07-09); live compact has 0 restarts at those limits.
 - [ ] Then apply levers 1–3 in one PR (flags only), re-measure, then lever 4.
-- [ ] VPA note: `vpa-prometheus` in monitoring targets the operator-owned
-      StatefulSet and reports ConfigUnsupported — retarget it at the
-      `Prometheus` CR (`monitoring.coreos.com/v1`, name `prom-kp`). VPA's
-      ingestor recommendation (4.5 GB) is based on pre-optimization data with
-      a ~24h decay half-life; ignore it until it re-converges.
+- [ ] VPA note: `vpa-prometheus` in monitoring still targets the
+      operator-owned StatefulSet (`prometheus-prom-kp-prometheus`) and reports
+      ConfigUnsupported/no recommendation — retarget it at the `Prometheus` CR
+      (`monitoring.coreos.com/v1`, name `prom-kp`). VPA's ingestor
+      recommendation (4.5 GB) was based on pre-optimization data with a ~24h
+      decay half-life; ignore it until it re-converges.
 
 ## Related session memories
 
