@@ -1,6 +1,6 @@
 # vmflatregistry01: replace vmcent74docker with a minimal Flatcar registry host
 
-Status: proposed, 2026-12-22.
+Status: implemented; soak and final old-VM cleanup are pending (see `infra/flatcar/README.md`).
 
 ## Purpose
 

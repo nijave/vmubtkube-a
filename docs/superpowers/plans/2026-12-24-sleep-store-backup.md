@@ -6,11 +6,32 @@
 
 **Architecture:** The shared `rustfs-config` Helm chart renders a new `buckets.json` from `.Values.buckets` into both OpenTofu ConfigMaps. `tofu/buckets.tf` creates and lifecycle-manages every declared cluster bucket (moving the three existing sleep bucket/lifecycle state addresses), adds versioning and `minio_s3_bucket_replication` for entries with `replicate: true`, and reads `rustfs/s3-replication-target` for the target credentials. `tofu-vmubthh01/replicated-buckets.tf` filters the same JSON for `replicate: true` and creates the same-named target buckets, versioning, target lifecycle, one generated `replication-target` IAM user/policy scoped to those buckets, and the `s3-replication-target` Secret in namespace `rustfs`. Existing sleep users/policies/Secrets stay in `tofu/sleep-analyzer.tf`, pointing at the moved bucket resources; existing `hh` VolSync/CNPG `consumers` stay unchanged.
 
-**Tech Stack:** Helm 3 (local chart in `rustfs-config/`), OpenTofu `>= 1.11.0`, `aminueza/minio ~> 3.49.0`, `hashicorp/kubernetes ~> 3.0`, `hashicorp/random ~> 3.7`, Kubernetes backend state in namespace `rustfs`, RustFS 1.1.0 (cluster) and `latest` (`vmubthh01`), ArgoCD Sync-hook Jobs + 6-hourly CronJobs, Prometheus Operator `PrometheusRule`/`promtool`.
+**Tech Stack:** Helm 3 (local chart in `rustfs-config/`), OpenTofu `>= 1.11.0`, `aminueza/minio ~> 3.38.6` (pinned in PR #1974), `hashicorp/kubernetes ~> 3.0`, `hashicorp/random ~> 3.7`, Kubernetes backend state in namespace `rustfs`, RustFS 1.1.0 (cluster) and `latest` (`vmubthh01`), ArgoCD Sync-hook Jobs + 6-hourly CronJobs, Prometheus Operator `PrometheusRule`/`promtool`.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-sleep-store-backup-design.md`
 
-> **Status: proposed (2026-12-24).** This plan is not executed yet.
+> **Status: completed (2026-12-23); all steps are checked below.** Merged in PR #1965 (`07b282a`) with the follow-up provider pin in PR #1974 (`abcb135`); live reconcilers verified 2026-12-25.
+
+### Execution record
+
+- **Merged work:** `62036e7` (values `buckets` + `tofu/buckets.tf` move),
+  `cb294b4` (replicated resources + source rules), `fdb22ef`
+  (`RustfsReplicationBacklog` rule + tests), `432ff7d` (README docs),
+  `318b266` (plan recipe fix), `af4e0f9` (target lifecycle shape fix), merged
+  as PR #1965 (`07b282a`); follow-up PR #1974 (`abcb135`) pinned the provider
+  and added the two RustFS-required version actions.
+- **Deviations:** `aminueza/minio` is pinned to `~> 3.38.6` (madmin-go v3)
+  because 3.39+ sends an `insecureTLS` field that RustFS 1.1.0 rejects
+  (`rustfs/rustfs#10932`). The target policy also grants
+  `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Target lifecycle uses
+  one `expiration` block with either `days` or `expired_object_delete_marker`.
+- **Live verification (2026-12-25):** `Application/rustfs-config` is
+  Synced/Healthy; completed Sync-hook Jobs and 6-hourly CronJobs on both
+  instances; `rustfs/s3-replication-target` has `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL`, `AWS_REGION`; cluster OpenTofu
+  reports no changes with `minio_s3_bucket.managed` and
+  `minio_s3_bucket_replication.managed` for both replicated buckets, and the
+  off-site config is applied.
 
 ## Global Constraints
 
@@ -21,7 +42,7 @@
 - **Lifecycle rules.** Every `buckets` entry keeps `abort-unfinished-uploads` (`days_after_initiation = 1`). Replicated source buckets add `expire-noncurrent-versions` (`noncurrent_version_expiration { noncurrent_days = 7 }` + `expiration { expired_object_delete_marker = true }`). Target replicated buckets add `targetLifecycle` rules: for `snapshots/` in `sleep-recordings`, `expire-snapshots` (`filter { prefix = "snapshots/" }`, `expiration { days = 30 }`, `noncurrent_version_expiration { noncurrent_days = 1 }`) and `cleanup-snapshots` (`filter { prefix = "snapshots/" }`, `expiration { expired_object_delete_marker = true }`); `sleep-private` has no target expiry. Rule IDs must be unique per bucket.
 - **No destructive state change.** Add `moved` blocks for `minio_s3_bucket.sleep["<bucket>"]` → `minio_s3_bucket.managed["<bucket>"]` and `minio_s3_bucket_lifecycle.sleep["<bucket>"]` → `minio_s3_bucket_lifecycle.managed["<bucket>"]` for all three existing buckets. `force_destroy` stays false. No bucket/user/policy/Secret is to be deleted or replaced.
 - **No RBAC or consumer changes.** Do not edit `rustfs-config/templates/rbac.yaml`, `rustfs-config/templates/volsync-creds.yaml`, `tofu/consumers.tf`, or `tofu-vmubthh01/consumers.tf`. Do not expose `s3-replication-target` through the VolSync reader ClusterRole. Both reconcilers already have Secret access in namespace `rustfs`.
-- **Providers and images unchanged.** Keep the existing `aminueza/minio ~> 3.49.0`, `kubernetes ~> 3.0`, `random ~> 3.7` lockfiles and `ghcr.io/opentofu/opentofu:1.13.13`; do not add dependencies or bump images.
+- **Providers and images unchanged.** Keep the existing `aminueza/minio ~> 3.38.6` (pinned in PR #1974; the initial `~> 3.49.0` bump was rejected live), `kubernetes ~> 3.0`, `random ~> 3.7` lockfiles and `ghcr.io/opentofu/opentofu:1.13.13`; do not add dependencies or bump images.
 - **Do not print secrets.** Never echo, paste, or commit Secret data, generated passwords, kubeconfigs, or credential files. Live checks use mode-0600 temp files removed by traps and print only counts, statuses, and booleans.
 - **Git hygiene.** Work in a feature branch/worktree off `main`; stage explicit paths only (`git add <paths>`), run `git diff --cached --check`, and commit per task. The docs PR (this spec + plan) is separate from implementation; implementation starts only after both are merged.
 - **Validation commands.** Stage new paths before validators (`.ci/validate.sh` and `.ci/validate-prom-rules.sh` enumerate `git ls-files`). Run the chart/OpenTofu render recipe below for every chart change. For every alert change run `sh .ci/validate-prom-rules.sh`. Do not run `git add -A`.
@@ -93,7 +114,7 @@ No files are created under `sleep-analyzer/`, `rustfs-config/templates/rbac.yaml
 - Consumes: existing OpenTofu state addresses `minio_s3_bucket.sleep["sleep-recordings"|"sleep-private"|"sleep-results"]` and `minio_s3_bucket_lifecycle.sleep["..."]`; `rustfs-config/values.yaml` existing `consumers` map; `rustfs-config/tofu/sleep-analyzer.tf` existing `sleep_users` and Secrets.
 - Produces: `buckets.json` in both ConfigMaps (`rustfs-config-tofu-config` and `rustfs-vmubthh01-config-tofu-config`); `tofu/buckets.tf` resources listed in Global Constraints with `moved` blocks; `sleep-analyzer.tf` policy ARNs referencing `minio_s3_bucket.managed["..."]`. Task 2 adds replication/data source resources to `tofu/buckets.tf` and adds `replicated-buckets.tf` to the `hh` ConfigMap.
 
-- [ ] **Step 1: Create the implementation branch**
+- [x] **Step 1: Create the implementation branch**
 
 From the repository root after the docs PR is merged:
 
@@ -107,7 +128,7 @@ test -f docs/superpowers/plans/2026-12-24-sleep-store-backup.md
 
 Expected: branch is `main` and both docs files exist (exit 0).
 
-- [ ] **Step 2: Add the `buckets` map to `rustfs-config/values.yaml`**
+- [x] **Step 2: Add the `buckets` map to `rustfs-config/values.yaml`**
 
 Insert this block before `consumers:` (keep the existing `consumers` entries unchanged):
 
@@ -132,7 +153,7 @@ buckets:
   sleep-results: {}
 ```
 
-- [ ] **Step 3: Render `buckets.json` in both ConfigMaps and ship `tofu/buckets.tf`**
+- [x] **Step 3: Render `buckets.json` in both ConfigMaps and ship `tofu/buckets.tf`**
 
 In `rustfs-config/templates/tofu-configmaps.yaml`:
 
@@ -151,7 +172,7 @@ In `rustfs-config/templates/tofu-configmaps.yaml`:
   ```
   Leave `volsync-consumers.json` and all other entries unchanged. (`replicated-buckets.tf` is added in Task 2.)
 
-- [ ] **Step 4: Create `rustfs-config/tofu/buckets.tf` (cluster buckets, lifecycle, versioning, moves)**
+- [x] **Step 4: Create `rustfs-config/tofu/buckets.tf` (cluster buckets, lifecycle, versioning, moves)**
 
 Use this exact structure and values:
 
@@ -235,7 +256,7 @@ moved {
 `force_destroy` is left unset (false) on `minio_s3_bucket.managed`, matching
 the removed `sleep` resource.
 
-- [ ] **Step 5: Update `rustfs-config/tofu/sleep-analyzer.tf` to reference the moved buckets**
+- [x] **Step 5: Update `rustfs-config/tofu/sleep-analyzer.tf` to reference the moved buckets**
 
 - Delete the `sleep_buckets = toset(["sleep-recordings", "sleep-results", "sleep-private"])` local.
 - Change the three ARN locals to use `minio_s3_bucket.managed`:
@@ -252,7 +273,7 @@ the removed `sleep` resource.
   `minio_iam_user.sleep`, `minio_iam_user_policy_attachment.sleep`,
   `random_password.sleep`, and `kubernetes_secret_v1.sleep` unchanged.
 
-- [ ] **Step 6: Render and validate the chart and cluster Terraform**
+- [x] **Step 6: Render and validate the chart and cluster Terraform**
 
 Run the Common validation recipe above, then these targeted assertions:
 
@@ -276,7 +297,7 @@ Expected: `jq -e` exits 0; both ConfigMap checks print `true`/pass; the six
 render abort occurs, record it and rely on CI, per repo practice).
 `git diff --exit-code -- rustfs-config/tofu/.terraform.lock.hcl` must exit 0.
 
-- [ ] **Step 7: Commit Task 1**
+- [x] **Step 7: Commit Task 1**
 
 ```bash
 git add rustfs-config/values.yaml rustfs-config/templates/tofu-configmaps.yaml rustfs-config/tofu/buckets.tf rustfs-config/tofu/sleep-analyzer.tf
@@ -299,7 +320,7 @@ Expected: commit succeeds with only the four explicit paths.
 - Consumes: `buckets.json` (`local.declared_buckets`/`local.replicated_buckets`) from Task 1; `minio_s3_bucket.managed` and `minio_s3_bucket_versioning.managed` from Task 1; Kubernetes namespace `rustfs`; existing `rustfs-vmubthh01-config-reconciler` ServiceAccount Role for Secrets in namespace `rustfs`.
 - Produces: target resources on `hh` (`minio_s3_bucket.replicated`, `minio_s3_bucket_versioning.replicated`, `minio_s3_bucket_lifecycle.replicated`, `replication-target` user/policy, Secret `rustfs/s3-replication-target`); source `data.kubernetes_secret_v1.replication_target` and `minio_s3_bucket_replication.managed`. Task 3/4/5 consume these names.
 
-- [ ] **Step 1: Create `rustfs-config/tofu-vmubthh01/replicated-buckets.tf`**
+- [x] **Step 1: Create `rustfs-config/tofu-vmubthh01/replicated-buckets.tf`**
 
 Read the same rendered `buckets.json` into `local.declared_buckets` and
 filter into `local.replicated_buckets = { for name, cfg in
@@ -341,15 +362,16 @@ empty replicated set creates nothing:
 6. `minio_iam_policy.replication_target` (`count` as above),
    `name = "consumer-replication-target"`, JSON policy:
    - bucket statement `Resource = [for b in minio_s3_bucket.replicated : "arn:aws:s3:::${b.bucket}"]`, actions:
-     `s3:ListBucket`, `s3:ListBucketMultipartUploads`, `s3:GetBucketLocation`,
-     `s3:GetBucketVersioning`, `s3:GetBucketObjectLockConfiguration`,
-     `s3:GetEncryptionConfiguration`, `s3:GetReplicationConfiguration`;
+     `s3:ListBucket`, `s3:ListBucketVersions`, `s3:ListBucketMultipartUploads`,
+     `s3:GetBucketLocation`, `s3:GetBucketVersioning`,
+     `s3:GetBucketObjectLockConfiguration`, `s3:GetEncryptionConfiguration`,
+     `s3:GetReplicationConfiguration`;
    - object statement `Resource = [for b in minio_s3_bucket.replicated : "arn:aws:s3:::${b.bucket}/*"]`, actions:
      `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectVersionTagging`,
      `s3:PutObject`, `s3:ReplicateObject`, `s3:ReplicateDelete`,
      `s3:ReplicateTags`, `s3:AbortMultipartUpload`, `s3:ListMultipartUploadParts`,
-     `s3:DeleteObject`, `s3:PutObjectRetention`, `s3:PutObjectLegalHold`,
-     `s3:PutBucketObjectLockConfiguration`.
+     `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutObjectRetention`,
+     `s3:PutObjectLegalHold`, `s3:PutBucketObjectLockConfiguration`.
    - The resource lists are built only from `minio_s3_bucket.replicated`;
      never include `sleep-results` or existing VolSync/CNPG buckets.
 7. `minio_iam_user_policy_attachment.replication_target` (`count` as above):
@@ -376,7 +398,7 @@ empty replicated set creates nothing:
    ]
    ```
 
-- [ ] **Step 2: Ship `replicated-buckets.tf` in the off-site ConfigMap**
+- [x] **Step 2: Ship `replicated-buckets.tf` in the off-site ConfigMap**
 
 In `rustfs-config/templates/tofu-configmaps.yaml`, add under
 `rustfs-vmubthh01-config-tofu-config.data` (next to `buckets.json`):
@@ -386,7 +408,7 @@ In `rustfs-config/templates/tofu-configmaps.yaml`, add under
 {{ .Files.Get "tofu-vmubthh01/replicated-buckets.tf" | indent 4 }}
 ```
 
-- [ ] **Step 3: Add source replication data source and rules to `rustfs-config/tofu/buckets.tf`**
+- [x] **Step 3: Add source replication data source and rules to `rustfs-config/tofu/buckets.tf`**
 
 Append:
 
@@ -433,7 +455,7 @@ Keep `local.replicated_buckets` and the Task 1 versioning/lifecycle resources
 unchanged. No source IAM user, policy attachment, or secret is added for
 replication.
 
-- [ ] **Step 4: Validate both OpenTofu configurations and the rendered chart**
+- [x] **Step 4: Validate both OpenTofu configurations and the rendered chart**
 
 Run the Common validation recipe above, then:
 
@@ -457,7 +479,7 @@ assertions pass; all grep assertions exit 0; neither bucket-name literal is in
 the generic `replicated-buckets.tf`; no replication IAM/Secret resources were
 added to `sleep-analyzer.tf`; both lockfiles are unchanged.
 
-- [ ] **Step 5: Commit Task 2**
+- [x] **Step 5: Commit Task 2**
 
 ```bash
 git add rustfs-config/tofu-vmubthh01/replicated-buckets.tf rustfs-config/templates/tofu-configmaps.yaml rustfs-config/tofu/buckets.tf
@@ -477,7 +499,7 @@ git commit -m "feat(rustfs-config): generate replicated buckets and source repli
 - Consumes: existing metric `rustfs_replication_average_queued_count{namespace="rustfs"}` exported by `rustfs-metrics`; existing HA alert group `rustfs-ha`.
 - Produces: `RustfsReplicationBacklog` warning alert with labels `{severity: warning, namespace: rustfs}` and exact annotations; additional promtool test cases; no changes to existing alerts.
 
-- [ ] **Step 1: Add the rule to `rustfs-ha-alerts.yaml`**
+- [x] **Step 1: Add the rule to `rustfs-ha-alerts.yaml`**
 
 Append to the existing `rustfs-ha` group, after `RustfsHACapacity` and before
 `RustfsHAMetricsMissing`:
@@ -500,7 +522,7 @@ Append to the existing `rustfs-ha` group, after `RustfsHACapacity` and before
               s3-replication-target credential and the rustfs pod logs.
 ```
 
-- [ ] **Step 2: Add the promtool test series and cases**
+- [x] **Step 2: Add the promtool test series and cases**
 
 In `.ci/test/prom-rules/rustfs-alerts.test.yaml`:
 
@@ -535,7 +557,7 @@ In `.ci/test/prom-rules/rustfs-alerts.test.yaml`:
   `rustfs_node` series collapse under `max by (namespace)` to one alert; the
   woodpecker namespace copy is excluded by the selector.
 
-- [ ] **Step 3: Run promtool validation and tests**
+- [x] **Step 3: Run promtool validation and tests**
 
 ```bash
 sh .ci/validate-prom-rules.sh
@@ -545,7 +567,7 @@ Expected: `All N PrometheusRules pass promtool check rules.` and
 `All rule unit tests passed.` (exit 0). The new test must appear; a failure
 means fix the expression/annotations, not the test.
 
-- [ ] **Step 4: Commit Task 3**
+- [x] **Step 4: Commit Task 3**
 
 ```bash
 git add rustfs-ha-alerts.yaml .ci/test/prom-rules/rustfs-alerts.test.yaml
@@ -565,7 +587,7 @@ git commit -m "feat(monitoring): alert on RustFS replication backlog"
 - Consumes: Task 1/2/3 names (`buckets`, `replicate`, `targetLifecycle`, `buckets.json`, `tofu/buckets.tf`, `tofu-vmubthh01/replicated-buckets.tf`, `rustfs/s3-replication-target`, `RustfsReplicationBacklog`).
 - Produces: reader-facing documentation matching the implemented chart and alert names; no runtime resources.
 
-- [ ] **Step 1: Update `README.md` HA rustfs backup statement**
+- [x] **Step 1: Update `README.md` HA rustfs backup statement**
 
 Replace the bullet at `README.md` "HA rustfs (S3)":
 
@@ -587,7 +609,7 @@ with:
   `rustfs-config/README.md`.
 ```
 
-- [ ] **Step 2: Document the `buckets` map and generated resources in `rustfs-config/README.md`**
+- [x] **Step 2: Document the `buckets` map and generated resources in `rustfs-config/README.md`**
 
 Add a section after the intro/table and before "The consumer list (`values.yaml`)"
 covering:
@@ -631,7 +653,7 @@ rg -n 'minio_s3_bucket\.sleep|minio_s3_bucket_lifecycle\.sleep' rustfs-config/RE
 Expected: no matches (exit 1 from `rg`, no stale addresses). Keep all existing
 consumer/RBAC/rotation content that still applies.
 
-- [ ] **Step 3: Commit Task 4**
+- [x] **Step 3: Commit Task 4**
 
 ```bash
 git add README.md rustfs-config/README.md
@@ -650,7 +672,7 @@ git commit -m "docs(rustfs): document chart-driven bucket replication"
 - Consumes: all Task 1-4 commits, both reconcilers, `hh` RustFS, cluster RustFS, Prometheus `prom-kp`, existing Secrets `rustfs/rustfs-root`, `rustfs/rustfs-vmubthh01-root`, `sleep-analyzer/s3-sleep-worker`, `sleep-analyzer/s3-sleep-model`, `rustfs/s3-replication-target`.
 - Produces: evidence that the change is valid, reconciled without bucket recreation, and replicating existing and new writes without propagating deletes.
 
-- [ ] **Step 1: Run the complete local validation suite**
+- [x] **Step 1: Run the complete local validation suite**
 
 ```bash
 git status --short
@@ -669,7 +691,7 @@ rely on CI), `All ... PrometheusRules pass promtool check rules.`, and
 `All rule unit tests passed.`; both OpenTofu directories validate and
 format-check; `git status --short` contains no unexpected files.
 
-- [ ] **Step 2: Watch the ArgoCD reconcilers after merge**
+- [x] **Step 2: Watch the ArgoCD reconcilers after merge**
 
 After the implementation PR is merged to `main`:
 
@@ -700,7 +722,7 @@ Expected:
   or replaced.
 - Neither log contains a printed secret value.
 
-- [ ] **Step 3: Verify live S3 state for the buckets and target user**
+- [x] **Step 3: Verify live S3 state for the buckets and target user**
 
 On the controller (`kubectl`, `aws`, `jq`), build a temporary mode-0600 AWS
 credentials file from the Secrets without printing any value. It holds five
@@ -748,7 +770,7 @@ initial backfill `sleep-recordings` is `150` current objects / `3075573529`
 bytes on both sides and `sleep-private` is `2` / `9020190` bytes on both sides
 (target may briefly lag while the queue drains).
 
-- [ ] **Step 4: Verify no-delete-propagation and replication health**
+- [x] **Step 4: Verify no-delete-propagation and replication health**
 
 Continue in the same shell/session with `$TMP/credentials` and the root
 profiles. Use a throwaway zero-byte object under `sleep-private/models/` and
@@ -803,7 +825,7 @@ Expected: the probe appears on `hh`; the source delete does not remove the
 `RustfsReplicationBacklog` alert expression evaluates true on the test data
 (covered by promtool) and does not fire for healthy zero.
 
-- [ ] **Step 5: Record the verification outcome**
+- [x] **Step 5: Record the verification outcome**
 
 Do not create a follow-up commit for verification-only evidence. If a check
 fails, fix in the owning task's files, rerun the relevant task validation, and

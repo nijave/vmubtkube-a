@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-25-nats-jetstream-design.md`. Read it before starting; this plan implements it and does not repeat its reasoning.
 
+**Status:** completed — three-node NATS JetStream cluster and alerts are live.
+
 ## Global Constraints
 
 - Chart: `nats` version `2.15.3` from `https://nats-io.github.io/k8s/helm/charts/`.

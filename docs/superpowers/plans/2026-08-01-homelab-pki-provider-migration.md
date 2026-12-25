@@ -8,6 +8,8 @@
 
 **Tech Stack:** OpenTofu ≥1.11.0, `nijave/pki ~> 1.0` (published on the Terraform Registry as `registry.terraform.io/nijave/pki`), `hashicorp/kubernetes ~> 3.0`, Alpine 3.24.1.
 
+**Status:** completed — `homelab-pki/` uses the `nijave/pki` provider; see `homelab-pki/README.md`.
+
 ## Global Constraints
 
 - Design doc: `docs/superpowers/specs/2026-08-01-homelab-pki-provider-migration-design.md` — this plan implements it exactly; consult it for rationale on any decision below.

@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-06-ci-cache-rustfs-design.md`
 
+**Status:** completed — cache steps and documentation are live; see README "Manifest validation".
+
 - **Availability caveat that overrides "fail-open":** Woodpecker resolves `from_secret` at
   compile time (`pipeline/frontend/yaml/compiler`, error `secret %q not found or not allowed to be used`),
   so a missing `cache_access_key`/`cache_secret_key` fails the entire pipeline before any step runs.

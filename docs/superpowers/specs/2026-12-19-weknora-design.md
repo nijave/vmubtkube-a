@@ -1,6 +1,6 @@
 # WeKnora (self-hosted RAG knowledge base) — design
 
-Status: proposed, revised 2026-12-19 after implementation review and again after a plan review that checked each upstream claim against the `v0.9.1` tag.
+Status: implemented (2026-12-19; later upgraded to v0.9.3; ambient enrollment recorded in `docs/istio-ambient-runbook.md`). Revised 2026-12-19 after implementation review and again after a plan review that checked each upstream claim against the `v0.9.1` tag.
 
 ## Purpose
 

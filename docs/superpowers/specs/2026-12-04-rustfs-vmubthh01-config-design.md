@@ -6,7 +6,7 @@
 > OpenTofu config and shared VolSync RBAC/`SecretStore/volsync-s3-creds`; see
 > `rustfs-config/README.md`.
 
-Status: proposed, 2026-12-04.
+Status: implemented; the layout was later refactored to the local `rustfs-config` Helm chart (see `rustfs-config/README.md`).
 
 ## Intent and Why
 

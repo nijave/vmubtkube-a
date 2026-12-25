@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-22-flatcar-registry-vm-design.md`
 
+**Status:** provisioning and cutover are complete; the two-week soak ends about 2027-01-06 UTC and final old-VM cleanup is pending (see `infra/flatcar/README.md`).
+
 ## Global Constraints
 
 - Client-visible registry facts stay identical: hostname `vmcent74docker.homelab.somemissing.info`, IP/MAC `172.16.1.128` / `00:15:5d:00:e2:0a`, same `registry.crt`/`registry.key` (CN `registry.apps.nickv.me`, cert SHA-256 fingerprint `FF:A1:ED:78:6B:7A:6F:E7:BA:ED:89:D2:A3:AC:24:05:EB:28:73:52:1B:71:90:90:CE:12:94:A2:DC:3D:E1:92`, valid to 2030), no auth, `REGISTRY_STORAGE_DELETE_ENABLED=true`, TLS on port 443.

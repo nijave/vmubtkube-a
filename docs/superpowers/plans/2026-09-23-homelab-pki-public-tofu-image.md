@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-09-23-homelab-pki-public-tofu-image-design.md`
 
+**Status:** completed — `homelab-pki/` runs the official OpenTofu image; see `homelab-pki/README.md`.
+
 ## Global Constraints
 
 - Image: `ghcr.io/opentofu/opentofu:1.12.6`, direct pull, `imagePullPolicy: IfNotPresent`, renovate annotation exactly `# renovate: datasource=docker depName=ghcr.io/opentofu/opentofu`.

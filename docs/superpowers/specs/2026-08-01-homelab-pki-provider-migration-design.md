@@ -1,7 +1,7 @@
 # Migrate homelab-pki onto terraform-provider-pki
 
 **Date**: 2026-08-01
-**Status**: Design — not yet implemented
+**Status**: Implemented — `homelab-pki/` uses the `nijave/pki` provider; see `homelab-pki/README.md`.
 
 ---
 

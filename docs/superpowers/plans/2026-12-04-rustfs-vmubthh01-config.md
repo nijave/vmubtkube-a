@@ -16,6 +16,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-rustfs-vmubthh01-config-design.md`. Read it first. This plan argues from it and does not repeat its reasoning.
 
+**Status:** completed; the layout was later refactored to the local `rustfs-config` Helm chart (see `rustfs-config/README.md`).
+
 ## Global Constraints
 
 - Work inside the isolated git worktree `.worktrees/rustfs-vmubthh01-config` on branch `feat/rustfs-vmubthh01-config` (branched from `main`). Stage explicit file paths only; never `git add -A`.

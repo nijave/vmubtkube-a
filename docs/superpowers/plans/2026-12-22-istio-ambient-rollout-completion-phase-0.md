@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-22-istio-ambient-rollout-completion-design.md`
 
+> **Status (2026-12-22):** all five tasks are complete and live-verified; the Phase 0 audit is recorded in `docs/istio-ambient-runbook.md`.
+
 > **State note:** the design's opening "27 of 267" figure and its pre-PR-4 wording predate Thanos plan PR 4 (#1850). Use the live counts in this plan and the post-Tasks-1–4 audit in Task 5 as the authoritative Phase 0 state.
 
 ## Global Constraints

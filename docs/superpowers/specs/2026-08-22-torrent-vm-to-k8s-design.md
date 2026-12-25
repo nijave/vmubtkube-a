@@ -1,7 +1,7 @@
 # Torrent stack migration: vmubttorrent01 (Docker Compose) → Kubernetes
 
 Date: 2026-08-22
-Status: approved design; manifests on feat/rtorrent-vm-to-k8s
+Status: implemented; `rtorrent` runs in `media` and the VM is shut off.
 Related: [2026-08-22-deluge-vm-to-k8s-design.md](2026-08-22-deluge-vm-to-k8s-design.md)
 (deluge/unpackerr on vmcent74deluge — separate VM, separate AirVPN identity,
 independent migration, already live)
@@ -443,7 +443,7 @@ again.
   from the loop before).
 - Remove this VM's monitoring touchpoints listed under Monitoring at decom;
   update TODO.md entries.
-- Refresh `docs/agent-memory/project_gluetun_fork.md` at decom: upstream
-  gluetun v3.41.3 kernelspace works; fork is fallback-only now.
+- Refreshed `docs/agent-memory/project_gluetun_fork.md` on 2026-12-25:
+  upstream gluetun v3.41.3 kernelspace works; fork is retired/fallback-only.
 - VM config source of truth lives in the infra workspace
   (`hosts/vmubttorrent01/`) — retire its WG/compose state there at decom.
