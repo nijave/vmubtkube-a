@@ -99,6 +99,12 @@
       "enabled": false
     },
     {
+      "description": "aminueza/minio: keep the provider on the 3.38.x madmin-go v3 line. 3.39+ uses madmin-go v4, which sends an insecureTLS field that RustFS 1.1.0 rejects with `unknown field insecureTLS` (https://github.com/rustfs/rustfs/issues/10932). Remove this rule once RustFS accepts the field or the provider stops emitting it.",
+      "matchManagers": ["terraform"],
+      "matchPackageNames": ["aminueza/minio"],
+      "allowedVersions": "/^3\\.38\\./"
+    },
+    {
       "description": "Group WeKnora chart vendir ref and frontend image bumps together",
       "matchPackageNames": ["Tencent/WeKnora", "wechatopenai/weknora-ui"],
       "groupName": "weknora"
