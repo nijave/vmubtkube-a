@@ -44,9 +44,10 @@ spec:
     requests:
       storage: 40Gi
 ---
-# Backs up the whole PVC including JELLYFIN_CACHE_DIR, but Jellyfin tags that
-# directory with a CACHEDIR.TAG and exclude.caches makes restic skip it
-# (--exclude-caches), dropping cache/transcode churn from every snapshot.
+# Backs up the whole PVC. The live cache and transcodes directories are on the
+# pod's emptyDir, so they never reach a snapshot. exclude.caches makes restic
+# skip directories with a CACHEDIR.TAG (--exclude-caches), which covers the old
+# cache/ left on the PVC under the mount. The old transcodes/ has no tag.
 # cacheCapacity also covers the packs restic rewrites during a prune: those
 # land in the same volume as the repo cache, which overflowed 4Gi and then 8Gi
 # with "no space left on device" while pruning a ~3.5Gi repo (last good
@@ -203,12 +204,23 @@ spec:
         volumeMounts:
         - name: config
           mountPath: /var/lib/jellyfin
+        # Mounted over the PVC's directories so the paths Jellyfin has
+        # configured stay the same. The two need separate directories: Jellyfin
+        # refuses to start a transcode if it finds the cache marker file there.
+        - name: scratch
+          mountPath: /var/lib/jellyfin/cache
+          subPath: cache
+        - name: scratch
+          mountPath: /var/lib/jellyfin/transcodes  # TranscodingTempPath in encoding.xml
+          subPath: transcodes
         - name: media
           mountPath: /media
         resources:
           requests:
             memory: "3Gi"
             cpu: "250m"
+            # The scratch volume's sizeLimit below.
+            ephemeral-storage: 40Gi
             gpu.intel.com/i915: "1"
           limits:
             memory: "8Gi"
@@ -218,6 +230,13 @@ spec:
       - name: config
         persistentVolumeClaim:
           claimName: jellyfin-data
+      # Cache and transcodes on the node's disk, so segments do not cross the
+      # node's NIC as iSCSI traffic. The kubelet evicts the pod above sizeLimit,
+      # and one high-bitrate film can write more than that unless "Throttle
+      # Transcodes" and "Delete segments" are on in Jellyfin's playback settings.
+      - name: scratch
+        emptyDir:
+          sizeLimit: 40Gi
       - name: media
         persistentVolumeClaim:
           claimName: jellyfin-media
