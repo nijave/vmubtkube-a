@@ -66,6 +66,10 @@ spec:
             spec:
               updateStrategy:
                 type: OnDelete
+                # Kubernetes rejects `type: OnDelete` while rollingUpdate is
+                # present; explicitly null it so the chart-rendered field is
+                # cleared instead of deep-merged over.
+                rollingUpdate: null
         config:
           cluster:
             enabled: true

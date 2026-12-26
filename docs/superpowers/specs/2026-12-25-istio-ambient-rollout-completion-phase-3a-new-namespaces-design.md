@@ -181,7 +181,7 @@ References to `design rule N` mean the high-level design's Decision rules;
      SA wiring rolls its single Recreate pod. All pre-capture rollouts complete
      and health is verified before the namespace label PR.
    - NATS pod replacement is gated, not left to a StatefulSet rolling update:
-     use a temporary `statefulSet.merge.spec.updateStrategy.type: OnDelete` (assert
+     use a temporary `statefulSet.merge.spec.updateStrategy: {type: OnDelete, rollingUpdate: null}` (assert
      the rendered StatefulSet) while assigning the SA, then delete one server
      pod at a time. After each replacement verify three servers reporting, all
      streams have three healthy/current replicas (`nats stream info --context
@@ -214,7 +214,7 @@ References to `design rule N` mean the high-level design's Decision rules;
      - NATS 2.15.4: `serviceAccount.enabled: true` with
        `merge.automountServiceAccountToken: false`;
        `natsBox.serviceAccount.enabled: true` with the same merge; and the
-       temporary `statefulSet.merge.spec.updateStrategy.type: OnDelete`. Rendered
+       temporary `statefulSet.merge.spec.updateStrategy: {type: OnDelete, rollingUpdate: null}`. Rendered
        SA names must be `nats` and `nats-box`; the `nats-allow` route principal
        assumes `cluster.local/ns/nats/sa/nats`.
      - RustFS 1.1.0: `serviceAccount.automount: false` (no pod-template
