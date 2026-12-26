@@ -10,6 +10,22 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-gickup-git-mirror-design.md`
 
+> **Status: completed (2026-12-25); merged in PRs #2000 (docs) and #2001 (implementation), live verification done 2026-12-26.**
+
+### Execution record
+
+- **Deviations:** `GickupJobFailed` uses `kube_job_failed{..., condition="true"}`
+  (the KSM v2.21.0 terminal JobFailed-condition metric) instead of `status.failed`
+  or an unscoped `kube_job_failed`. `GickupPVCAlmostFull` was removed in a
+  follow-up because kubelet only exports `kubelet_volume_stats` while a pod
+  mounts the PVC, so the hourly short-lived Job never produced the series and the
+  alert could never fire; disk exhaustion surfaces through `GickupJobFailed`.
+- **Live verification (2026-12-26):** ArgoCD Application `gickup`
+  Synced/Healthy; PVC `gickup-mirror` Bound 5Gi; first scheduled Job cloned
+  `/mirror/github.com/teogabrielofc/miragem.git` (83.6M) with matching heads/tags;
+  second run reported already up-to-date; `GickupJobFailed` fired and cleared on
+  a disposable failed Job.
+
 ## Global Constraints
 
 - **Explicit one-entry scope.** The gickup ConfigMap has exactly one `source.any` entry: `url: https://github.com/teogabrielofc/miragem` with `user: teogabrielofc`. Do not add other repos, remotes, `3rd` origins, or discovery sources.

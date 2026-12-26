@@ -1,7 +1,6 @@
 # Alerts for the gickup git mirror (namespace gickup, gickup/cronjob.gickup.yaml).
-# Job failure and mirror staleness come from kube-state-metrics series,
-# aggregated with max by (...) to collapse duplicate series from the two KSM
-# replicas. PVC usage comes from kubelet volume metrics.
+# Series come from kube-state-metrics, aggregated with max by (...) to collapse
+# duplicate series from the two KSM replicas.
 # Design: docs/superpowers/specs/2026-12-25-gickup-git-mirror-design.md
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -43,18 +42,3 @@ spec:
               CronJob gickup/gickup has not completed successfully for over 2
               hours, or no successful run has been recorded. Check recent Jobs
               and pod logs: kubectl -n gickup get jobs.
-        - alert: GickupPVCAlmostFull
-          expr: >-
-            max by (namespace, persistentvolumeclaim) (
-              kubelet_volume_stats_used_bytes{namespace="gickup", persistentvolumeclaim="gickup-mirror"}
-              /
-              kubelet_volume_stats_capacity_bytes{namespace="gickup", persistentvolumeclaim="gickup-mirror"}
-            ) > 0.8
-          for: 1h
-          labels:
-            severity: warning
-          annotations:
-            summary: "Gickup mirror PVC is over 80% full"
-            description: >-
-              PVC gickup/gickup-mirror is {{ $value | humanizePercentage }} full.
-              Expand the PVC or remove entries from the gickup-config ConfigMap.

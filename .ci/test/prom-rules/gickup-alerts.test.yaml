@@ -21,22 +21,13 @@ tests:
         values: '-1800+60x180'
       - series: 'kube_cronjob_status_last_successful_time{namespace="gickup",cronjob="other",instance="10.0.0.1:8080"}'
         values: '0+0x180'
-      - series: 'kubelet_volume_stats_used_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
-        values: '10e6+0x180'
-      - series: 'kubelet_volume_stats_capacity_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
-        values: '5e9+0x180'
       - series: 'kube_job_failed{namespace="gickup",job_name="other-job",condition="true",instance="10.0.0.1:8080"}'
         values: '1+0x180'
       - series: 'kube_job_failed{namespace="other",job_name="gickup-999",condition="true",instance="10.0.0.1:8080"}'
         values: '1+0x180'
-      - series: 'kubelet_volume_stats_used_bytes{namespace="other",persistentvolumeclaim="gickup-mirror"}'
-        values: '10e9+0x180'
-      - series: 'kubelet_volume_stats_capacity_bytes{namespace="other",persistentvolumeclaim="gickup-mirror"}'
-        values: '5e9+0x180'
     alert_rule_test:
       - {eval_time: 3h, alertname: GickupJobFailed, exp_alerts: []}
       - {eval_time: 3h, alertname: GickupMirrorStale, exp_alerts: []}
-      - {eval_time: 3h, alertname: GickupPVCAlmostFull, exp_alerts: []}
 
   - name: failed job fires once across dual KSM replicas
     interval: 1m
@@ -102,20 +93,3 @@ tests:
             exp_annotations:
               summary: "Gickup git mirror has not synced recently"
               description: "CronJob gickup/gickup has not completed successfully for over 2 hours, or no successful run has been recorded. Check recent Jobs and pod logs: kubectl -n gickup get jobs."
-
-  - name: PVC over 80 percent for 1h fires; below threshold stays quiet
-    interval: 1m
-    input_series:
-      - series: 'kubelet_volume_stats_used_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
-        values: '4.5e9+0x70'
-      - series: 'kubelet_volume_stats_capacity_bytes{namespace="gickup",persistentvolumeclaim="gickup-mirror"}'
-        values: '5e9+0x70'
-    alert_rule_test:
-      - {eval_time: 59m, alertname: GickupPVCAlmostFull, exp_alerts: []}
-      - eval_time: 61m
-        alertname: GickupPVCAlmostFull
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: gickup, persistentvolumeclaim: gickup-mirror}
-            exp_annotations:
-              summary: "Gickup mirror PVC is over 80% full"
-              description: "PVC gickup/gickup-mirror is 90% full. Expand the PVC or remove entries from the gickup-config ConfigMap."
