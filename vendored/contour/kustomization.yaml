@@ -38,6 +38,17 @@ patches:
         value: ClusterIP
       - op: remove
         path: /spec/externalTrafficPolicy
+  # Enroll projectcontour workloads in the Istio ambient mesh (ztunnel capture)
+  - target:
+      kind: Namespace
+      name: projectcontour
+    patch: |-
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: projectcontour
+        labels:
+          istio.io/dataplane-mode: ambient
   # ArgoCD cannot update an existing completed Job; Replace+Force deletes
   # and recreates it on each sync
   - target:
