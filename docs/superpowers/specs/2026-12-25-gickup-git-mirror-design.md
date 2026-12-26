@@ -1,6 +1,7 @@
 # Gickup hourly git mirror on a cluster PVC — Design
 
-Status: proposed (2026-12-25), awaiting owner approval.
+Status: implemented (2026-12-25, PRs #2000/#2001). Follow-up: `GickupPVCAlmostFull`
+removed after live verification (see "Monitoring and alerts").
 
 ## Intent and Why
 
@@ -259,16 +260,21 @@ grows past the 80% alert threshold.
 
 - `GickupJobFailed` (`warning`, `for: 5m`): a failed gickup Job exists, e.g.
   `max by (namespace, job_name) (kube_job_failed{namespace="gickup",
-  job_name=~"gickup-.*"}) > 0`. The annotation points at
-  `kubectl -n gickup get jobs` and the failed pod's logs, which name the
-  failing repository.
+  job_name=~"gickup-.*", condition="true"}) > 0`. The annotation points at
+  `kubectl -n gickup logs -l job-name=<job>` and the failed pod's logs, which
+  name the failing repository.
 - `GickupMirrorStale` (`warning`, `for: 30m`): no successful run for more
   than 2 hours, using `time() - max by (namespace, cronjob)
   (kube_cronjob_status_last_successful_time{namespace="gickup",
   cronjob="gickup"}) > 2 * 3600` with `absent(...)` handled, following the
   `PkiCrlRefreshStale` pattern.
-- `GickupPVCAlmostFull` (`warning`, `for: 1h`): `kubelet_volume_stats_used_bytes
-  / capacity > 0.8` for PVC `gickup/gickup-mirror`.
+
+A `GickupPVCAlmostFull` rule (`kubelet_volume_stats` used/capacity > 0.8) was
+planned and removed after live verification: kubelet only exports volume stats
+while a pod mounts the PVC, and the hourly Job mounts it for seconds, so
+the series never appeared and the alert could never fire. Disk exhaustion
+surfaces through `GickupJobFailed` (git clone/fetch fails) with 5 GiB against
+~84 MiB of mirror.
 
 Each alert gets promtool tests covering firing, quiet, and cross-namespace
 isolation, following the existing alert test pattern.
@@ -316,11 +322,12 @@ until an entry is added to the ConfigMap and ArgoCD syncs it.
    `kube_cronjob_status_last_successful_time` advances. A branch deleted
    upstream in a disposable test entry remains in the mirror after the next
    run (no prune).
-4. PVC usage is far below the 80% threshold (initial repo ~82 MiB); no writes
-   outside `/mirror` and `/tmp` (pod runs with a read-only root filesystem).
-5. `GickupJobFailed`, `GickupMirrorStale`, and `GickupPVCAlmostFull` series
-   are present/evaluable; a forced failing run alerts within 5m and a normal
-   run leaves all three quiet.
+4. PVC usage is far below capacity (initial repo ~82 MiB); no writes outside
+   `/mirror` and `/tmp` (pod runs with a read-only root filesystem).
+5. `GickupJobFailed` and `GickupMirrorStale` series are present/evaluable; a
+   forced failing run alerts within 5m and a normal run leaves both quiet.
+   (`GickupPVCAlmostFull` was removed after live verification showed
+   `kubelet_volume_stats` is absent while no pod mounts the PVC.)
 6. `kubectl -n gickup delete job`/pod cleanup leaves the CronJob scheduled
    and the PVC untouched; deleting the PVC would require the `Prune=confirm`
    annotation check.
