@@ -3,4 +3,5 @@ kind: Namespace
 metadata:
   labels:
     kubernetes.io/metadata.name: nats
+    istio.io/dataplane-mode: ambient
   name: nats
