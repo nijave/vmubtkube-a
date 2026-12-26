@@ -56,6 +56,17 @@ spec:
           enabled: true
           merge:
             automountServiceAccountToken: false
+        # Restores the original live default strategy explicitly: the chart
+        # base omits updateStrategy, so removing the temporary OnDelete block
+        # alone left the live StatefulSet OnDelete.
+        statefulSet:
+          merge:
+            spec:
+              updateStrategy:
+                type: RollingUpdate
+                rollingUpdate:
+                  maxUnavailable: 1
+                  partition: 0
         config:
           cluster:
             enabled: true

@@ -186,8 +186,11 @@ References to `design rule N` mean the high-level design's Decision rules;
      pod at a time. After each replacement verify three servers reporting, all
      streams have three healthy/current replicas (`nats stream info --context
      app` via `nats-box`), meta leader count 1, and PodMonitor targets `up`
-     before replacing the next; restore default RollingUpdate in the cleanup
-     PR. `nats-box` rolls safely. This is the first of two gated NATS
+     before replacing the next; in the cleanup PR replace the temporary block
+     with an explicit `statefulSet.merge.spec.updateStrategy: {type:
+     RollingUpdate, rollingUpdate: {maxUnavailable: 1, partition: 0}}` rather
+     than deleting it — the chart base omits `updateStrategy`, so a deletion
+     leaves the live StatefulSet OnDelete. `nats-box` rolls safely. This is the first of two gated NATS
      replacement rounds: the prep SA-assignment roll (before capture) and the
      post-capture fresh-connection roll (Decision 6). Both are required:
      route reconnects after capture need the captured `nats` principal, while

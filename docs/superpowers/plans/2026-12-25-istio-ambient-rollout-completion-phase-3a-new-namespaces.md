@@ -728,7 +728,7 @@ After sync and capture, replace all three NATS server pods one at a time again u
 
 **Files:**
 - Modify: `nats-networkpolicy.yaml` (delete file or remove NP document; prefer delete file)
-- Modify: `application.nats.yaml` (remove temporary `statefulSet.merge.spec.updateStrategy` block)
+- Modify: `application.nats.yaml` (replace temporary `statefulSet.merge.spec.updateStrategy` OnDelete block with the explicit original default RollingUpdate — the chart base omits `updateStrategy`, so deleting the block leaves the live StatefulSet OnDelete)
 
 **Interfaces:**
 - Consumes: Task 8 verified capture.
@@ -736,7 +736,7 @@ After sync and capture, replace all three NATS server pods one at a time again u
 
 - [ ] **Step 1: Delete NP and restore default update strategy**
 
-Delete `nats-networkpolicy.yaml` entirely (or remove the NP document; record no egress policy exists). Remove the `statefulSet:` block from `application.nats.yaml`, leaving `serviceAccount` and `natsBox.serviceAccount` changes.
+Delete `nats-networkpolicy.yaml` entirely (or remove the NP document; record no egress policy exists). In `application.nats.yaml`, replace the temporary `statefulSet.merge.spec.updateStrategy` OnDelete block with the explicit original default (`type: RollingUpdate`, `rollingUpdate: {maxUnavailable: 1, partition: 0}`); do not delete the block — the chart base omits `updateStrategy`, so removal leaves the live StatefulSet OnDelete. Keep `serviceAccount` and `natsBox.serviceAccount` changes.
 
 - [ ] **Step 2: Validate/commit/PR**
 
@@ -753,7 +753,7 @@ git commit -m "chore(istio): retire nats network policy"
 
 - [ ] **Step 3: Orchestrator live cleanup verification**
 
-Verify StatefulSet `spec.updateStrategy` back to default (RollingUpdate); all 4 pods captured; AP accepted; no NetworkPolicy in nats; NATS streams 3 replicas healthy/meta leader 1/targets up; fresh `nats-box` CLI pub/sub still succeeds; probes pass; negative matrix: unauthorized caller to NATS 8222 denied and NATS 6222 denied (ztunnel deny log; 4222 remains from-less by design), wrong meshed SA to NATS 6222 denied; KSM diffs empty; alerts quiet; capacity gate; record evidence.
+Verify StatefulSet `spec.updateStrategy` is the explicit RollingUpdate (`maxUnavailable: 1`, `partition: 0`, not a deletion-reverted default); all 4 pods captured; AP accepted; no NetworkPolicy in nats; NATS streams 3 replicas healthy/meta leader 1/targets up; fresh `nats-box` CLI pub/sub still succeeds; probes pass; negative matrix: unauthorized caller to NATS 8222 denied and NATS 6222 denied (ztunnel deny log; 4222 remains from-less by design), wrong meshed SA to NATS 6222 denied; KSM diffs empty; alerts quiet; capacity gate; record evidence.
 
 ---
 
