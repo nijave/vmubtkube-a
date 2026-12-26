@@ -191,7 +191,7 @@ steps:
       # Keep at the Prometheus version the cluster runs (the
       # kube-prometheus-stack chart default) so promtool parses PromQL the same.
       # renovate: datasource=github-releases depName=prometheus/prometheus
-      PROMETHEUS_VERSION: v3.16.0
+      PROMETHEUS_VERSION: v3.17.0
       PROM_OBJECTS: .tmp/prom-objects.json
     commands:
       - PROM_TGZ="prometheus-$${PROMETHEUS_VERSION#v}.linux-amd64.tar.gz"
