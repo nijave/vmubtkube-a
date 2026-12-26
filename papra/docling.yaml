@@ -3,6 +3,13 @@
 # models, so no model-cache PVC or internet egress is required. Loads models on
 # demand and unloads caches after 5m idle to keep steady-state RAM low.
 # Design: docs/superpowers/specs/2026-12-03-papra-design.md
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: docling
+  namespace: papra
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -27,6 +34,7 @@ spec:
         app.kubernetes.io/instance: docling
         app.kubernetes.io/part-of: papra
     spec:
+      serviceAccountName: docling
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -164,6 +172,19 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: papra
+      ports:
+        - protocol: TCP
+          port: 5001
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: papra
+      ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
       ports:
         - protocol: TCP
           port: 5001
