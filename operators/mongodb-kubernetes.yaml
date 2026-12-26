@@ -65,9 +65,8 @@ spec:
             # MCK defaults this to quay.io/mongodb, which publishes no
             # *-ubi8 tags for the 8.0.x line (only ubi9/ubuntu2204); the
             # default would turn the post-swap rolling restart into
-            # ImagePullBackOff on 8.0.4-ubi8. docker.io/mongodb carries the
-            # ubi8 tags the replica set already runs, so the mongod image
-            # string stays byte-identical through the operator swap. Revisit
-            # together with spec.version in hyperdx-mongo.yaml when the
-            # 8.2/8.3 bump (TODO.md item 9) lands.
+            # ImagePullBackOff on 8.0.x-ubi8. docker.io/mongodb carries the
+            # ubi8 tags the replica set runs, so keep this repo pin while on
+            # the 8.0.x LTS line (the 8.3/9.0 upgrade is a separate decision;
+            # see TODO.md item 9).
             repo: docker.io/mongodb
