@@ -332,10 +332,11 @@ sibling VM — out of scope here.)
    (`gluetun-rtorrent-wireguard-*`) while `wg-quick@air-ca` is still up~~
    **done** — items created from the VM's live air-ca config; public key
    verified. The AirVPN forwarded port is locked at 16312.
-2. Bitwarden items: restic repo trio for `restic-repo-torrent` and
+2. ~~Bitwarden items: restic repo trio for `restic-repo-torrent` and
    `restic-repo-cross-seed` (buckets `volsync-torrent`, `volsync-cross-seed`);
    **rotated** `prowlarr-api-key` — still outstanding. Consult the
-   mittwald/ESO encoding memory note when authoring ExternalSecrets.
+   mittwald/ESO encoding memory note when authoring ExternalSecrets.~~
+   **done** — the ExternalSecrets exist and sync (verified live 2026-12-26).
 3. ~~Confirm the VM's rtorrent version~~ **verified 2026-10-11**:
    rtorrent 0.16.20-1 / libtorrent 0.16.20-1, matching
    `ghcr.io/hotio/rflood:release-0.16.20`. Only re-check

@@ -363,8 +363,10 @@ order hex tags.
   can't silently truncate.
 - Open: exact service language/build repo (Woodpecker pipeline in this
   repo vs. in the cukk-style source repo), decided at implementation.
-- Open: whether `qdirstat-cache-writer`'s manifest (`local_files/qds.yaml`,
-  still untracked and gitignored) ever lands; the wiring is ready if it does.
+- ~~Open: whether `qdirstat-cache-writer`'s manifest (`local_files/qds.yaml`,
+  still untracked and gitignored) ever lands; the wiring is ready if it does.~~
+  Resolved 2026-12-25: `local_files/qds.yaml` was deleted in the working-tree
+  cleanup, so there is no manifest to track.
 
 ## Implementation status (2026-08-16)
 
@@ -411,5 +413,5 @@ How it landed, including deviations from the sketch above:
   and its custom-datasource rule and probe were removed. The forked
   `qdm12/gluetun` never landed and is retired: `deluge.yaml` and
   `rtorrent.yaml` run upstream `ghcr.io/qdm12/gluetun:v3.41.3`.
-- **Still open**: `local_files/qds.yaml` (qdirstat-cache-writer) is still
-  untracked; the wiring is ready when it lands.
+- **Resolved 2026-12-25**: `local_files/qds.yaml` (qdirstat-cache-writer) was
+  deleted in the working-tree cleanup; no manifest remains to track.
