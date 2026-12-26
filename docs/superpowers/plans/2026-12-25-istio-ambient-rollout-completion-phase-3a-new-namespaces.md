@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-istio-ambient-rollout-completion-phase-3a-new-namespaces-design.md`
 
-> **Status: proposed (2026-12-25).** The spec must be merged before Task 1; assert both documents exist at task start. This plan implements only Phase 3A; later Phase 3 groups remain out of scope.
+> **Status: complete (2026-12-26).** All 16 tasks landed and verified (one PR per task, each merged with ArgoCD Synced/Healthy and live verification before the next); the execution record is appended at the end of this file. This plan implemented only Phase 3A; later Phase 3 groups remain out of scope.
 >
 > **Rule references:** `design rule N` means the high-level design's Decision rules; `runbook pattern rule N` means the numbered rules in `docs/istio-ambient-runbook.md`.
 
@@ -178,7 +178,7 @@ kill "$PF" 2>/dev/null || true; trap - EXIT; rm -f /tmp/prom-pf.log
 - Consumes: existing chart NP `papra` (Ingress+Egress), docling NP (Ingress+Egress), existing SA `papra`, `projectcontour` Envoy identity.
 - Produces: SA `papra/docling`; APs `papra-allow`, `docling-allow`; explicit egress-only NP `papra-egress`; transitional NP `papra-ingress-transition`; temporary docling ingress rules `15008` and link-local `5001`; prepared for Task 2 label-only capture and Task 3 cleanup.
 
-- [ ] **Step 1: Create `papra/istio-authorizationpolicies.yaml` exactly as below**
+- [x] **Step 1: Create `papra/istio-authorizationpolicies.yaml` exactly as below**
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -220,7 +220,7 @@ spec:
             ports: ["5001"]
 ```
 
-- [ ] **Step 2: Create `papra/networkpolicies.yaml` with the pre-staged egress policy and temporary ingress policy**
+- [x] **Step 2: Create `papra/networkpolicies.yaml` with the pre-staged egress policy and temporary ingress policy**
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -287,7 +287,7 @@ spec:
           port: 1221
 ```
 
-- [ ] **Step 3: Update `papra/docling.yaml` with SA `docling`, `serviceAccountName`, and temporary ingest rules**
+- [x] **Step 3: Update `papra/docling.yaml` with SA `docling`, `serviceAccountName`, and temporary ingest rules**
 
 Add before the Deployment:
 ```yaml
@@ -316,7 +316,7 @@ Add to Deployment pod spec: `serviceAccountName: docling` (keep `automountServic
 ```
 Keep the existing plaintext papra→5001 ingress and DNS-only egress unchanged in this task.
 
-- [ ] **Step 4: Fix the stale Papra chart comment and run render assertions**
+- [x] **Step 4: Fix the stale Papra chart comment and run render assertions**
 
 In `papra/application.papra-app.yaml`, change the `targetRevision` comment reference from chart `1.0.4` to `1.0.5` (no `networkPolicy.enabled` change yet). Render with `.ci/lib/render-helm.sh` (or `helm template` with the chart cache) and assert:
 - Deployment pod labels include `app.kubernetes.io/name: papra` and `app.kubernetes.io/instance: papra`;
@@ -324,7 +324,7 @@ In `papra/application.papra-app.yaml`, change the `targetRevision` comment refer
 - chart NetworkPolicy still renders as current combined Ingress+Egress shape; no `15008` in chart NP;
 - docling Deployment renders `serviceAccountName: docling`, `automountServiceAccountToken: false`.
 
-- [ ] **Step 5: Stage and validate; commit and open PR**
+- [x] **Step 5: Stage and validate; commit and open PR**
 
 ```bash
 git add papra/istio-authorizationpolicies.yaml papra/networkpolicies.yaml papra/docling.yaml papra/application.papra-app.yaml
@@ -347,7 +347,7 @@ Use PR body recording the spec/plan paths and that this is policy/SA prep only (
 - Consumes: Task 1 APs/SA/temp NPs/egress NP.
 - Produces: `istio.io/dataplane-mode: ambient` on `papra` namespace; both papra pods captured; fresh-connection evidence; ready for Task 3 cleanup.
 
-- [ ] **Step 1: Add the namespace label**
+- [x] **Step 1: Add the namespace label**
 
 ```yaml
 apiVersion: v1
@@ -359,7 +359,7 @@ metadata:
   name: papra
 ```
 
-- [ ] **Step 2: Stage/validate/commit and PR**
+- [x] **Step 2: Stage/validate/commit and PR**
 
 ```bash
 git add papra/namespace.papra.yaml
@@ -370,7 +370,7 @@ git commit -m "feat(istio): label papra namespace for ambient capture"
 ```
 PR body: label-only capture; spec/plan paths.
 
-- [ ] **Step 3: Orchestrator live capture verification**
+- [x] **Step 3: Orchestrator live capture verification**
 
 After merge and Argo sync, force fresh connections: replace `papra` and `docling` pods one at a time (verify each new pod captured before next; document one-replica downtime in low activity), then run a fresh Papra document upload/OCR path through Envoy (use existing authenticated browser/API flow or probe helper; do not print secrets). Verify:
 - papra and docling both `redirection=enabled`, no `allowedSourcePrefixes`;
@@ -392,11 +392,11 @@ After merge and Argo sync, force fresh connections: replace `papra` and `docling
 - Consumes: Task 2 verified capture.
 - Produces: chart NP disabled/pruned; temp `papra-ingress-transition` deleted; `papra-egress` egress-only exact shape; docling NP egress-only DNS; VolSync mover evidence; final Papra state.
 
-- [ ] **Step 1: Disable chart NetworkPolicy, delete temp papra ingress NP, make docling NP egress-only**
+- [x] **Step 1: Disable chart NetworkPolicy, delete temp papra ingress NP, make docling NP egress-only**
 
 In `papra/application.papra-app.yaml`, set `networkPolicy.enabled: false` and remove the now-unused ingress/egress value blocks (keep a comment: ingress retired; explicit egress NP `papra-egress` owned in `papra/networkpolicies.yaml`; egress isolation preserved with Docling 15008). In `papra/networkpolicies.yaml`, delete the `papra-ingress-transition` document, keep only `papra-egress`. In `papra/docling.yaml`, change NetworkPolicy to `policyTypes: [Egress]` and delete the entire `ingress:` block (keep DNS egress).
 
-- [ ] **Step 2: Render assert and validate/commit/PR**
+- [x] **Step 2: Render assert and validate/commit/PR**
 
 ```bash
 RENDER=$(mktemp); trap 'rm -f "$RENDER"' EXIT
@@ -411,7 +411,7 @@ git commit -m "chore(istio): retire papra ingress network policy"
 ```
 PR body records retention of `papra-egress` and docling egress-only DNS.
 
-- [ ] **Step 3: Orchestrator live cleanup verification**
+- [x] **Step 3: Orchestrator live cleanup verification**
 
 Verify after both `papra` and `papra-app` sync:
 - chart NP gone; temp papra ingress NP gone; live `papra-egress` exact shape: podSelector papra, `policyTypes: [Egress]`, egress DNS to kube-system/k8s-app=kube-dns on UDP+TCP 53 and docling podSelector TCP 15008; no residual 5001 egress; docling NP Egress-only DNS; `kubectl get np -n papra` exactly 2; both apps Synced/Healthy independently.
@@ -434,11 +434,11 @@ Verify after both `papra` and `papra-app` sync:
 - Consumes: existing `sleep-worker` SA/RoleBinding; existing two NPs.
 - Produces: SAs `sleep-web`, `sleep-stager-ezscore`, `sleep-stager-ensemble`, `sleep-stager-sleepecg`; AP `sleep-web-allow`; temporary Envoy `15008` + link-local `8080` rules on `allow-contour-to-sleep-web`; ready for Task 5.
 
-- [ ] **Step 1: Add four SAs to `sleep-analyzer/rbac.sleep-analyzer.yaml`**
+- [x] **Step 1: Add four SAs to `sleep-analyzer/rbac.sleep-analyzer.yaml`**
 
 Append four ServiceAccount documents (`sleep-web`, `sleep-stager-ezscore`, `sleep-stager-ensemble`, `sleep-stager-sleepecg`) each with `namespace: sleep-analyzer` and `automountServiceAccountToken: false`. Keep `sleep-worker` SA/Role/RoleBinding unchanged.
 
-- [ ] **Step 2: Assign SAs and create AP**
+- [x] **Step 2: Assign SAs and create AP**
 
 In `sleep-analyzer/workloads.sleep-analyzer.yaml`, set `serviceAccountName` to match each Deployment (`sleep-stager-ezscore`, `sleep-stager-ensemble`, `sleep-stager-sleepecg`, `sleep-web`); keep existing `automountServiceAccountToken: false` and all other fields. Create `sleep-analyzer/istio-authorizationpolicies.yaml`:
 ```yaml
@@ -462,7 +462,7 @@ spec:
             ports: ["8080"]
 ```
 
-- [ ] **Step 3: Add temporary NP rules**
+- [x] **Step 3: Add temporary NP rules**
 
 In `sleep-analyzer/networkpolicy.sleep-analyzer.yaml`, add to `allow-contour-to-sleep-web`:
 ```yaml
@@ -485,7 +485,7 @@ In `sleep-analyzer/networkpolicy.sleep-analyzer.yaml`, add to `allow-contour-to-
 ```
 Keep existing Envoy→8080 rule and `deny-ingress` unchanged in this task.
 
-- [ ] **Step 4: Validate/commit/PR and live prep rollout**
+- [x] **Step 4: Validate/commit/PR and live prep rollout**
 
 ```bash
 git add sleep-analyzer/rbac.sleep-analyzer.yaml sleep-analyzer/workloads.sleep-analyzer.yaml sleep-analyzer/istio-authorizationpolicies.yaml sleep-analyzer/networkpolicy.sleep-analyzer.yaml
@@ -507,7 +507,7 @@ After merge, wait for app `sleep-analyzer` sync and rollouts (stagers Recreate o
 - Consumes: Task 4 prep.
 - Produces: namespace ambient label; all 5 pods captured; fresh `sleep-web` connection evidence; ready for Task 6.
 
-- [ ] **Step 1: Add namespace label**
+- [x] **Step 1: Add namespace label**
 
 ```yaml
 apiVersion: v1
@@ -519,7 +519,7 @@ metadata:
   name: sleep-analyzer
 ```
 
-- [ ] **Step 2: Validate/commit/PR**
+- [x] **Step 2: Validate/commit/PR**
 
 ```bash
 git add sleep-analyzer/namespace.sleep-analyzer.yaml
@@ -529,7 +529,7 @@ sh .ci/validate-pluto.sh
 git commit -m "feat(istio): label sleep-analyzer namespace for ambient capture"
 ```
 
-- [ ] **Step 3: Orchestrator live capture verification**
+- [x] **Step 3: Orchestrator live capture verification**
 
 After merge/sync, replace `sleep-web` pod (RollingUpdate) to force fresh connection; verify fresh HTTPProxy request to `sleep-apps.somemissing.info` (or documented URL) returns expected response. Verify:
 - all 5 pods captured, `redirection=enabled`, no `allowedSourcePrefixes`;
@@ -550,14 +550,14 @@ After merge/sync, replace `sleep-web` pod (RollingUpdate) to force fresh connect
 - Consumes: Task 5 verified capture.
 - Produces: no NetworkPolicy in `sleep-analyzer`; negative access verified; final sleep state until later tasks.
 
-- [ ] **Step 1: Delete the NetworkPolicy file**
+- [x] **Step 1: Delete the NetworkPolicy file**
 
 ```bash
 git rm -- sleep-analyzer/networkpolicy.sleep-analyzer.yaml
 ```
 No egress policy exists in this namespace; all captured workloads rely on default-deny ingress plus `sleep-web-allow`.
 
-- [ ] **Step 2: Validate/commit/PR**
+- [x] **Step 2: Validate/commit/PR**
 
 ```bash
 git diff --cached --check
@@ -567,7 +567,7 @@ git commit -m "chore(istio): retire sleep-analyzer network policies"
 ```
 (The deletion is already staged by `git rm --`; do not use blanket staging.)
 
-- [ ] **Step 3: Orchestrator live cleanup verification**
+- [x] **Step 3: Orchestrator live cleanup verification**
 
 Verify `kubectl -n sleep-analyzer get networkpolicy` empty; all 5 pods still captured; AP accepted; probes and HTTPProxy fresh request still succeed; negative matrix: wrong meshed SA to sleep-web 8080 denied (ztunnel deny log), unmeshed plaintext caller denied; sleep-worker Fitbit-token role still works; NATS/RustFS client connectivity healthy; KSM diffs empty; alerts quiet; capacity gate; record in PR evidence.
 
@@ -584,7 +584,7 @@ Verify `kubectl -n sleep-analyzer get networkpolicy` empty; all 5 pods still cap
 - Consumes: unmeshed NATS StatefulSet/nats-box; current NP; no existing `statefulSet`/SA config.
 - Produces: chart SAs `nats` and `nats-box` (automount false), temporary `OnDelete` update strategy; AP `nats-allow`; transitional `15008` and link-local `8222` NP rules; prep-phase gated pod replacement round; ready for Task 8 capture.
 
-- [ ] **Step 1: Update `application.nats.yaml` values**
+- [x] **Step 1: Update `application.nats.yaml` values**
 
 Add under `valuesObject:` at the same level as `config:`, `container:`, etc.:
 ```yaml
@@ -608,7 +608,7 @@ Under the existing `natsBox:` block (same level as `contextsSecret:`/`contexts:`
 ```
 Preserve all existing values and patch semantics.
 
-- [ ] **Step 2: Create `istio-authorizationpolicy-nats.yaml`**
+- [x] **Step 2: Create `istio-authorizationpolicy-nats.yaml`**
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -642,7 +642,7 @@ spec:
             ports: ["7777"]
 ```
 
-- [ ] **Step 3: Add transitional NATS NP rules**
+- [x] **Step 3: Add transitional NATS NP rules**
 
 Add to `nats-networkpolicy.yaml`:
 ```yaml
@@ -658,7 +658,7 @@ Add to `nats-networkpolicy.yaml`:
 ```
 Keep existing 4222 (from-less), 6222 (nats pods), 7777 (monitoring Prometheus) rules.
 
-- [ ] **Step 4: Render assert and validate/commit/PR**
+- [x] **Step 4: Render assert and validate/commit/PR**
 
 ```bash
 git add application.nats.yaml istio-authorizationpolicy-nats.yaml nats-networkpolicy.yaml
@@ -673,7 +673,7 @@ sh .ci/validate-helm.sh
 git commit -m "feat(istio): pre-stage nats identities and policies"
 ```
 
-- [ ] **Step 5: Orchestrator pre-capture gated replacement round (first of two rounds)**
+- [x] **Step 5: Orchestrator pre-capture gated replacement round (first of two rounds)**
 
 After merge/sync, AP accepted; run first replacement round via `kubectl -n nats delete pod nats-0`, then watch new pod; verify after each:
 - pod Ready, 3/3 server pods Ready, `nats --context app server list` shows 3 servers;
@@ -691,7 +691,7 @@ Replace `nats-1` then `nats-2` one at a time with the same gates. `nats-box` rol
 - Consumes: Task 7 prep and pre-capture replacement round.
 - Produces: namespace ambient label; all 4 nodes captured; second gated replacement round for fresh connections; NATS CLI/peer/client evidence; ready for Task 9.
 
-- [ ] **Step 1: Add namespace label**
+- [x] **Step 1: Add namespace label**
 
 ```yaml
 apiVersion: v1
@@ -703,7 +703,7 @@ metadata:
   name: nats
 ```
 
-- [ ] **Step 2: Validate/commit/PR**
+- [x] **Step 2: Validate/commit/PR**
 
 ```bash
 git add namespace.nats.yaml
@@ -713,7 +713,7 @@ sh .ci/validate-pluto.sh
 git commit -m "feat(istio): label nats namespace for ambient capture"
 ```
 
-- [ ] **Step 3: Orchestrator live capture verification (second gated replacement round)**
+- [x] **Step 3: Orchestrator live capture verification (second gated replacement round)**
 
 After sync and capture, replace all three NATS server pods one at a time again using the same stream/leader/PodMonitor gates as Task 7 Step 5; this forces all routes/client connections to reconnect through captured NATS. After each replacement require three servers, three healthy/current stream replicas, meta leader 1, PodMonitor targets up; stop/rollback immediately on failure. Then:
 - run explicit fresh `nats --context app` pub/sub from `nats-box` (idle container: exec CLI; subscribe then publish unique subject, verify received message; record command/output, no secrets);
@@ -734,11 +734,11 @@ After sync and capture, replace all three NATS server pods one at a time again u
 - Consumes: Task 8 verified capture.
 - Produces: no NATS NP; StatefulSet default RollingUpdate restored; negative probes verified; NATS final state.
 
-- [ ] **Step 1: Delete NP and restore default update strategy**
+- [x] **Step 1: Delete NP and restore default update strategy**
 
 Delete `nats-networkpolicy.yaml` entirely (or remove the NP document; record no egress policy exists). In `application.nats.yaml`, replace the temporary `statefulSet.merge.spec.updateStrategy` OnDelete block with the explicit original default (`type: RollingUpdate`, `rollingUpdate: {maxUnavailable: 1, partition: 0}`); do not delete the block — the chart base omits `updateStrategy`, so removal leaves the live StatefulSet OnDelete. Keep `serviceAccount` and `natsBox.serviceAccount` changes.
 
-- [ ] **Step 2: Validate/commit/PR**
+- [x] **Step 2: Validate/commit/PR**
 
 ```bash
 git rm -- nats-networkpolicy.yaml
@@ -751,7 +751,7 @@ git commit -m "chore(istio): retire nats network policy"
 ```
 (Use explicit staged path; deletion with `git rm -- path`.)
 
-- [ ] **Step 3: Orchestrator live cleanup verification**
+- [x] **Step 3: Orchestrator live cleanup verification**
 
 Verify StatefulSet `spec.updateStrategy` is the explicit RollingUpdate (`maxUnavailable: 1`, `partition: 0`, not a deletion-reverted default); all 4 pods captured; AP accepted; no NetworkPolicy in nats; NATS streams 3 replicas healthy/meta leader 1/targets up; fresh `nats-box` CLI pub/sub still succeeds; probes pass; negative matrix: unauthorized caller to NATS 8222 denied and NATS 6222 denied (ztunnel deny log; 4222 remains from-less by design), wrong meshed SA to NATS 6222 denied; KSM diffs empty; alerts quiet; capacity gate; record evidence.
 
@@ -767,7 +767,7 @@ Verify StatefulSet `spec.updateStrategy` is the explicit RollingUpdate (`maxUnav
 - Consumes: existing RustFS StatefulSet/metrics Deployment, two NPs in extraManifests, reconciler SAs.
 - Produces: chart SA `rustfs` automount false; new SA/metrics `rustfs-metrics`; APs `rustfs-allow`, `rustfs-metrics-allow`; transitional NP rules; pre-capture controlled single-pod replacements; ready for Task 11.
 
-- [ ] **Step 1: Update `application.rustfs.yaml` chart values and extraManifests**
+- [x] **Step 1: Update `application.rustfs.yaml` chart values and extraManifests**
 
 Add under `valuesObject`:
 ```yaml
@@ -822,7 +822,7 @@ Add transitional NP rules in `extraManifests`:
 ```
 Keep existing inner rules unchanged.
 
-- [ ] **Step 2: Create `istio-authorizationpolicy-rustfs.yaml`**
+- [x] **Step 2: Create `istio-authorizationpolicy-rustfs.yaml`**
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -872,7 +872,7 @@ spec:
 ```
 The RustFS peer rule intentionally has no `to.ports`, matching the existing all-ports peer NP; the two from-less LAN ports remain `9000`/`9001`.
 
-- [ ] **Step 3: Render assert and validate/commit/PR**
+- [x] **Step 3: Render assert and validate/commit/PR**
 
 ```bash
 git add application.rustfs.yaml istio-authorizationpolicy-rustfs.yaml
@@ -888,7 +888,7 @@ sh .ci/validate-helm.sh
 git commit -m "feat(istio): pre-stage rustfs identities and policies"
 ```
 
-- [ ] **Step 4: Orchestrator pre-capture controlled eviction round (first of two rounds)**
+- [x] **Step 4: Orchestrator pre-capture controlled eviction round (first of two rounds)**
 
 After merge/sync, APs accepted; verify SA `rustfs` automount false, metrics pod uses new SA/automount false, metrics Deployment rolled; verify transitional NP shapes; do not use StatefulSet rolling update. For `n` in `0 1 2 3`:
 - Confirm no node drain/kured/upgrade concurrent; all 4 RustFS pods Ready; `rustfs_cluster_health_drives_offline_count{namespace="rustfs"}` == 0; replication queue `rustfs_replication_average_queued_count{namespace="rustfs"}` quiet; successful S3 write probe via writable consumer Job using Secret `s3-sleep-capture` in `sleep-analyzer` (object under `sleep-recordings/snapshots/phase3a-probe-...`, delete object and Job; never echo credentials); record pre-eviction state.
@@ -913,7 +913,7 @@ If any gate fails, stop and rollback/reassess before capture. Record evidence/ti
 - Consumes: Task 10 prep + pre-capture evictions.
 - Produces: namespace ambient label; 4 RustFS pods + metrics captured; second controlled eviction round; replication/metrics/object I/O evidence; mandatory Sync-hook/CronJob capture+completion; ready for Task 12.
 
-- [ ] **Step 1: Add namespace label**
+- [x] **Step 1: Add namespace label**
 
 ```yaml
 apiVersion: v1
@@ -925,7 +925,7 @@ metadata:
   name: rustfs
 ```
 
-- [ ] **Step 2: Validate/commit/PR**
+- [x] **Step 2: Validate/commit/PR**
 
 ```bash
 git add namespace.rustfs.yaml
@@ -935,7 +935,7 @@ sh .ci/validate-pluto.sh
 git commit -m "feat(istio): label rustfs namespace for ambient capture"
 ```
 
-- [ ] **Step 3: Orchestrator live capture verification and second controlled eviction round**
+- [x] **Step 3: Orchestrator live capture verification and second controlled eviction round**
 
 After sync:
 - Immediately confirm four drives online (`rustfs_cluster_health_drives_offline_count == 0`), replication queue quiet, all 4 RustFS pods + `rustfs-metrics` captured (`redirection=enabled`), no `allowedSourcePrefixes`; if peer traffic shows persistent instability, roll back before evictions.
@@ -961,11 +961,11 @@ After sync:
 - Consumes: Task 11 verified capture.
 - Produces: no RustFS NPs; final RustFS state verified (negative metrics tests, object/replication/probes).
 
-- [ ] **Step 1: Remove both NP documents from `application.rustfs.yaml` `extraManifests`**
+- [x] **Step 1: Remove both NP documents from `application.rustfs.yaml` `extraManifests`**
 
 Delete the `NetworkPolicy/rustfs` and `NetworkPolicy/rustfs-metrics` YAML documents (including their comments indicating NPs are retired; update surrounding comment). Keep APs in root file and all other extraManifests unchanged.
 
-- [ ] **Step 2: Validate/commit/PR**
+- [x] **Step 2: Validate/commit/PR**
 
 ```bash
 git add application.rustfs.yaml
@@ -976,7 +976,7 @@ sh .ci/validate-helm.sh
 git commit -m "chore(istio): retire rustfs network policies"
 ```
 
-- [ ] **Step 3: Orchestrator live cleanup verification**
+- [x] **Step 3: Orchestrator live cleanup verification**
 
 Verify `kubectl -n rustfs get networkpolicy` empty (unless unrelated); all pods still captured; APs accepted; probes pass; S3 fresh read/write/delete via writable client, `sleep-web` read-only, large PUT/read within ztunnel capacity; replication queue quiet/target object present; metrics target up/OTLP fresh; both Sync-hook/CronJob evidence retained. Negative matrix: unauthorized caller to RustFS metrics 4318/8889 denied; wrong meshed SA to metrics denied; NATS-style unauthorized direct calls? For RustFS 9000/9001 from-less by design (record as LAN-open accepted, not a denial expectation); unauthorized to metrics only; KSM diffs empty; alerts quiet; capacity gate.
 
@@ -991,7 +991,7 @@ Verify `kubectl -n rustfs get networkpolicy` empty (unless unrelated); all pods 
 - Consumes: existing 3 projectcontour APs (`envoy-allow-all`, `python-envoy-authz-allow`, `otel-collector-allow`) and SA contour.
 - Produces: AP `contour-allow` accepted while contour unmeshed; ready for Task 14 label capture.
 
-- [ ] **Step 1: Create `istio-authorizationpolicy-contour.yaml`**
+- [x] **Step 1: Create `istio-authorizationpolicy-contour.yaml`**
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -1014,7 +1014,7 @@ spec:
             ports: ["8001"]
 ```
 
-- [ ] **Step 2: Validate/commit/PR and live prep**
+- [x] **Step 2: Validate/commit/PR and live prep**
 
 ```bash
 git add istio-authorizationpolicy-contour.yaml
@@ -1036,7 +1036,7 @@ After merge/sync verify `contour-allow` `ZtunnelAccepted=True`, exact rules/no i
 - Consumes: Task 13 AP; existing Envoy boundary/pod labels and 8 ambient pods; certgen Replace+Force behavior.
 - Produces: namespace ambient label via kustomize patch; contour 2 pods + existing 8 captured; certgen run captured; fresh xDS evidence via sequential contour restarts and Envoy admin; ready for Task 15 pod-label cleanup.
 
-- [ ] **Step 1: Add namespace label patch to `vendored/contour/kustomization.yaml`**
+- [x] **Step 1: Add namespace label patch to `vendored/contour/kustomization.yaml`**
 
 Add a strategic-merge patch under `patches:`:
 ```yaml
@@ -1053,7 +1053,7 @@ Add a strategic-merge patch under `patches:`:
 ```
 Do not edit `vendored/contour/base/contour.yaml`.
 
-- [ ] **Step 2: Render/validate/commit/PR**
+- [x] **Step 2: Render/validate/commit/PR**
 
 ```bash
 kubectl kustomize vendored/contour > /tmp/contour-rendered.yaml
@@ -1065,7 +1065,7 @@ sh .ci/validate-pluto.sh
 git commit -m "feat(istio): label projectcontour namespace for ambient capture"
 ```
 
-- [ ] **Step 3: Orchestrator live capture verification and fresh xDS round**
+- [x] **Step 3: Orchestrator live capture verification and fresh xDS round**
 
 After merge/sync:
 - Verify namespace label live, all 10 Running projectcontour pods captured (contour 2 + Envoy 5 + authz 2 + otel 1), no `allowedSourcePrefixes`; 4 APs (existing 3 + `contour-allow`) accepted; contour AP exact Envoy→8001; no ingress NP in namespace.
@@ -1086,13 +1086,13 @@ After merge/sync:
 - Consumes: Task 14 verified namespace capture and contour AP.
 - Produces: all 4 projectcontour ambient labels removed from pod templates; Envoy boundary/annotation and 3 existing APs preserved; all 10 pods remain captured through rollouts; fresh xDS verified after cleanup sync/certgen rotation; final projectcontour state.
 
-- [ ] **Step 1: Remove pod-level ambient labels**
+- [x] **Step 1: Remove pod-level ambient labels**
 
 - `vendored/contour/patch-envoy-daemonset.yaml`: remove `labels: istio.io/dataplane-mode: ambient` from pod template labels; keep `annotations: ambient.istio.io/bypass-inbound-capture: "true"` and all other fields.
 - `python-envoy-authz.yaml`: remove `istio.io/dataplane-mode: ambient` from pod template labels (line under pod template labels); keep SA/automount and all else.
 - `application.otel-collector-contour.yaml`: remove `podLabels: { istio.io/dataplane-mode: ambient }` block; keep `serviceAccount.automountServiceAccountToken: false` and all else.
 
-- [ ] **Step 2: Render/validate/commit/PR**
+- [x] **Step 2: Render/validate/commit/PR**
 
 ```bash
 kubectl kustomize vendored/contour > /tmp/contour-rendered.yaml
@@ -1106,7 +1106,7 @@ sh .ci/validate-helm.sh
 git commit -m "chore(istio): remove projectcontour pod ambient labels"
 ```
 
-- [ ] **Step 3: Orchestrator live cleanup verification**
+- [x] **Step 3: Orchestrator live cleanup verification**
 
 After sync/rollouts (Envoy DaemonSet maxSurge2/maxUnavailable0; authz/otel RollingUpdate):
 - Verify all 10 pods remain captured (`redirection=enabled`), namespace label still present; existing 3 APs + `contour-allow` accepted; Envoy boundary annotation true; no pod template ambient labels remain in live pod specs/labels (existing live pods may retain label until rolled, confirm rolled pods clean).
@@ -1127,13 +1127,13 @@ After sync/rollouts (Envoy DaemonSet maxSurge2/maxUnavailable0; authz/otel Rolli
 - Consumes: Tasks 1–15 complete and merged; all live evidence collected.
 - Produces: final Phase 3A runbook section 11; normative runbook clarification (Decision 8) for outbound-only workloads and egress-only NPs; high-level/spec/plan statuses; final audit evidence with exact live counts.
 
-- [ ] **Step 1: Run final read-only audit and record evidence in PR**
+- [x] **Step 1: Run final read-only audit and record evidence in PR**
 
 Run final audit after all Tasks 1–15 merged and stable:
 - 55/55 (or current) Applications Synced/Healthy; 8 namespace ambient labels (`immich`, `weknora`, `thanos`, `papra`, `sleep-analyzer`, `nats`, `rustfs`, `projectcontour`); 40 APs all `ZtunnelAccepted=True`, zero source ipBlocks, zero 15008 in AP rules; 10 NPs (6 deleted: nats, rustfs, rustfs-metrics, allow-contour-to-sleep-web, deny-ingress, chart papra; 1 added papra-egress; docling retained egress-only; 7 unrelated unmeshed/boundary NPs remain); 75 Running ambient pods steady state (excluding transient Jobs/movers) with expected/captured exact set; zero paired inner+15008 NP rules; zero AP source ipBlocks; KSM intent/captured UID diffs empty on both prom-kp replicas; alerts quiet; ztunnel capacity within thresholds; all negative matrix results and fresh-connection timestamped evidence recorded; short-lived evidence (Papra mover, both RustFS Sync-hook/CronJob instances, Contour certgen label/cleanup runs) recorded; Prometheus targets healthy; NATS streams R3/leader 1/targets up; RustFS 4/4 EC:2, replication quiet, object I/O and metrics up; projectcontour all 10 captured, Envoy xDS connected, HTTPProxy routes healthy.
 - Confirm no `NetworkPolicy` in `papra` with ingress; `papra-egress` and docling egress-only exact; `projectcontour/contour-allow` exact; NATS/RustFS from-less rules exact per spec.
 
-- [ ] **Step 2: Update runbook and normative rules**
+- [x] **Step 2: Update runbook and normative rules**
 
 Add runbook section 11 "Phase 3A first new-namespace group" with scope/order, PR ledger, final identities/policies, per-namespace evidence, forced-connection evidence, capacity, accepted limitations, rollback, deferred handoff. In runbook "NetworkPolicy and AuthorizationPolicy pattern" rules/table and final-audit definition, apply Decision 8:
 - captured workload with no inbound listeners = documented outbound-only relying on mesh-wide default deny; no empty allow-all/pod ALLOW policy required;
@@ -1141,7 +1141,7 @@ Add runbook section 11 "Phase 3A first new-namespace group" with scope/order, PR
 - final audit requires every enrolled workload either ingress ALLOW policy or documented outbound-only; NPs selecting enrolled workloads are egress-only or boundary; unmeshed workloads keep rule 4a ingress NPs; no transitional NP remains.
 Update high-level design status to note Phases 0–3A complete (Phase 3B next) and Phase 4 audit wording consistent with this clarification; update Phase 3A spec status `implemented (date)` and plan checkboxes/status/execution record. Keep historical Phase 0–2 sections intact.
 
-- [ ] **Step 3: Validate docs and open close-out PR**
+- [x] **Step 3: Validate docs and open close-out PR**
 
 ```bash
 git add docs/istio-ambient-runbook.md docs/superpowers/specs/2026-12-25-istio-ambient-rollout-completion-phase-3a-new-namespaces-design.md docs/superpowers/specs/2026-12-22-istio-ambient-rollout-completion-design.md docs/superpowers/plans/2026-12-25-istio-ambient-rollout-completion-phase-3a-new-namespaces.md
@@ -1159,3 +1159,66 @@ PR body: docs-only final audit/close-out, links to spec/plan, record PR ledger a
 - A failed RustFS/NATS gate is a rollback trigger, not a reason to widen policy; preserve SAs/assignments and follow the rollback order in the spec/Global Constraints.
 - Keep all short-lived capture evidence timestamped and tied to the exact Job/mover UID; do not close over an unobserved required workload.
 - If `projectcontour` certgen rotates xDS certificates on every sync, expect it on label/cleanup/revert; verify fresh xDS after every sync that changes projectcontour.
+
+## Execution record (2026-12-26)
+
+Status: complete. Tasks 1–16 executed in order; each task PR was merged with
+ArgoCD Synced/Healthy and live verification before the next started. No
+rollback was triggered.
+
+### PR ledger
+
+- papra: prep #2008 (`63d545a`), capture #2010 (`e62f6df`), cleanup #2014
+  (`8133cb7`).
+- sleep-analyzer: prep #2018 (`253bad0`), capture #2020 (`1abf851`), cleanup
+  #2021 (`073943e`).
+- nats: prep #2024 (`6a40fd3`) plus fix #2025 (`17d159b`, added
+  `rollingUpdate: null` for OnDelete — live ArgoCD `ComparisonError`),
+  capture #2026 (`319cc03`), cleanup #2027 (`50297c4`) plus fix #2028
+  (`11e835d`, restored explicit RollingUpdate — the chart base omits
+  `updateStrategy`).
+- rustfs: prep #2029 (`72c18db`), capture #2031 (`7cf1035`), cleanup #2034
+  (`935d4d8`).
+- projectcontour: contour-AP prep #2035 (`4278fb9`), capture #2036
+  (`c4b9d92`), cleanup #2037 (`1039d01`).
+- Task 16 close-out: the docs-only PR recording this execution record, the
+  runbook section 11, and the spec statuses.
+
+### Chart path corrections (Tasks 7/9)
+
+The NATS chart values path is `statefulSet.merge.spec.updateStrategy`; use
+`{type: OnDelete, rollingUpdate: null}` for OnDelete and explicit
+`{type: RollingUpdate, rollingUpdate: {maxUnavailable: 1, partition: 0}}` to
+restore RollingUpdate, because the chart base omits `updateStrategy`. The
+spec and this plan were corrected accordingly before the affected PRs merged.
+
+### Final audit (2026-12-26T04:10Z)
+
+- 56/56 Applications Synced/Healthy — 55 baseline plus the `gickup` app from
+  unrelated PR #2000 (not a Phase 3A change).
+- 8 namespace ambient labels (`immich`, `nats`, `papra`, `projectcontour`,
+  `rustfs`, `sleep-analyzer`, `thanos`, `weknora`); 75 Running ambient pods,
+  expected == captured (papra 2, sleep-analyzer 5, nats 4, rustfs 5,
+  projectcontour 10 in the Phase 3A group).
+- 40 AuthorizationPolicies, all `ZtunnelAccepted=True`; zero source
+  `ipBlocks`; zero `15008` entries in AP rules.
+- NetworkPolicies: 11 live versus 10 expected from the Phase 3A baseline —
+  the extra `gickup/deny-ingress` was added by the unrelated PR #2000 and is
+  not a Phase 3A change. Group-1 end state: `papra` keeps only its two
+  egress-only NetworkPolicies (`papra-egress`, `docling` DNS egress);
+  `sleep-analyzer`, `nats`, `rustfs`, and `projectcontour` have none.
+  Remaining: argocd 5, `weknora/weknora-frontend` boundary,
+  `woodpecker/buildkitd` + `woodpecker/rustfs`. Zero NP `ipBlock` rules;
+  zero paired inner-port + `15008` NP rules.
+- KSM intent/captured UID diffs empty on both `prom-kp` replicas;
+  `IstioPodNotCaptured`, `IstioPolicyDenials`, and the Nats/Rustfs/Papra/
+  SleepAnalyzer alert families quiet; ztunnel 8/8 ready with max CPU ~127m
+  and memory ~81Mi (limits 500m/512Mi).
+- Short-lived capture evidence: papra VolSync mover `volsync-src-papra-wpj44`
+  captured + Succeeded; both RustFS Sync-hook and CronJob reconcile instances
+  captured (ztunnel logs; completed pods drop the redirection annotation) and
+  completed; contour certgen captured on label/cleanup syncs.
+- Per-namespace evidence, accepted limitations, rollback order, and the
+  deferred Phase 3B handoff: `docs/istio-ambient-runbook.md` section 11
+  (the durable record; the Task 16 session evidence file under the plan's
+  `.superpowers` SDD directory holds the raw audit output).
