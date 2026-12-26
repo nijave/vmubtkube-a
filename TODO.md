@@ -256,16 +256,19 @@ recurring-events-exported-once bug). Not archived; no forced move today.
   fork is `ownkube/kubernetes-events-exporter` — young (9 stars, no tagged
   releases); digest-pin and treat as a stopgap.
 
-## 11. Teach the renovate regex manager version env vars (found closing item 1)
+## 11. Teach the renovate regex manager version env vars — RESOLVED 2026-12-26
 
-The `customManagers` regex in `renovate.json` matches image-style lines only
+The `customManagers` regex only matched image-style lines
 (`key: registry/repo:tag`), so the `# renovate:` annotations above
 `PLUTO_VERSION`, `KUBECONFORM_VERSION`, and `VENDIR_VERSION` in
-`.woodpecker.yaml` never yield updates and the pins rot quietly — pluto cuts
-a release per Kubernetes minor, so a stale pin loses deprecation coverage
-release by release. Add a matchString for `NAME: v1.2.3` env lines; a local
-replay of the current patterns against `.woodpecker.yaml` finds only the
-seven image references.
+`.woodpecker.yaml` never yielded updates and the pins rotted quietly — pluto
+cuts a release per Kubernetes minor, so a stale pin loses deprecation coverage
+release by release. The first custom manager now has a matchString for
+upper-case `NAME: v1.2.3` env lines, covering all four pinned tool env vars
+(including `PROMETHEUS_VERSION`, added after this item was filed):
+`KUBECONFORM_VERSION`, `PLUTO_VERSION`, `PROMETHEUS_VERSION`, and
+`VENDIR_VERSION`. A local replay matches all six `.woodpecker.yaml` env
+occurrences alongside the existing image references.
 
 ## 12. Cross-repo dependency caches (from the 2026-11-06 CI flakiness review)
 
