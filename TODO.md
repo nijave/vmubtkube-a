@@ -20,8 +20,8 @@ Removals in the target fail the build; deprecations print but pass
 steps install the binary with `PLUTO_VERSION` pinned under the
 `FairwindsOps/pluto` annotation (the `KUBECONFORM_VERSION` pattern), the
 `pluto-validate` pre-commit hook mirrors the CI step, and the README
-pre-commit section lists the binary. Caveat: renovate's regex manager doesn't
-parse those env-var lines yet — see item 11. Re-verified 2026-08-14: `sh
+pre-commit section lists the binary. The env-var pins are tracked by Renovate
+since item 11 was resolved (2026-12-26). Re-verified 2026-08-14: `sh
 .ci/validate-pluto.sh` exits clean against Kubernetes v1.37.0.
 
 ## 2. Explore policy/best-practice linting layer (conftest vs kube-linter)
@@ -319,8 +319,7 @@ shellcheck alone is the win; formatting is cosmetic.
 - shellcheck is GPL-3.0 (`koalaman/shellcheck`); fine for a CI tool. Use the
   image, or the `shellcheck-py` pre-commit hook. shfmt is BSD-3-Clause
   (`mvdan/sh`).
-- Pin the step image with the usual `# renovate:` annotation, remembering item
-  11 (the regex manager still cannot see env-var pins).
+- Pin the step image with the usual `# renovate:` annotation.
 
 ## 14. Lint `.woodpecker.yaml` with woodpecker-cli (from the 2026-11-25 bespoke-CI-tooling review)
 
@@ -339,8 +338,8 @@ official linter for exactly this.
   real push. It does catch schema errors, deprecated/unknown keys and bad habits
   the server complains about.
 - Version the CLI to the running server (3.x). `woodpeckerci/woodpecker-cli`
-  is the official image; pin it with `# renovate: datasource=docker` (item 11
-  again) and add a `.woodpecker.yaml`-scoped pre-commit hook.
+  is the official image; pin it with `# renovate: datasource=docker` and add a
+  `.woodpecker.yaml`-scoped pre-commit hook.
 
 ## 15. Replace the bespoke CI-script test harnesses with bats-core (from the 2026-11-25 bespoke-CI-tooling review)
 
@@ -406,8 +405,8 @@ annotations/labels, which promtool does not check), `promql/vector_matching`,
   which promtool cannot) but it needs read-only query access and a token, so it
   is a separate, non-blocking step if ever.
 - Pin the binary in `.woodpecker.yaml` (`ghcr.io/cloudflare/pint`) with a
-  `# renovate:` annotation (blocked on item 11) and add it to the pre-commit
-  hook's tool list next to promtool.
+  `# renovate:` annotation and add it to the pre-commit hook's tool list next
+  to promtool.
 
 ## Skipped (deliberately, 2026-07-05)
 
