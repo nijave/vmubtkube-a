@@ -1,0 +1,38 @@
+# Phase 3A ambient prep: principal-only AuthorizationPolicy for the NATS
+# server pods. Inert while the namespace is unmeshed; enforced by ztunnel
+# after the ambient capture label (Task 8).
+#
+#   4222 from-less (design rule 2: LAN device + in-cluster TLS-cert clients;
+#          the server authenticates client certificates itself)
+#   6222    server routes, principal of the chart SA `nats`
+#   7777    exporter scrape by Prometheus in monitoring
+#   No rule for 8222: kubelet probes bypass ztunnel.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: nats-allow
+  namespace: nats
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: nats
+      app.kubernetes.io/name: nats
+  action: ALLOW
+  rules:
+    - to:
+        - operation:
+            ports: ["4222"]
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/nats/sa/nats
+      to:
+        - operation:
+            ports: ["6222"]
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+      to:
+        - operation:
+            ports: ["7777"]

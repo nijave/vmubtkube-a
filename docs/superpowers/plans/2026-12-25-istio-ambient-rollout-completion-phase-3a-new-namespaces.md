@@ -22,7 +22,7 @@
 - **Policy-before-capture (design rule 9), pre-stage refinement.** Pre-stage APs and transitional NP rules while unmeshed (a Phase 1-style refinement of rule 9 step 2, same as Phase 2, to avoid cross-resource sync races); they are inert while unmeshed. Namespace-label capture PRs change only the label. Cleanup/retirement PRs run only after capture and flow verification. Never remove an ALLOW policy while its workload remains captured; mesh-wide `istio-system/allow-nothing` fails closed.
 - **No AP/source IP rules.** All new APs are principal-only except the two design-rule-2 from-less LAN-open rules (NATS `4222`; RustFS `9000`/`9001`). No AP has a source `ipBlock` or `15008` in its rules. The only `ipBlock` entries in Phase 3A are the temporary link-local `169.254.7.127/32` NP probe rules in Tasks 1, 4, 7, and 10, deleted with their NPs. Never pair an inner application port with `15008` in one NP rule. `sleep-analyzer/deny-ingress` stays empty until deletion.
 - **One ingress policy layer per meshed workload.** Remove ingress NetworkPolicies after capture; preserve egress-only `papra-egress` and docling egress NP. Envoy keeps `ambient.istio.io/bypass-inbound-capture: "true"` and `envoy-allow-all`; existing `python-envoy-authz-allow` and `otel-collector-allow` stay unchanged. `projectcontour` keeps Envoy at the boundary.
-- **Render first; stop on chart drift.** For each chart-changing prep PR (`papra`, `nats`, `rustfs`), render the pinned chart with intended values and record actual SA names/labels/automount/update strategy before any live change. If rendered values differ from the spec, stop and update the spec before proceeding. In particular NATS chart 2.15.4 must render SAs `nats`/`nats-box`, `serviceAccountName` assignments, `automountServiceAccountToken: false`, and `statefulSet.merge.updateStrategy.type: OnDelete`; RustFS 1.1.0 must render `serviceAccount.automount: false`; Papra must render `app.kubernetes.io/name: papra` pod labels and no NetworkPolicy when `networkPolicy.enabled: false`.
+- **Render first; stop on chart drift.** For each chart-changing prep PR (`papra`, `nats`, `rustfs`), render the pinned chart with intended values and record actual SA names/labels/automount/update strategy before any live change. If rendered values differ from the spec, stop and update the spec before proceeding. In particular NATS chart 2.15.4 must render SAs `nats`/`nats-box`, `serviceAccountName` assignments, `automountServiceAccountToken: false`, and `statefulSet.merge.spec.updateStrategy.type: OnDelete`; RustFS 1.1.0 must render `serviceAccount.automount: false`; Papra must render `app.kubernetes.io/name: papra` pod labels and no NetworkPolicy when `networkPolicy.enabled: false`.
 - **Identity changes persist.** Keep dedicated SAs and `serviceAccountName` assignments through capture and rollback; reverting an identity migration is a separate controlled rollout. Policy-only pre-stage PRs are inert and may be reverted before capture. Do not leave workloads referencing a removed SA.
 - **RustFS rollout safety.** StatefulSet rolling updates are not constrained by the PDB. Change only `serviceAccount.automount` (no pod-template rollout marker); replace pods one at a time through the eviction API with the per-pod gates below. Never overlap a node drain/kured reboot/upgrade with a RustFS or NATS replacement.
 - **NATS rollout safety.** Use the temporary `OnDelete` update strategy so each server pod is replaced deliberately; restore default RollingUpdate in cleanup. After every replacement verify actual stream health, not just pod readiness.
@@ -594,8 +594,9 @@ Add under `valuesObject:` at the same level as `config:`, `container:`, etc.:
             automountServiceAccountToken: false
         statefulSet:
           merge:
-            updateStrategy:
-              type: OnDelete
+            spec:
+              updateStrategy:
+                type: OnDelete
 ```
 Under the existing `natsBox:` block (same level as `contextsSecret:`/`contexts:`) add:
 ```yaml
@@ -726,7 +727,7 @@ After sync and capture, replace all three NATS server pods one at a time again u
 
 **Files:**
 - Modify: `nats-networkpolicy.yaml` (delete file or remove NP document; prefer delete file)
-- Modify: `application.nats.yaml` (remove temporary `statefulSet.merge.updateStrategy` block)
+- Modify: `application.nats.yaml` (remove temporary `statefulSet.merge.spec.updateStrategy` block)
 
 **Interfaces:**
 - Consumes: Task 8 verified capture.
