@@ -9,8 +9,9 @@ Synced/Healthy. No manifest changes came out of the audit.
 
 This runbook originally documented the Vikunja stack; it now also covers the
 later ambient enrollments: the CNPG default cluster (section 7), Immich,
-WeKnora, the completed Thanos stack (section 8), and the Phase 2
-existing-namespace completion (section 10). The Phase 0 inventory
+WeKnora, the completed Thanos stack (section 8), the Phase 2
+existing-namespace completion (section 10), and the Phase 3A first
+new-namespace group (section 11). The Phase 0 inventory
 and policy lists were refreshed by the 2026-12-22T20:26–20:38Z Phase 0 audit;
 section 3 keeps the original 2026-12-21 Vikunja-stack audit rows, adds the
 CNPG and Thanos rows, and points to sections 7–8 for detail.
@@ -46,6 +47,26 @@ enrolled with its own identity (ServiceAccount `weknora-postgres`). Sections
 their Phase 1 evidence with historical markers; the full Phase 2 scope, PR
 ledger, audit evidence, accepted limitations, rollback, and deferred
 follow-ups are in section 10.
+
+**Phase 3A first new-namespace group (spec:
+`docs/superpowers/specs/2026-12-25-istio-ambient-rollout-completion-phase-3a-new-namespaces-design.md`;
+plan:
+`docs/superpowers/plans/2026-12-25-istio-ambient-rollout-completion-phase-3a-new-namespaces.md`)**
+completed on 2026-12-26 and is recorded from the live read-only final audit at
+2026-12-26T04:10Z (context `kubernetes-admin@kubernetes`): 56/56 Applications
+Synced/Healthy (55 baseline plus the unrelated `gickup` app from PR #2000),
+8 namespace ambient labels (`immich`, `nats`, `papra`, `projectcontour`,
+`rustfs`, `sleep-analyzer`, `thanos`, `weknora`), 75 Running ambient pods with
+an empty expected/live diff, 40 AuthorizationPolicies all
+`ZtunnelAccepted=True` with zero source `ipBlocks` and no `15008` in AP rules,
+and 11 NetworkPolicies (10 expected after Phase 3A plus the unrelated
+`gickup/deny-ingress`; the Phase 3A group keeps only `papra`'s two egress-only
+policies). The normative "NetworkPolicy and AuthorizationPolicy pattern" rules
+and table now carry the Decision 8 outbound-only/egress-only clarification
+(rule 8). The full Phase 3A scope, PR ledger, per-namespace evidence, accepted
+limitations, rollback, and deferred handoff are in section 11; the live-state
+counts in sections 1–2 and 4 below are the 2026-12-24 Phase 2 audit and are
+superseded for the Phase 3A namespaces by section 11.
 
 ## Policy selection guidance
 
@@ -118,7 +139,10 @@ policy on this cluster.
    the root namespace `istio-system` (`allow-nothing`) makes every enrolled
    workload deny by default. A workload that is enrolled but matched by no
    ALLOW policy is therefore closed, not open. Every enrolled workload needs
-   its own ALLOW policy before or with enrollment. Removing a workload's
+   its own ALLOW policy before or with enrollment, unless it is documented
+   outbound-only (rule 8): a captured workload with no inbound listeners
+   relies on mesh-wide default deny and needs no ingress ALLOW policy — do
+   not add empty allow-all policies to satisfy an audit. Removing a workload's
    ALLOW policy now denies its traffic instead of opening it.
 4. **NetworkPolicy remains only in these cases:**
    - **(a) Unmeshed workload:** NetworkPolicy is its only layer; write it as
@@ -132,7 +156,8 @@ policy on this cluster.
      NetworkPolicy remains after the 2026-12-23 retirement. While such a
      NetworkPolicy exists it must also allow TCP `15008` from the meshed
      callers and `169.254.7.127/32` (the kubelet probe SNAT address), or
-     meshed traffic and probes break.
+     meshed traffic and probes break. The final audit requires that no
+     transitional NetworkPolicy remains (rule 8).
    - **(c) Boundary workload** with the
      `ambient.istio.io/bypass-inbound-capture: "true"` annotation (Contour
      Envoy, the WeKnora frontend): plaintext inbound from clients outside
@@ -143,6 +168,13 @@ policy on this cluster.
      reachable under the mesh-wide default deny. If meshed callers use HBONE,
      the NetworkPolicy must also allow outer TCP `15008` (from-all is
      acceptable; ztunnel still enforces the AuthorizationPolicy inner port).
+   - **(d) Egress-only isolation on a meshed workload (design rule 5):** an
+     existing egress NetworkPolicy that limits what a meshed workload may
+     call stays (`papra`/`docling`). It selects enrolled workloads but has no
+     ingress rules, so it does not violate the no-ingress-NetworkPolicy rule
+     for meshed workloads. Calico sees every meshed destination as port
+     `15008`, so it must allow `15008` to each meshed destination by pod
+     selector, never to all pods.
 5. **Order for moving a workload off NetworkPolicy:** enroll every caller,
    then make the `AuthorizationPolicy` principal-only (no `ipBlocks`), then
    delete the NetworkPolicy. Never delete the NetworkPolicy while an
@@ -152,8 +184,9 @@ policy on this cluster.
    `istio.io/dataplane-mode: ambient` when most of its pods have a reason to
    be meshed, opt individual pods out with `istio.io/dataplane-mode: none`,
    or use pod-level opt-in when only a small part of the namespace qualifies.
-   Every pod in a labeled namespace must either have its own ALLOW policy (or
-   be opted out) because of mesh-wide default deny. A namespace label also
+   Every pod in a labeled namespace must either have its own ALLOW policy, be
+   opted out, or be documented outbound-only (rule 8) because of mesh-wide
+   default deny. A namespace label also
    captures CronJobs, VolSync movers and other short-lived pods, so each
    phase must account for them. With pod-level labels, a chart or template
    change can silently drop the label and un-enroll a pod. Phase 0 stayed
@@ -174,13 +207,26 @@ policy on this cluster.
    `AMBIENT_RECONCILE_POD_RULES_ON_STARTUP: "true"` in
    `ConfigMap/istio-cni-config` to repair this. Kured drains nodes for
    planned reboots.
+8. **Final audit (Decision 8 clarification).** The final audit requires every
+   enrolled workload to have either an ingress ALLOW policy or a documented
+   outbound-only classification. A captured workload with no inbound
+   listeners is documented outbound-only and relies on mesh-wide default deny
+   (`istio-system/allow-nothing`); it needs no ingress ALLOW policy, and no
+   empty allow-all or no-op ALLOW policy is added to satisfy the audit.
+   Meshed workloads have no ingress NetworkPolicy; every NetworkPolicy
+   selecting an enrolled workload is egress-only (rule 4d, design rule 5) or
+   a `bypass-inbound-capture` boundary policy (rule 4c). Unmeshed workloads
+   keep their ingress NetworkPolicies as the only layer (rule 4a), and no
+   transitional NetworkPolicy (rule 4b) remains. This clarifies the existing
+   one-layer and rule 5 design; it is not an alert or policy-rule change.
 
 | Workload | AuthorizationPolicy | NetworkPolicy |
 |---|---|---|
-| Meshed, only meshed callers | `ALLOW` with `principals` + `ports` | None |
+| Meshed, only meshed callers | `ALLOW` with `principals` + `ports` | None (egress-only allowed where required, rule 4d) |
+| Meshed, outbound-only (no inbound listeners, rule 8) | None required — documented outbound-only under mesh-wide default deny; no empty ALLOW policy | None (egress-only allowed where required, rule 4d) |
 | Meshed, unmeshed `ipBlock` caller (rule 4b) | `ALLOW` with `principals` + `ports`, plus the transitional `ipBlock` rule | Kept until the caller is enrolled; must allow `15008` from meshed callers and `169.254.7.127/32` |
 | Boundary, `bypass-inbound-capture` (rule 4c) | Allow-all (one empty rule) | Restricts the plaintext ports |
-| Unmeshed | None | Only layer; write as before |
+| Unmeshed | None | Only ingress layer (rule 4a); write as before |
 
 ## 1. Enrolled workloads and identities
 
@@ -1252,9 +1298,10 @@ Full uninstall (only after every enrollment is reverted):
   istio-cni node agent watches Namespaces and enqueues all pods in the
   namespace when a label lands, so no restart is needed to capture existing
   pods; the same mechanism captures future VolSync movers, CronJobs, and any
-  new workload. Every pod in a labeled namespace must have an ALLOW policy (or
-  an explicit `istio.io/dataplane-mode: none` opt-out) because of the
-  mesh-wide default deny — a future CNPG-generated Job in `weknora` is the
+  new workload. Every pod in a labeled namespace must have an ALLOW policy, an
+  explicit `istio.io/dataplane-mode: none` opt-out, or a documented
+  outbound-only classification (rule 8) because of the mesh-wide default
+  deny — a future CNPG-generated Job in `weknora` is the
   known example (section 10). The `IstioPodNotCaptured` alert's
   namespace-label branch is live and keeps these namespaces covered even if a
   chart drops a pod label.
@@ -2628,3 +2675,195 @@ labels and verify capture first.
 4. WeKnora app/docreader ServiceAccount split (docreader identity).
 5. Done in Phase 2: WeKnora Postgres enrollment and identity split, `immich`/
    `weknora`/`thanos` namespace labels, Phase 1 clean-up confirmation.
+
+## 11. Phase 3A first new-namespace group
+
+**Spec:**
+`docs/superpowers/specs/2026-12-25-istio-ambient-rollout-completion-phase-3a-new-namespaces-design.md`;
+**plan:**
+`docs/superpowers/plans/2026-12-25-istio-ambient-rollout-completion-phase-3a-new-namespaces.md`.
+Completed 2026-12-26; final read-only audit recorded at 2026-12-26T04:10Z
+(context `kubernetes-admin@kubernetes`). Phase 3A enrolled the first
+high-level Phase 3 group — `papra`, `sleep-analyzer`, `nats`, `rustfs`, and
+the `contour` remainder of `projectcontour` — with dedicated identities,
+principal-only AuthorizationPolicies (plus the two design-rule-2 from-less
+LAN-open rule sets on NATS `4222` and RustFS `9000`/`9001`), preserved
+`papra`/`docling` egress isolation, and retired ingress NetworkPolicies. The
+normative pattern rules were clarified at close-out with the Decision 8
+outbound-only/egress-only rules (rule 8 and rule 4d above).
+
+### Scope and order
+
+For each namespace in order — `papra`, `sleep-analyzer`, `nats`, `rustfs`,
+`projectcontour` — the same three-PR shape:
+
+1. Prep PR: dedicated ServiceAccounts (`automountServiceAccountToken: false`),
+   `serviceAccountName` assignments, principal-only AuthorizationPolicies,
+   and temporary outer `15008` NetworkPolicy rules plus link-local
+   `169.254.7.127/32` probe rules, pre-staged while the namespace is unmeshed
+   (inert; a Phase 1-style refinement of design rule 9).
+2. Capture PR: the namespace `istio.io/dataplane-mode: ambient` label only
+   (`projectcontour` via a `vendored/contour/kustomization.yaml` patch).
+3. Cleanup PR: retire ingress NetworkPolicies, restore NATS RollingUpdate,
+   remove `projectcontour` pod ambient labels, verify the negative matrix.
+
+Chart renders were asserted before each chart-changing prep PR; rendered
+values matched the spec after the NATS correction recorded in the PR ledger.
+
+### PR ledger
+
+Phase 3A landed as isolated PRs, in task order: papra prep #2008 (`63d545a`),
+capture #2010 (`e62f6df`), cleanup #2014 (`8133cb7`); sleep-analyzer prep
+#2018 (`253bad0`), capture #2020 (`1abf851`), cleanup #2021 (`073943e`); nats
+prep #2024 (`6a40fd3`) plus fix #2025 (`17d159b`, added
+`rollingUpdate: null` for OnDelete — live ArgoCD `ComparisonError`), capture
+#2026 (`319cc03`), cleanup #2027 (`50297c4`) plus fix #2028 (`11e835d`,
+restored explicit RollingUpdate — the chart base omits `updateStrategy`);
+rustfs prep #2029 (`72c18db`), capture #2031 (`7cf1035`), cleanup #2034
+(`935d4d8`); projectcontour contour-AP prep #2035 (`4278fb9`), capture #2036
+(`c4b9d92`), cleanup #2037 (`1039d01`); and the docs-only Task 16 close-out
+PR recording this section.
+
+Chart value corrections made during Tasks 7/9 (also fixed in the spec/plan):
+the NATS chart values path is `statefulSet.merge.spec.updateStrategy`; use
+`{type: OnDelete, rollingUpdate: null}` for OnDelete and explicit
+`{type: RollingUpdate, rollingUpdate: {maxUnavailable: 1, partition: 0}}` to
+restore RollingUpdate, because the chart base omits `updateStrategy`.
+
+### Final audit evidence (2026-12-26T04:10Z)
+
+- Applications: 56/56 Synced/Healthy (55 baseline plus the `gickup` app from
+  unrelated PR #2000).
+- Namespace ambient labels: exactly 8 — `immich`, `nats`, `papra`,
+  `projectcontour`, `rustfs`, `sleep-analyzer`, `thanos`, `weknora`.
+- Ambient pods: 75 expected == 75 live captured (empty expected/live diff),
+  per namespace: `cnpg-system` 1, `default` 4, `immich` 5, `monitoring` 19,
+  `nats` 4, `papra` 2, `projectcontour` 10, `rustfs` 5, `sleep-analyzer` 5,
+  `thanos` 15, `weknora` 5. Phase 3A group: papra 2/2, sleep-analyzer 5/5,
+  nats 4/4, rustfs 5/5, projectcontour 10/10.
+- AuthorizationPolicies: 40, all `ZtunnelAccepted=True`; zero source
+  `ipBlocks`; no `15008` entries in AP rules.
+- NetworkPolicies: 11 total — argocd 5, `gickup/deny-ingress` (unrelated,
+  from PR #2000), `papra/docling` (egress-only DNS), `papra/papra-egress`
+  (egress-only DNS plus docling `15008`), `weknora/weknora-frontend`
+  (boundary), `woodpecker/buildkitd`, `woodpecker/rustfs`. The count is 11
+  versus the 10 expected from the Phase 3A baseline: the extra
+  `gickup/deny-ingress` was added by the unrelated PR #2000, not by Phase 3A.
+  Group-1 end state: `papra` keeps only its two egress-only NetworkPolicies;
+  `sleep-analyzer`, `nats`, `rustfs`, and `projectcontour` have none. Zero NP
+  `ipBlock` rules; zero paired inner-port + `15008` NP rules.
+- KSM/alerts on both `prom-kp` replicas: namespace label count 8; intent UID
+  set equals expected; captured UID set equals live captured;
+  `IstioPodNotCaptured`, `IstioPolicyDenials`, and the Nats/Rustfs/Papra/
+  SleepAnalyzer alert families quiet.
+- ztunnel: 8/8 ready; top CPU max ~127m, memory max ~81Mi — within the
+  500m/512Mi thresholds and the sustained-breach gates.
+
+### Per-namespace evidence
+
+Fresh-connection, negative-probe, and short-lived-workload evidence per
+namespace (all from the 2026-12-26 audits; intentional denials are ztunnel
+`allow policies exist, but none allowed` log lines, never Calico guesses;
+`time_connect` is never used as a policy signal):
+
+- **papra:** `papra-allow` (Envoy→1221) and `docling-allow` (papra→5001);
+  fresh Envoy/Papra requests 200 after capture; papra→docling 200; wrong-SA
+  meshed probe and unmeshed plaintext probe denied (ztunnel logs); egress
+  verified with actual HTTP/read attempts (blocked/timeout) from the existing
+  Papra/Docling pods — raw TCP connect is not a policy signal; VolSync mover
+  `volsync-src-papra-wpj44` captured (`redirection=enabled`) and Succeeded,
+  lastSync advanced 00:30:34Z→01:00:33Z; docling SA automount false; chart
+  NetworkPolicy disabled with `networkPolicy.enabled: false` and replaced by
+  the repo-managed egress-only NPs.
+- **sleep-analyzer:** four new SAs (`sleep-web`, three stagers) automount
+  false; `sleep-worker` SA/RoleBinding unchanged; `sleep-web-allow`
+  (Envoy→8080); fresh Envoy request 200; all 5 pods captured; wrong-SA meshed
+  and unmeshed plaintext probes reset/denied; `sleep-worker` RBAC patch
+  verified; both NetworkPolicies deleted.
+- **nats:** SAs `nats`/`nats-box` automount false; `nats-allow` (from-less
+  4222, 6222 principal `nats`, 7777 `prom-kp`); pre-capture and post-capture
+  OnDelete replacement rounds each replaced `nats-0/1/2` one at a time with
+  gates (3 ready, streams R3 current, meta leader 1, PodMonitor 3/3);
+  `nats-box` CLI pub/sub succeeded; `sleep-stager-ezscore` restarted and
+  faststream clients reconnected (fresh connections); ztunnel allowed
+  `nats→nats:6222` and clients/`nats-box`→4222; one transient `prometheus-1`
+  deny during capture, then both replicas 3/3 up; 8222/6222 wrong-SA probes
+  denied; cleanup left explicit RollingUpdate and no NetworkPolicy; alerts
+  quiet.
+- **rustfs:** SA `rustfs` automount false and separate `rustfs-metrics` SA/pod
+  automount false; `rustfs-allow` (from-less 9000/9001 plus the `rustfs`
+  principal on all ports) and `rustfs-metrics-allow` (`rustfs`→4318,
+  `prom-kp`→8889); controlled eviction rounds before and after capture, one
+  pod at a time, with gates 4 Ready / `offline_count` 0 / `online_count` 4 /
+  replication queue 0 plus a 1MiB S3 PUT/GET/DELETE probe; new pods have no
+  kube-api-access token; metrics pod restarted and target up on both
+  `prom-kp` replicas; ztunnel allowed `rustfs→9000`, `rustfs→4318`,
+  `prom-kp→8889`; replication object
+  `phase3a-replication-1798255362.bin` written to `sleep-recordings/snapshots`,
+  queue 0, verified on the `vmubthh01` target and cleaned; Sync-hook Jobs
+  `rustfs-config-reconcile-62zxp` and
+  `rustfs-vmubthh01-config-reconcile-9t7mm` plus manual CronJob Jobs completed
+  with ztunnel `starting proxy`/access capture evidence (completed Job pods
+  lose the redirection annotation, so ztunnel logs were used); manual Jobs
+  deleted; NetworkPolicies deleted; default-SA probes denied at 4318/8889
+  with ztunnel logs; 9000/9001 stay from-less per design rule 2.
+- **projectcontour:** namespace label via `vendored/contour/kustomization.yaml`
+  patch; `contour-allow` (Envoy→8001) plus the 3 existing APs; Envoy keeps
+  `ambient.istio.io/bypass-inbound-capture: "true"`; pod ambient labels
+  removed from the Envoy DaemonSet patch, `python-envoy-authz`, and
+  `otel-collector` (the namespace label keeps them captured); sequential
+  restart of both contour replicas (hbvvm→qsgv6→dhjkn→ck7pq) forced fresh
+  xDS/connections with all 5 Envoy admin CDS=1, RDS=1, `update_failure=0`,
+  `update_success` advancing; all HTTPProxies `currentStatus` valid; sample
+  papra/sleep routes 200; certgen runs captured via ztunnel starting-proxy
+  evidence on label/cleanup syncs; wrong-SA meshed and plaintext opt-out
+  probes denied at 8001 with ztunnel logs.
+
+### Accepted limitations
+
+- Future pods in labeled namespaces default-deny until they get a policy or
+  an explicit `istio.io/dataplane-mode: none` opt-out (fail-closed).
+- NATS `4222` and RustFS `9000`/`9001` stay from-less LAN-open by design
+  (design rule 2); application auth (NATS client certs, RustFS SigV4/console)
+  remains the boundary.
+- Link-local `169.254.7.127/32` reach to captured pods after NetworkPolicy
+  retirement (node access control is the boundary; as in Phases 1–2).
+- Brief partial-capture denials during namespace capture are absorbed by the
+  `IstioPolicyDenials` 20-minute `for:`; persistent denials remain a blocker.
+- Contour syncs re-run certgen and rotate xDS certificates; brief xDS churn
+  accepted while 2 contour replicas/5 Envoy pods keep serving.
+- RustFS StatefulSet rollouts are not PDB-bounded; replacement stays manual
+  eviction with per-pod gates.
+- Egress/upload tests use actual HTTP/read attempts; raw TCP connect is not a
+  policy signal.
+- Completed short-lived pods lose the `redirection` annotation; their capture
+  is evidenced through ztunnel logs.
+
+### Rollback order
+
+Per the Phase 3A spec, in strict reverse order: (1) restore original
+pre-Phase-3A NetworkPolicies alongside transitional HBONE/probe rules if they
+were removed; (2) verify live policy shapes and continued HBONE
+connectivity/probes; (3) revert the namespace label; (4) confirm pods are
+uncaptured and verify fresh plaintext connectivity/probes; (5) remove
+transitional rules only after recovery. Keep dedicated SAs and
+`serviceAccountName` assignments (reverting an identity migration is a
+separate controlled rollout). For `papra`, restore chart
+`networkPolicy.enabled: true` first and confirm the chart NP restored before
+adjusting the explicit egress NP. For `projectcontour` after pod-label
+cleanup, restore the 8 pod ambient labels and verify capture first, then
+revert the namespace label and verify fresh plaintext xDS. Never remove an
+ALLOW policy while its workload is still captured — under
+`istio-system/allow-nothing` that fails closed.
+
+### Deferred handoff
+
+1. Phase 3B: `hyperdx`, `argocd`, then `woodpecker`, `default`, `media` per
+   the high-level design's Phase 3 order.
+2. `monitoring` and `cnpg-system` namespace labels (including `barman-cloud`
+   enrollment or opt-out).
+3. WeKnora app/docreader ServiceAccount split (docreader identity).
+4. Legacy LAN TLS/auth tightening for the from-less design-rule-2 ports.
+5. Phase 4 outstanding checks (high-level design): interactive OIDC login,
+   large transfer/long-lived websocket, Postgres failover and restore, new
+   node taint registration, and the Decision 8 final-audit wording.

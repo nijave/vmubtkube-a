@@ -1,8 +1,9 @@
 # Istio ambient roll-out completion: high-level design
 
-Date: 2026-12-22. Status: in progress. Phases 0–2 are complete (2026-12-24;
-Phase 2's record is in its spec and in `docs/istio-ambient-runbook.md`
-section 10); Phase 3 is next.
+Date: 2026-12-22. Status: in progress. Phases 0–3A are complete (2026-12-26;
+Phase 3A's record is in its spec and in `docs/istio-ambient-runbook.md`
+section 11); Phase 3B (`hyperdx`, `argocd`, then `woodpecker`, `default`,
+`media`) is next.
 
 This document sets the end state, the rules for deciding what joins the mesh,
 and the order of work. The level stays high on purpose: each phase gets its
@@ -216,8 +217,15 @@ egress isolation under rule 5.
 - A large transfer and a long-lived websocket through ztunnel.
 - A Postgres failover under the mesh, and a restore from backup.
 - A new node that joins with the taint and loses it once ztunnel runs.
-- Final audit: no PodCIDR `ipBlock` left, every enrolled workload has a
-  policy, and the runbook lists every exception with its reason.
+- Final audit: no PodCIDR `ipBlock` left; every enrolled workload has either
+  an ingress `AuthorizationPolicy` or a documented outbound-only
+  classification (a captured workload with no inbound listeners relies on
+  mesh-wide default deny and gets no empty allow-all policy); every
+  `NetworkPolicy` selecting an enrolled workload is egress-only (rule 5) or
+  a `bypass-inbound-capture` boundary policy; unmeshed workloads keep their
+  ingress `NetworkPolicy` as their only layer; no transitional
+  `NetworkPolicy` remains; and the runbook lists every exception with its
+  reason.
 
 ## Constraints and known risks
 

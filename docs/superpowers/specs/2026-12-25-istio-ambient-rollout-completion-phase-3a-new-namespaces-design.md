@@ -1,6 +1,18 @@
 # Istio ambient roll-out completion — Phase 3A first new-namespace group design
 
-Date: 2026-12-25. Status: proposed (not yet implemented).
+Date: 2026-12-25. Status: implemented (2026-12-26). Final read-only audit
+recorded at 2026-12-26T04:10Z (context `kubernetes-admin@kubernetes`): 56/56
+Applications Synced/Healthy (55 baseline plus the unrelated `gickup` app from
+PR #2000), 8 namespace ambient labels, 40 AuthorizationPolicies all
+`ZtunnelAccepted=True` (zero source `ipBlocks`, no `15008` in AP rules),
+11 NetworkPolicies (10 expected from the Phase 3A baseline plus
+`gickup/deny-ingress` added by the unrelated PR #2000), and 75 Running
+ambient pods with an empty expected/live diff. The chart value corrections
+found during Tasks 7/9 are already recorded in the NATS/RustFS decisions
+below (`statefulSet.merge.spec.updateStrategy` path;
+`{type: OnDelete, rollingUpdate: null}` and the explicit RollingUpdate
+restore form). The full record is in `docs/istio-ambient-runbook.md`
+section 11.
 
 Builds on
 [`2026-12-22-istio-ambient-rollout-completion-design.md`](2026-12-22-istio-ambient-rollout-completion-design.md)
