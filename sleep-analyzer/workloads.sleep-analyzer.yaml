@@ -211,6 +211,7 @@ spec:
       labels:
         app: sleep-stager-ezscore
     spec:
+      serviceAccountName: sleep-stager-ezscore
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -327,6 +328,7 @@ spec:
       labels:
         app: sleep-stager-ensemble
     spec:
+      serviceAccountName: sleep-stager-ensemble
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -473,6 +475,7 @@ spec:
       labels:
         app: sleep-stager-sleepecg
     spec:
+      serviceAccountName: sleep-stager-sleepecg
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -582,6 +585,7 @@ spec:
       labels:
         app: sleep-web
     spec:
+      serviceAccountName: sleep-web
       automountServiceAccountToken: false
       # Service sleep-web otherwise injects SLEEP_WEB_PORT=tcp://..., which
       # collides with sleep-analyzer web's SLEEP_WEB_PORT setting.
