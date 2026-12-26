@@ -217,7 +217,7 @@ steps:
     depends_on: [validate, validate-pluto]
     environment:
       # renovate: datasource=github-releases depName=carvel-dev/vendir
-      VENDIR_VERSION: v0.46.0
+      VENDIR_VERSION: v0.47.0
     commands:
       - wget -q -t 3 -T 30 -O /usr/local/bin/vendir "https://github.com/carvel-dev/vendir/releases/download/$VENDIR_VERSION/vendir-linux-amd64"
       - chmod +x /usr/local/bin/vendir
