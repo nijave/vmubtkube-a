@@ -33,7 +33,7 @@ spec:
     repoURL: ghcr.io/helmforgedev/helm
     chart: papra
     # Leave image.tag unset so the official rootless image tracks the chart's
-    # appVersion (26.7.1-rootless in chart 1.0.4).
+    # appVersion (26.7.1-rootless in chart 1.0.5).
     targetRevision: 1.0.5
     helm:
       releaseName: papra

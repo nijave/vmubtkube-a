@@ -1,0 +1,37 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: papra-allow
+  namespace: papra
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: papra
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/projectcontour/sa/envoy
+      to:
+        - operation:
+            ports: ["1221"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: docling-allow
+  namespace: papra
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: docling
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/papra/sa/papra
+      to:
+        - operation:
+            ports: ["5001"]
