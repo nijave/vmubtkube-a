@@ -1,6 +1,6 @@
 # HA NATS JetStream. Design:
 # docs/superpowers/specs/2026-11-25-nats-jetstream-design.md
-# PKI: nats-pki.yaml. Network: nats-networkpolicy.yaml. Alerts: nats-alerts.yaml.
+# PKI: nats-pki.yaml. Alerts: nats-alerts.yaml.
 #
 # Rules for editing these values:
 #  - Clients (pods and nats-box included) dial nats.k8s.somemissing.info. The
@@ -51,25 +51,11 @@ spec:
     helm:
       releaseName: nats
       valuesObject:
-        # Phase 3A ambient prep: dedicated chart SAs with automount off, and a
-        # temporary OnDelete update strategy so the SA rollout replaces each
-        # server pod deliberately (gated one pod at a time). RollingUpdate is
-        # restored in the Phase 3A cleanup PR.
+        # Phase 3A ambient prep: dedicated chart SAs with automount off.
         serviceAccount:
           enabled: true
           merge:
             automountServiceAccountToken: false
-        statefulSet:
-          # The chart deep-merges `statefulSet.merge` into the StatefulSet
-          # document root, so the strategy must go under `spec:` here.
-          merge:
-            spec:
-              updateStrategy:
-                type: OnDelete
-                # Kubernetes rejects `type: OnDelete` while rollingUpdate is
-                # present; explicitly null it so the chart-rendered field is
-                # cleared instead of deep-merged over.
-                rollingUpdate: null
         config:
           cluster:
             enabled: true
