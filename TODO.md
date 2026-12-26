@@ -210,32 +210,35 @@ Unscheduled but agreed-relevant; roughly by value:
   version) could co-host with the item-3 service and replace DB-stored CI
   secrets (`vendir_push_ssh_key`) with Bitwarden-backed ones.
 
-## 9. hyperdx MongoDB: operator now on MCK; mongod version pinned by the kernel check (from the 2026-08-14 image-age review)
+## 9. hyperdx MongoDB: operator now on MCK; mongod version pinned by the kernel check — RESOLVED 2026-12-26
 
 The operator migration landed 2026-08-15: PR #422 repointed the app to MCK
-(`mongodb/mongodb-kubernetes` 1.10.0), which reconciles the same
+(`mongodb/mongodb-kubernetes` currently 1.17.0), which reconciles the same
 `MongoDBCommunity` CR on mongod 8.0.4. All verification gates passed;
 `docs/mongodb-mck-migration-runbook.md` records the executed procedure,
 including two corrections to the original plan (the operator Deployment
 needed a delete-and-recreate for its immutable selector, and the child app
 needed a manual sync after its automated retries ran out).
 
-What stays open is the version decision, now under a hard constraint: mongod
-releases past 8.0.4 refuse to start on Linux kernel >=6.19 (the
-SERVER-121912 fatal check). Renovate PR #420 demonstrated this with 8.0.29 on
-the kernel-7.0.0 workers (`hyperdx-1` crash-looped until PR #425 reverted the
-bump), and `renovate.json` now pins `mongodb/mongodb-community-server` to
-exactly 8.0.4.
+Follow-up work completed 2026-12-26:
 
-- Confirm whether the 8.2/8.3 image lines start on kernel 7.0 before any
-  bump; we have not verified where in the 8.0.x stream the check first
-  appears (we have only observed 8.0.29 failing and 8.0.4 working). The
-  same answer decides whether the `docker.io/mongodb` ubi8 repo pin should
-  move to quay.io's ubi9 line.
-- Give the workload a standing backup: no volsync `ReplicationSource` and no
-  VolumeSnapshotClass cover it, so the only restore point is a manual dump.
-  The runbook's gate-1 command (`--db=hyperdx`, with the count check) is the
-  tested procedure; either schedule it or add a `ReplicationSource`.
+- Mongod version decision verified with throwaway single-node pods on
+  `vmubtkube-a24` / `vmubtkube-a21` (Ubuntu `7.0.0-44-generic`, version
+  signature `7.0.0-44.44~24.04.1-generic 7.0.14`): 8.0.20 starts and stays
+  healthy; the SERVER-121912 startup check first appears in 8.0.21 and
+  rejects the kernel through 8.0.29 even with
+  `MONGODB_CONFIG_OVERRIDE_NOTCMALLOC=1`. 8.0.30–8.0.36 also reject Ubuntu's
+  `7.0.0` `uname -r` string (SERVER-136848). 8.0.37+ exempts Ubuntu kernels
+  based on 7.0.14; 8.0.40, 8.3.18, and 9.0.9 all start cleanly on this
+  kernel, while 8.2.12 starts but its line reached EOL in July 2026. Stay on
+  the 8.0.x LTS line at `8.0.40` (no FCV change; MCK rolls members one at a
+  time); Renovate now tracks 8.0.x at >=8.0.37. Keep the `docker.io/mongodb`
+  ubi8 repo pin — a 8.3/9.0 move to quay.io ubi9 is a separate upgrade.
+- Added a standing VolSync restic backup (`hyperdx-mongo-backup.yaml`) for
+  `data-volume-hyperdx-0` (all three replica members hold the same data) to
+  the `vmubthh01` bucket `volsync-hyperdx-mongo`, via a new
+  `rustfs-config` consumer. This replaces the manual-only `mongodump`
+  restore point from the migration runbook.
 
 ## 10. kubernetes-event-exporter endgame (from the 2026-08-14 image-age review)
 
