@@ -4,7 +4,7 @@
 #
 #   8001 xDS  only Contour's Envoy (spiffe://cluster.local/ns/projectcontour/sa/envoy)
 #
-# No rule for 8000/6062: kubelet liveness probes bypass ztunnel; 8000/6060
+# No rule for 8000/6060: kubelet liveness probes bypass ztunnel; 8000/6060
 # stay closed under the mesh-wide default deny (no Prometheus scrape exists).
 # Existing envoy-allow-all, python-envoy-authz-allow, and otel-collector-allow
 # APs are unchanged. Principal-only source, no tunnel-port entries.

@@ -148,7 +148,6 @@ spec:
     metadata:
       labels:
         app: python-envoy-authz
-        istio.io/dataplane-mode: ambient
     spec:
       automountServiceAccountToken: false
       serviceAccountName: python-envoy-authz
