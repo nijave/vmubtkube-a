@@ -1,0 +1,28 @@
+# Phase 3A ambient prep: principal-only AuthorizationPolicy for the contour
+# xDS gRPC endpoint. Pre-staged while contour is unmeshed (inert); enforced
+# by ztunnel after the projectcontour namespace capture label (Task 14).
+#
+#   8001 xDS  only Contour's Envoy (spiffe://cluster.local/ns/projectcontour/sa/envoy)
+#
+# No rule for 8000/6062: kubelet liveness probes bypass ztunnel; 8000/6060
+# stay closed under the mesh-wide default deny (no Prometheus scrape exists).
+# Existing envoy-allow-all, python-envoy-authz-allow, and otel-collector-allow
+# APs are unchanged. Principal-only source, no tunnel-port entries.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: contour-allow
+  namespace: projectcontour
+spec:
+  selector:
+    matchLabels:
+      app: contour
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/projectcontour/sa/envoy
+      to:
+        - operation:
+            ports: ["8001"]
