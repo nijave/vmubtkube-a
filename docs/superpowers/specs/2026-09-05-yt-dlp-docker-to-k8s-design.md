@@ -243,11 +243,17 @@ lives on the NAS the whole time — so there is nothing to reconcile.
 ## Follow-ups / cleanup
 
 - Retire the Docker host stack and note it wherever the host inventory /
-  running-services list lives.
+  running-services list lives. **Retired**: yt-dlp and bgutil-provider run
+  only in k8s; the old `vmcentdocker01` VM is shut off and its final OS-LV
+  and snapshot cleanup follows the Flatcar registry VM's two-week soak
+  (ending ~2027-01-06, `docs/superpowers/plans/2026-12-22-flatcar-registry-vm.md`).
 - Consider adding new `.yt-dlp` scripts (channels) directly on the NAS tree — the
   app picks them up automatically, no manifest change.
 - Optional: CronJob-health PrometheusRule (above) and, if useful later, ship the
-  yt-dlp logs to the cluster log pipeline.
+  yt-dlp logs to the cluster log pipeline. **Still open**: the image's one-shot
+  mode intentionally exits 0 on per-video errors (commit `0d30efe`), so
+  `kube_job_failed` cannot surface script failures until failure propagation
+  lands; no alert added yet.
 
 ## Appendix: reference manifest (`yt-dlp.yaml`)
 
