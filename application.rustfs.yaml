@@ -158,6 +158,11 @@ spec:
         pdb:
           create: true
           maxUnavailable: 1
+        # No pod-template change: rustfs pods keep their current template and
+        # drop the API token only when replaced one at a time through the
+        # eviction API (Phase 3A controlled rollout), not via a rolling update.
+        serviceAccount:
+          automount: false
         extraManifests:
           # Client-facing Service: 443 so URLs carry no port (the container
           # runs as uid 10001 and listens on 9000). ClusterIPs are LAN
@@ -292,6 +297,14 @@ spec:
                       receivers: [otlp]
                       processors: [batch]
                       exporters: [prometheus]
+          # Dedicated identity for the metrics collector; it uses no API, so
+          # it never gets a token.
+          - apiVersion: v1
+            kind: ServiceAccount
+            metadata:
+              name: rustfs-metrics
+              namespace: rustfs
+            automountServiceAccountToken: false
           - apiVersion: apps/v1
             kind: Deployment
             metadata:
@@ -315,6 +328,8 @@ spec:
                   labels:
                     app: rustfs-metrics
                 spec:
+                  serviceAccountName: rustfs-metrics
+                  automountServiceAccountToken: false
                   containers:
                     - name: otel-collector
                       # renovate: datasource=docker depName=otel/opentelemetry-collector-contrib
@@ -399,6 +414,19 @@ spec:
                     - podSelector:
                         matchLabels:
                           app.kubernetes.io/name: rustfs
+                # Transitional, while the namespace is unmeshed: HBONE and the
+                # link-local ztunnel probe stay allowed so capture (adding the
+                # namespace label) needs no same-sync NP change. Removed with
+                # the NPs in the Phase 3A cleanup.
+                - ports:
+                    - protocol: TCP
+                      port: 15008
+                - from:
+                    - ipBlock:
+                        cidr: 169.254.7.127/32
+                  ports:
+                    - protocol: TCP
+                      port: 9000
           - apiVersion: networking.k8s.io/v1
             kind: NetworkPolicy
             metadata:
@@ -425,3 +453,21 @@ spec:
                   ports:
                     - protocol: TCP
                       port: 8889
+                # Transitional, while the namespace is unmeshed: HBONE stays
+                # allowed for the OTLP push and the scrape path so capture
+                # needs no same-sync NP change. Removed with the NPs in the
+                # Phase 3A cleanup.
+                - from:
+                    - podSelector:
+                        matchLabels:
+                          app.kubernetes.io/name: rustfs
+                  ports:
+                    - protocol: TCP
+                      port: 15008
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: monitoring
+                  ports:
+                    - protocol: TCP
+                      port: 15008
