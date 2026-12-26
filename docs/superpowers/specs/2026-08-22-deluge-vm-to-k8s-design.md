@@ -1,7 +1,7 @@
 # Deluge stack migration: vmcent74deluge (Docker Compose) → Kubernetes
 
 Date: 2026-08-22
-Status: implemented; `deluge` and `unpackerr` run in `media` and the VM is shut off.
+Status: implemented; `deluge` and `unpackerr` run in `media`. The VM was deleted 2026-12-25.
 Related: [2026-08-22-torrent-vm-to-k8s-design.md](2026-08-22-torrent-vm-to-k8s-design.md)
 (rtorrent/Flood/cross-seed on vmubttorrent01 — separate VM, separate AirVPN
 identity, independent migration)
@@ -216,7 +216,9 @@ WireGuard key, so the VM tunnel drops before the pod dials in.
    `local_files/gluetun-poc.yaml` + `local_files/qds.yaml` (closes TODO
    working-tree-cleanup item), update TODO.md / UNTRACKED.md entries
    (UNTRACKED was refreshed 2026-12-25; the gluetun-fork memory note was
-   updated 2026-12-25).
+   updated 2026-12-25). **Done 2026-12-25**: undefined `vmcentdeluge01`,
+   deleted its LVs and cloud-init ISO, removed the DHCP staticmap, DNS
+   records, NFS export entry, and local files; TODO.md updated.
 
 ## Rollback (<15 min)
 
