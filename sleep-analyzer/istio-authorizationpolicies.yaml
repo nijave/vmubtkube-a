@@ -1,0 +1,24 @@
+# Pre-staged for the Phase 3A ambient enrolment (spec Task 4): while
+# sleep-analyzer is unmeshed this is inert; once the namespace carries
+# istio.io/dataplane-mode: ambient, only Contour's Envoy principal may reach
+# sleep-web on 8080. The worker and the stagers listen on no port and get no
+# rule; mesh-wide allow-nothing in istio-system fails closed for them.
+# Principal-only by design: no source ipBlock, no 15008 in AP rules.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: sleep-web-allow
+  namespace: sleep-analyzer
+spec:
+  selector:
+    matchLabels:
+      app: sleep-web
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/projectcontour/sa/envoy
+      to:
+        - operation:
+            ports: ["8080"]

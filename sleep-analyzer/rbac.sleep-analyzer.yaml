@@ -35,3 +35,35 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: sleep-worker-fitbit-token
+---
+# Dedicated identities for the Phase 3A ambient enrolment (spec Task 4):
+# one ServiceAccount per Deployment, none mounting a token. The worker keeps
+# its own account above; the mesh principals of these accounts gate the
+# sleep-web AuthorizationPolicy.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sleep-web
+  namespace: sleep-analyzer
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sleep-stager-ezscore
+  namespace: sleep-analyzer
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sleep-stager-ensemble
+  namespace: sleep-analyzer
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sleep-stager-sleepecg
+  namespace: sleep-analyzer
+automountServiceAccountToken: false

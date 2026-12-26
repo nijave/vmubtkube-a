@@ -38,3 +38,24 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    # Transitional, while the namespace is unmeshed (spec Task 4): admit
+    # Envoy's HBONE tunnel on 15008 so capture does not break the route.
+    # Never pair an inner application port with 15008 in one rule.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: projectcontour
+          podSelector:
+            matchLabels:
+              app: envoy
+      ports:
+        - protocol: TCP
+          port: 15008
+    # Transitional probe rule: kubelet probes arrive from the node's link-local
+    # source once capture starts. Removed with the ingress NPs in cleanup.
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 8080
