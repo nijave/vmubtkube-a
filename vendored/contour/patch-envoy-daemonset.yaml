@@ -13,8 +13,6 @@ spec:
       maxSurge: 2
   template:
     metadata:
-      labels:
-        istio.io/dataplane-mode: ambient
       annotations:
         ambient.istio.io/bypass-inbound-capture: "true"
     spec:
