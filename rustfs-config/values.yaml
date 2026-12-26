@@ -92,6 +92,10 @@ consumers:
     namespace: immich
     access: readwrite
     resticSource: immich
+  volsync-hyperdx-mongo:
+    namespace: hyperdx
+    access: readwrite
+    resticSource: hyperdx-mongo
   volsync-postgres-immich:
     namespace: immich
     access: readwrite

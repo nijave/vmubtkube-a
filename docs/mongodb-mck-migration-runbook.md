@@ -334,11 +334,10 @@ Notes:
 
 ## Deliberately out of scope
 
-- The MongoDB 8.2/8.3 bump (`TODO.md` item 9 tracks it): this migration keeps
+- The MongoDB 8.2/8.3 bump (`TODO.md` item 9 tracked it): this migration keeps
   `spec.version: 8.0.4` and the `docker.io/mongodb ... ubi8` repo pin so the
-  operator swap stays reviewable on its own. Revisit both after MCK has been
-  stable for a week or two; the 8.2/8.3 images also decide whether the repo
-  pin should move to quay.io's ubi9 line.
+  operator swap stays reviewable on its own. The version decision and backup
+  were completed on 2026-12-26; see "Follow-up" below.
 - Closing `TODO.md` item 9: close it after this migration lands and you make
   the follow-up version decision, not in the migration PR.
 - CI note: `.ci/validate-helm.sh` and its pre-commit twin only render
@@ -347,3 +346,26 @@ Notes:
   CI. The MCK chart carries no `values.schema.json`, and its rendered CRs
   would need kubeconform schemas the repo does not mirror; this runbook's
   manual render check covers the gap for this migration.
+
+## Follow-up 2026-12-26: MongoDB 8.0.40 and standing backup
+
+`TODO.md` item 9 resolved with throwaway single-node `mongod` pods on the
+`7.0.0-44-generic` workers (Ubuntu `7.0.0-44.44~24.04.1-generic`, upstream
+kernel 7.0.14):
+
+- The SERVER-121912 startup check first appears in 8.0.21: 8.0.20 starts and
+  stays healthy, while 8.0.21 and 8.0.29 exit during startup even with
+  `MONGODB_CONFIG_OVERRIDE_NOTCMALLOC=1`. 8.0.30–8.0.36 also reject Ubuntu's
+  `7.0.0` `uname -r` string (SERVER-136848); 8.0.37+ exempts Ubuntu kernels
+  based on 7.0.14.
+- 8.0.40, 8.3.18, and 9.0.9 all start cleanly on this kernel; 8.2.12 also
+  starts but reached EOL in July 2026. The CR stays on the 8.0.x LTS line at
+  `8.0.40` (same FCV, rolling patch upgrade); Renovate allows 8.0.x >=8.0.37,
+  and `community.mongodb.repo` stays `docker.io/mongodb` for the ubi8 tags.
+- A VolSync restic `ReplicationSource` (`hyperdx-mongo-backup.yaml`) backs up
+  `data-volume-hyperdx-0` every 30 minutes to the `vmubthh01` bucket
+  `volsync-hyperdx-mongo` (created by the `rustfs-config` consumer of the same
+  name). All three replica members carry the same data, so only member 0's
+  PVC is backed up. The preflight `mongodump` remains the manual restore
+  procedure; the restic repository holds 14 days of pruning history with the
+  shared hourly/daily/weekly/monthly retention policy.

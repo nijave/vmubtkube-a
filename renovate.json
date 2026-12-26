@@ -304,10 +304,10 @@
       "versioning": "regex:^(?<major>\\d+)-(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$"
     },
     {
-      "description": "hyperdx MongoDBCommunity spec.version — the community-operator combines spec.version with its own '-ubi8' suffix to build the mongod image tag, so the file must carry the bare semver; extractVersion rewrites releases like 8.0.29-ubi8 to 8.0.29 before comparison/replacement (non-ubi8 tags are dropped). Pinned to exactly 8.0.4, not the 8.0.x stream: mongod 8.0.29 refuses to start on Linux kernel >=6.19 (SERVER-121912 fatal version gate; the cluster workers run 7.0.0 — observed crashing hyperdx-1 after PR #420), while 8.0.4 starts fine with the MONGODB_CONFIG_OVERRIDE_NOTCMALLOC bypass in hyperdx-mongo.yaml. Where the gate first appears in the 8.0.x stream is unverified. Re-pin to a newer stream only after a release confirmed to start on this kernel.",
+      "description": "hyperdx MongoDBCommunity spec.version — the community-operator combines spec.version with its own '-ubi8' suffix to build the mongod image tag, so the file must carry the bare semver; extractVersion rewrites releases like 8.0.29-ubi8 to 8.0.29 before comparison/replacement (non-ubi8 tags are dropped). Track the 8.0.x LTS line at >=8.0.37: mongod 8.0.21-8.0.29 refuse to start on Linux kernel >=6.19 (SERVER-121912 fatal check; first present in 8.0.21, verified 2026-12-26), and 8.0.30-8.0.36 also refuse on Ubuntu's 7.0.0 uname string even with the 7.0.14 rseq fix (SERVER-136848). 8.0.37+ exempt Ubuntu 7.0.14-based kernels; 8.0.40 was tested on the cluster workers' 7.0.0-44-generic (Ubuntu 7.0.0-44.44~24.04.1-generic, upstream 7.0.14) and starts cleanly. 8.2 reached EOL July 2026; 8.3/9.0 are a separate upgrade decision. Keep the docker.io/mongodb ubi8 repo pin while on 8.0.x.",
       "matchPackageNames": ["mongodb/mongodb-community-server"],
       "extractVersion": "^(?<version>\\d+\\.\\d+\\.\\d+)-ubi8$",
-      "allowedVersions": "8.0.4"
+      "allowedVersions": "/^8\\.0\\.(?:3[7-9]|[4-9][0-9]|[1-9][0-9]{2,})$/"
     },
     {
       "description": "renovate-release-api: self-built; latest = newest CI build of the default branch, tracked by digest (docs/renovate-private-registry-datasource-design.md)",
