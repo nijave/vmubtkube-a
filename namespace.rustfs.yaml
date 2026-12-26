@@ -3,4 +3,5 @@ kind: Namespace
 metadata:
   labels:
     kubernetes.io/metadata.name: rustfs
+    istio.io/dataplane-mode: ambient
   name: rustfs
