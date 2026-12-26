@@ -290,7 +290,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: frontend
-        image: wechatopenai/weknora-ui:v0.9.1
+        image: wechatopenai/weknora-ui:v0.9.3
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
