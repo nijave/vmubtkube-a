@@ -51,6 +51,21 @@ spec:
     helm:
       releaseName: nats
       valuesObject:
+        # Phase 3A ambient prep: dedicated chart SAs with automount off, and a
+        # temporary OnDelete update strategy so the SA rollout replaces each
+        # server pod deliberately (gated one pod at a time). RollingUpdate is
+        # restored in the Phase 3A cleanup PR.
+        serviceAccount:
+          enabled: true
+          merge:
+            automountServiceAccountToken: false
+        statefulSet:
+          # The chart deep-merges `statefulSet.merge` into the StatefulSet
+          # document root, so the strategy must go under `spec:` here.
+          merge:
+            spec:
+              updateStrategy:
+                type: OnDelete
         config:
           cluster:
             enabled: true
@@ -218,3 +233,8 @@ spec:
                 secretName: nats-operator-tls
               merge:
                 url: nats://nats.k8s.somemissing.info:4222
+          # Phase 3A ambient prep: dedicated chart SA with automount off.
+          serviceAccount:
+            enabled: true
+            merge:
+              automountServiceAccountToken: false
