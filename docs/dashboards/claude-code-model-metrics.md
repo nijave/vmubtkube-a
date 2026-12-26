@@ -19,8 +19,8 @@ the HyperDX/ClickStack instance in the `hyperdx` namespace.
 | `kpi-retry` | number | retry rate % (`attempt` > 1) |
 | `kpi-ttft` | number | TTFT p95 (ms) |
 | `kpi-lat` | number | latency p95 (ms) |
-| `tbl-models` | table | per-model metrics (one row per `gen_ai.request.model`) |
-| `tbl-daily` | table | daily trend |
+| `tbl-models` | table | per-model × repo metrics (one row per `gen_ai.request.model` and repo) |
+| `tbl-daily` | table | daily trend per repo |
 
 ## Token columns (2026-07-22 change)
 
@@ -74,29 +74,13 @@ These spans carry no project/repo dimension by default. See
 for the shell wrapper that adds `vcs.*` / `process.working_directory` resource
 attributes and the upstream issue status.
 
-### TODO: add a repo/project dimension (blocked on client rollout)
+### Repo dimension (added 2026-12-26)
 
-Once sessions are emitting `ResourceAttributes['vcs.repository.name']` (from the
-shell wrapper above), add a `repo` grouping/filter to this dashboard — e.g. a
-`GROUP BY` column in `tbl-models` / `tbl-daily`, or a dashboard-level filter.
-
-**This is dependent on client updates and cannot be done yet:**
-
-- The attribute only exists on spans from sessions started *after* the wrapper
-  is in place on each machine. This is per-client config, not a server change —
-  every workstation that runs `claude`/`zclaude` must pick up the updated
-  `.bashrc` (and non-login-shell launchers like Zed/ACP, JetBrains, and cron
-  need the env set separately; they bypass the wrapper).
-- Historical spans have no `vcs.*` attributes, so any repo-grouped tile will
-  show blanks/`""` for pre-rollout data. Consider gating on
-  `ResourceAttributes['vcs.repository.name'] != ''` or scoping the time range to
-  after rollout.
-
-Verify enough data is flowing before adding the tile:
-
-```sql
-SELECT ResourceAttributes['vcs.repository.name'] AS repo, count()
-FROM otel.otel_traces
-WHERE ServiceName = 'claude-code'
-GROUP BY repo ORDER BY count() DESC
-```
+The `tbl-models` and `tbl-daily` tiles group by
+`ResourceAttributes['vcs.repository.name']` as a `repo` column, mapping empty
+values to `(none)`. Live data as of 2026-12-26 showed non-empty repos for
+`vmubtkube-a`, `OpenMuse`, `python-envoy-authz`, `roku`, and `sleep`; spans from
+sessions without the wrapper or predating it land in `(none)` (about half of
+claude-code spans over the prior 30 days). The attribute still requires the
+shell wrapper on each client, and non-login-shell launchers (Zed/ACP,
+JetBrains, cron) need the env set separately.

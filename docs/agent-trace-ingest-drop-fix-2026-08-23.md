@@ -133,5 +133,12 @@ traces in ClickHouse: `SpanName LIKE 'invoke_agent%'` in `otel.otel_traces`.
 - [ ] No `otelcol_exporter_send_failed_log_records` metric exists upstream —
       a log-path export drop would be invisible to Prometheus (the
       receiver-side rule still catches front-door loss). Upstream gap.
-- [ ] Watch `AgentTraceConnectorExportDrops` / memory for ~24h after rollout;
+      Re-checked 2026-12-26 on the live agent gateway
+      (opentelemetry-collector-contrib 0.167.0): `/metrics` exposes
+      `otelcol_exporter_sent_log_records` but no `send_failed_log_records`.
+- [x] Watch `AgentTraceConnectorExportDrops` / memory for ~24h after rollout;
       revisit limits if the middle collector's RSS approaches 1 Gi.
+      **Done 2026-12-26**: over the two days to 2026-12-26 the middle collector
+      peaked at 298 MiB RSS (limit 2 Gi), connector 56 MiB (limit 1 Gi), and
+      HyperDX collector 235 MiB (limit 4 Gi); no `AgentTrace*` or
+      `OtelCollector*` alerts firing. Limits stay as-is.
