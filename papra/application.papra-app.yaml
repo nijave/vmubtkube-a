@@ -33,7 +33,7 @@ spec:
     repoURL: ghcr.io/helmforgedev/helm
     chart: papra
     # Leave image.tag unset so the official rootless image tracks the chart's
-    # appVersion (26.7.1-rootless in chart 1.0.5).
+    # appVersion (26.8.0-rootless in chart 1.0.5).
     targetRevision: 1.0.5
     helm:
       releaseName: papra
@@ -93,30 +93,9 @@ spec:
             # convention.
             cpu: null
             memory: 1Gi
+        # Ingress NetworkPolicy retired post-ambient-capture (mesh AuthorizationPolicies
+        # own ingress). Explicit egress NP `papra-egress` is owned in
+        # papra/networkpolicies.yaml, preserving egress isolation with Docling on
+        # TCP 15008 (HBONE) plus DNS to kube-dns; chart NP therefore disabled.
         networkPolicy:
-          enabled: true
-          egressIsolation: true
-          ingressFrom:
-            - namespaceSelector:
-                matchLabels:
-                  kubernetes.io/metadata.name: projectcontour
-              podSelector:
-                matchLabels:
-                  app: envoy
-            - podSelector: {}
-          dnsEgress:
-            - namespaceSelector:
-                matchLabels:
-                  kubernetes.io/metadata.name: kube-system
-              podSelector:
-                matchLabels:
-                  k8s-app: kube-dns
-          webEgress: []
-          extraEgress:
-            - to:
-                - podSelector:
-                    matchLabels:
-                      app.kubernetes.io/name: docling
-              ports:
-                - protocol: TCP
-                  port: 5001
+          enabled: false
