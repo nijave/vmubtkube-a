@@ -27,7 +27,7 @@ spec:
   source:
     repoURL: ghcr.io/woodpecker-ci/helm
     chart: woodpecker
-    targetRevision: 3.7.8
+    targetRevision: 4.0.0
     helm:
       releaseName: woodpecker
       valuesObject:
