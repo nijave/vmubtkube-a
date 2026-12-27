@@ -102,6 +102,8 @@ the cluster use.
 | istiod or the injector webhook does not answer | The API server rejects the pod (`failurePolicy: Fail`) |
 | The webhook does not see the pod, or was deleted | `istio-require-sidecar` rejects the pod |
 | `hostNetwork`, `sidecar.istio.io/inject: "false"`, or an annotation that excludes traffic | `istio-require-sidecar` rejects the pod |
+| An application or debug container that is privileged or adds `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN` or `ALL` | `istio-require-sidecar` rejects the pod or the debug container |
+| An own `istio-init` or `istio-proxy` container | `istio-require-sidecar` rejects the pod |
 | `istio-init` cannot set the iptables rules | The pod stays in `Init`, no application container starts |
 | The proxy gets no certificate or configuration | The pod stays in `Init` |
 
@@ -126,8 +128,9 @@ reboot the pod gets a new namespace, and `istio-init` runs again.
 - **UDP**: syslog, and gossip between the Alertmanagers.
 - **The sidecar's own ports**: 15020 (merged metrics and probes), 15021 (health)
   and 15090 (metrics).
-- **A container that changes the iptables rules**: it needs `NET_ADMIN` in the
-  pod's own network namespace. No mesh application has it.
+- **A root process that changes its user to 1337.** The sidecar takes its traffic
+  for its own and lets it out without a mesh identity, so a policy with
+  principals rejects it. Admission sees only the user in the pod spec.
 - **A new workload in a mixed namespace without the label.** Nothing knows that
   it should be in the mesh.
 
@@ -158,6 +161,10 @@ has the reason:
 ```sh
 kubectl -n <namespace> get events --field-selector reason=FailedCreate
 ```
+
+**Debug the network of a mesh pod.** `kubectl debug --profile=netadmin` and
+`--profile=sysadmin` are rejected in a mesh pod. Use `kubectl debug node/<node>
+--profile=sysadmin` and enter the pod's network namespace from there.
 
 **A pod stays in `Init`.**
 

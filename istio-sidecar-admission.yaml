@@ -11,7 +11,8 @@
 # A pod must be in the mesh when its namespace has `istio-injection: enabled`,
 # or when it has the label `sidecar.istio.io/inject: "true"`.
 #
-# Only CREATE is checked: containers cannot be added or removed later.
+# Containers can only be added at creation, except debug containers, which have
+# their own subresource.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -26,6 +27,10 @@ spec:
       apiVersions: ["v1"]
       operations: ["CREATE"]
       resources: ["pods"]
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["UPDATE"]
+      resources: ["pods/ephemeralcontainers"]
   variables:
   - name: inMesh
     expression: >-
@@ -37,6 +42,13 @@ spec:
     expression: object.metadata.?annotations.orValue({})
   - name: initContainers
     expression: object.spec.?initContainers.orValue([])
+  # Every container except the two from the injector. Their position and names
+  # are checked below, and a name is unique in a pod.
+  - name: appContainers
+    expression: >-
+      object.spec.containers
+      + variables.initContainers.filter(c, !(c.name in ['istio-init', 'istio-proxy']))
+      + object.spec.?ephemeralContainers.orValue([])
   # The only pods with an inbound port outside the mesh. Each port is open to
   # clients without a mesh identity anyway, and the pod needs their real
   # address or terminates their TLS itself.
@@ -61,13 +73,33 @@ spec:
     message: >-
       A mesh pod must have the Istio sidecar (init containers istio-init and
       istio-proxy first). The injector skipped or changed this pod.
+  # The names alone prove nothing: a pod can bring its own containers with
+  # these names. The injector merges them into its template and records that in
+  # the annotation proxy.istio.io/overrides, which is rejected below.
+  - expression: >-
+      !variables.inMesh || (
+        variables.initContainers.filter(c, c.name in ['istio-init', 'istio-proxy']).all(c,
+          c.image.startsWith('docker.io/istio/proxyv2:')
+          && size(c.?command.orValue([])) == 0
+          && !c.?securityContext.?privileged.orValue(false))
+        && variables.initContainers.exists(c, c.name == 'istio-init'
+          && c.?args[?0].orValue('') == 'istio-iptables')
+        && variables.initContainers.exists(c, c.name == 'istio-proxy'
+          && c.?args[?0].orValue('') == 'proxy'
+          && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)
+      )
+    message: >-
+      The istio-init and istio-proxy containers of a mesh pod must come from the
+      Istio injector.
   - expression: >-
       !variables.inMesh || !variables.annotations.exists(k, k in [
         'inject.istio.io/templates',
         'istio.io/reroute-virtual-interfaces',
         'proxy.istio.io/config',
+        'proxy.istio.io/overrides',
         'sidecar.istio.io/bootstrapOverride',
         'sidecar.istio.io/interceptionMode',
+        'sidecar.istio.io/proxyImage',
         'status.sidecar.istio.io/port',
         'traffic.sidecar.istio.io/excludeInterfaces',
         'traffic.sidecar.istio.io/excludeOutboundIPRanges',
@@ -89,11 +121,22 @@ spec:
       !variables.inMesh || (
         object.spec.?securityContext.?runAsUser.orValue(0) != 1337
         && object.spec.?securityContext.?runAsGroup.orValue(0) != 1337
-        && (object.spec.containers + variables.initContainers.filter(c, c.name != 'istio-proxy')).all(c,
+        && variables.appContainers.all(c,
           c.?securityContext.?runAsUser.orValue(0) != 1337
           && c.?securityContext.?runAsGroup.orValue(0) != 1337)
       )
     message: A mesh pod cannot run as UID or GID 1337, the sidecar does not capture that traffic.
+  # All containers share the pod's network namespace. These capabilities can
+  # change the iptables rules or send packets around them. The API server keeps
+  # the spelling, and the container runtime accepts a CAP_ prefix.
+  - expression: >-
+      !variables.inMesh || variables.appContainers.all(c,
+        !c.?securityContext.?privileged.orValue(false)
+        && !c.?securityContext.?capabilities.?add.orValue([]).exists(cap,
+          cap.upperAscii().replace('CAP_', '') in ['ALL', 'NET_ADMIN', 'NET_RAW', 'SYS_ADMIN']))
+    message: >-
+      An application or debug container in a mesh pod cannot be privileged or add
+      ALL, NET_ADMIN, NET_RAW or SYS_ADMIN: it could bypass the sidecar.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
