@@ -385,13 +385,11 @@
       "enabled": false
     },
     {
-      "description": "Istio ambient charts — keep base/istiod/cni/ztunnel on the same version",
+      "description": "Istio charts — keep base/istiod on the same version",
       "matchManagers": ["argocd"],
       "matchFileNames": [
         "application.istio-base.yaml",
-        "application.istiod.yaml",
-        "application.istio-cni.yaml",
-        "application.istio-ztunnel.yaml"
+        "application.istiod.yaml"
       ],
       "groupName": "istio"
     },
@@ -400,9 +398,7 @@
       "matchManagers": ["argocd"],
       "matchFileNames": [
         "application.istio-base.yaml",
-        "application.istiod.yaml",
-        "application.istio-cni.yaml",
-        "application.istio-ztunnel.yaml"
+        "application.istiod.yaml"
       ],
       "matchUpdateTypes": ["patch"],
       "labels": ["istio-patch"]
@@ -412,9 +408,7 @@
       "matchManagers": ["argocd"],
       "matchFileNames": [
         "application.istio-base.yaml",
-        "application.istiod.yaml",
-        "application.istio-cni.yaml",
-        "application.istio-ztunnel.yaml"
+        "application.istiod.yaml"
       ],
       "matchUpdateTypes": ["minor", "major"],
       "labels": ["istio-minor"]

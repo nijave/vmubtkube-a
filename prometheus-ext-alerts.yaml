@@ -38,8 +38,8 @@ spec:
           discarded, so the `ext` tenant in Thanos is losing data; local
           prometheus-ext storage is unaffected. Check the prometheus-ext logs
           for the send error, that thanos-receive-router.thanos and its
-          ingestors are healthy, and the ztunnel logs for a policy denial on
-          port 19291.
+          ingestors are healthy, and the istio-proxy logs of the router for
+          rbac_access_denied.
       expr: >-
         time() - max_over_time(prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="prometheus"}[5m]) > 120
       for: 10m

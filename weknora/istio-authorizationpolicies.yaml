@@ -1,6 +1,6 @@
 # ALLOW policies for namespace weknora. Every pod has an Istio sidecar, which
 # enforces them. With the mesh-wide default deny, only what matches a rule
-# passes. No workload needs a NetworkPolicy.
+# passes. No workload has a NetworkPolicy.
 #
 # The Postgres has its own ServiceAccount weknora-postgres, while app and
 # docreader share the chart ServiceAccount weknora.

@@ -175,15 +175,12 @@ spec:
             enabled: true
         kube-state-metrics:
           replicas: 2
-          # Mesh alert inputs only: the labels that ask for a sidecar or for
-          # ambient, and the istio-cni redirection annotation (see
+          # Mesh alert inputs only: the labels that ask for a sidecar (see
           # istio-alerts.yaml). These metrics stay in local Prometheus for
           # alert evaluation; remote write drops them below.
           metricLabelsAllowlist:
-            - pods=[istio.io/dataplane-mode,sidecar.istio.io/inject]
-            - namespaces=[istio.io/dataplane-mode,istio-injection]
-          metricAnnotationsAllowList:
-            - pods=[ambient.istio.io/redirection]
+            - pods=[sidecar.istio.io/inject]
+            - namespaces=[istio-injection]
           # Altinity ClickHouseInstallation (CHI) state for the reconcile
           # alerts in clickhouse-operator-alerts.yaml. The operator sets no
           # observedGeneration, and status.status keeps its last value
@@ -480,10 +477,9 @@ spec:
                 - action: drop
                   sourceLabels: [__name__]
                   regex: 'kube_pod_(tolerations|status_reason)'
-                # Capture alert inputs (KSM pod/namespace labels and the
-                # istio-cni redirection annotation) are evaluated on local
-                # Prometheus; drop them from long-term storage like the other
-                # alert-only KSM detail above.
+                # Mesh alert inputs (KSM pod/namespace labels) are evaluated on
+                # local Prometheus; drop them from long-term storage like the
+                # other alert-only KSM detail above.
                 - action: drop
                   sourceLabels: [__name__]
                   regex: 'kube_(pod_(annotations|labels)|namespace_labels)'
