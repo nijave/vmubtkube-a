@@ -1909,55 +1909,7 @@ router probe deny.
 
 ### Phase 0 re-audit evidence (2026-12-22T20:26–20:38Z, historical)
 
-- All 15 Running Thanos pods retain the identities/IPs above; every one is
-  ambient with `ambient.istio.io/redirection=enabled` and no
-  `cni.projectcalico.org/allowedSourcePrefixes`; automount false on all
-  except the retained `thanos-receive-controller` token.
-- Cluster-wide: 35 ambient-labeled pods (34 Running + completed
-  `default/vikunja-bootstrap-user-vn7w9`), no namespace labels, 21
-  AuthorizationPolicies all `ZtunnelAccepted=True`.
-- ztunnel config dump lists 15/15 Thanos workloads `HBONE` with the expected
-  ServiceAccounts; ztunnel DaemonSet 8/8 pods show CPU <= 100m (limit 500m)
-  and normal memory; ztunnel logs since 30m show allowed
-  query/router → ingestor and query → store `10901` connections and no
-  unexpected `allow policies exist, but none allowed` denials.
-- Live NetworkPolicies: 7 Thanos policies all
-  `istio.io/dataplane-mode: ambient`, `Ingress` only, 0 from-less rules,
-  5 rules with outer `15008`, 0 exposing `10901`, 0 exposing `11211` except
-  the two link-local `169.254.7.127/32` probe rules; no `thanos-query`
-  NetworkPolicy.
-- Prometheus/Thanos: both memcached scrape targets `up == 1`
-  (`count(... == 1) == 2`); all 13 Thanos `up` targets == 1; per-tenant `up`
-  results `vmubtkube-a` 183, `ext` 16, `docker01` 3; all three tenant
-  freshness timestamps < 600s (0.28s / 2.89s / 11.75s), no warnings or
-  partial responses; a 24h historical `up` query returned success with 203
-  series and no warnings; per-store-pod 1h cache hits increasing
-  (bucket ~1029 / ~1261, index ~2140 / ~2128) with requests/hits rising
-  between samples and all cache/operation failure counters 0; no store log
-  errors.
-- CNPG `default` and Immich `immich` Clusters report `Cluster in healthy
-  state`, readyInstances 2, and empty `kubectl.kubernetes.io/restartedAt`
-  annotations (Immich cleanup PR #1869); all 7 CNPG/Immich pods are captured
-  with `redirection=enabled`; CNPG/Immich PodMonitor targets `up == 1`.
-- Capture alert/KSM allowlists (re-run after PR #1871 merged and ArgoCD
-  `kube-prometheus` Synced/Healthy): `IstioPodNotCaptured` rule present
-  (count 1), `inactive`/`ok` on both `prometheus-prom-kp-prometheus-0` and
-  `-1`, `ALERTS` length 0; KSM args include
-  `--metric-labels-allowlist=pods=[istio.io/dataplane-mode],namespaces=[istio.io/dataplane-mode]`
-  and `--metric-annotations-allowlist=pods=[ambient.istio.io/redirection]`;
-  on both replicas the deduplicated `kube_pod_labels` UID count is 35 and the
-  `kube_pod_annotations` UID count is 34, with byte-identical UID sets
-  between replicas, the label set equal to live ambient pods and the
-  annotation set equal to live Running ambient pods; deduplicated
-  `count(count by (namespace) (kube_namespace_labels))` is 27 namespaces (raw
-  `count(kube_namespace_labels)` = 54 because KSM has two replicas) and
-  `count(count by (namespace) (kube_namespace_labels{label_istio_io_dataplane_mode=~".+"}))`
-  is 0; Thanos query returns no
-  series for `kube_pod_labels`, `kube_pod_annotations`, or
-  `kube_namespace_labels` (remote-write drop confirmed).
-- Existing node taints unchanged (only control-plane a01–a03 carry
-  `NoSchedule`); new non-bootstrap node taint configured in external k8s
-  commit `d94a043454849fdfff36916571f9d098c9f1d740`.
+Trimmed to stay under the WeKnora manual-Markdown cap; the full audit text is in git history (see `docs: capture Roku chat findings and audio fix` and earlier commits). Summary: 15/15 Thanos pods ambient and captured with the expected ServiceAccounts, 35 ambient-labeled pods cluster-wide, 7 Thanos NetworkPolicies, 8 ALLOW policies, all three tenants fresh with no warnings, and the `IstioPodNotCaptured` alert inactive/ok on both `prom-kp` replicas.
 
 ### Validation commands
 
@@ -2581,29 +2533,21 @@ records this section; docs-only, no cluster effect).
   healthy; weknora ready 1 with `ContinuousArchiving=True` /
   `LastBackupSucceeded=True`.
 - WeKnora backups: WAL archive metric and Barman
-  `last_available_backup_timestamp` present after the SA-migration/capture
-  transitions. The daily scheduled backup `weknora-daily-backup-20261224040000`
-  failed because the Task 8 pod recreation restarted the instance manager
-  during the backup window; an authorized temporary immediate ScheduledBackup
-  then produced the completed Backup `weknora-phase2-verify-backup-20261224045432`
-  (started 2026-12-24T04:54:33Z, stopped/completed 04:55:06Z, owner Cluster);
-  the temporary ScheduledBackup was deleted afterwards. Next daily run:
-  2026-12-25T04:00:00Z (`weknora-daily-backup`, schedule `0 0 4 * * *`).
-- VolSync mover capture (05:30Z window, 2026-12-24), one captured + completed
-  scheduled mover per source:
-  - `immich/immich`: pod `volsync-src-immich-zstjm`,
-    UID `8ffd9987-8bff-4930-bd94-fa4d2d218f35`, start 05:30:09Z, observed
-    Running with `redirection=enabled`, job `volsync-src-immich` completed
-    05:31:04Z, lastSync 05:31:03Z.
-  - `immich/postgres-data`: pod `volsync-src-postgres-data-rvgvp`,
-    UID `5f1374b4-ee30-43e6-b3f4-4a1b3d4c4ef0`, start 05:30:08Z,
-    `redirection=enabled`, job completed 05:31:13Z, lastSync 05:31:12Z.
-  - `weknora/valkey`: pod `volsync-src-valkey-6nldc`,
-    UID `957bfd79-65b9-4f36-ac58-9abe3a43273f`, start 05:30:11Z,
-    `redirection=enabled`, job completed 05:30:53Z, lastSync 05:30:52Z.
-  - `weknora/weknora-data-files`: pod `volsync-src-weknora-data-files-t6jgn`,
-    UID `e12a6be1-d92b-4da2-a108-ecebbfc513ac`, start 05:30:09Z,
-    `redirection=enabled`, job completed 05:30:50Z, lastSync 05:30:49Z.
+  `last_available_backup_timestamp` present; the 2026-12-24T04:00Z daily run
+  failed because the Task 8 pod recreation restarted the instance manager,
+  and a temporary immediate ScheduledBackup completed
+  `weknora-phase2-verify-backup-20261224045432` (04:54:33–04:55:06Z) and was
+  deleted. Next daily run 2026-12-25T04:00:00Z (`0 0 4 * * *`). Details in
+  section 4.
+- VolSync mover capture (05:30Z window, 2026-12-24), all four completed with
+  `redirection=enabled`: `immich/immich` pod `volsync-src-immich-zstjm` UID
+  `8ffd9987-8bff-4930-bd94-fa4d2d218f35` (job 05:31:04Z, lastSync 05:31:03Z);
+  `immich/postgres-data` `volsync-src-postgres-data-rvgvp` UID
+  `5f1374b4-ee30-43e6-b3f4-4a1b3d4c4ef0` (05:31:13Z / 05:31:12Z);
+  `weknora/valkey` `volsync-src-valkey-6nldc` UID
+  `957bfd79-65b9-4f36-ac58-9abe3a43273f` (05:30:53Z / 05:30:52Z);
+  `weknora/weknora-data-files` `volsync-src-weknora-data-files-t6jgn` UID
+  `e12a6be1-d92b-4da2-a108-ecebbfc513ac` (05:30:50Z / 05:30:49Z).
 - Prometheus/observability: activeTargets 200/200 `up` (down 0); in-scope
   `immich`/`weknora`/`thanos` targets 20/20 `up`; remote-write failed and
   retried increases 0 over 10m, queue age ~4.3s, samples pending ~442; Thanos
