@@ -329,3 +329,52 @@ tests:
             exp_annotations:
               summary: "Node w1 has the obsolete taint cni.istio.io/not-ready."
               description: "Pods cannot schedule onto w1, and nothing removes the taint. Remove it with: kubectl taint node w1 cni.istio.io/not-ready:NoSchedule- . Then remove --register-with-taints from the node setup script."
+
+  # The first rejection creates the series with value 1; increase() alone misses
+  # it. The alert ends 30m after the last rejection.
+  - name: first config rejection raises the alert and then clears
+    input_series:
+      - series: 'pilot_total_xds_rejects{pod="istiod-1",type="cds"}'
+        values: '_x10 1x100'
+      # An old rejection stays quiet until there is another one.
+      - series: 'pilot_total_xds_rejects{pod="istiod-2",type="lds"}'
+        values: '3x59 4x50'
+    alert_rule_test:
+      - {eval_time: 9m, alertname: IstioProxyConfigRejected, exp_alerts: [&ldsReject {exp_labels: {severity: warning, type: lds}, exp_annotations: &ldsText {summary: "Istio proxies reject lds config from istiod.", description: "At least one proxy rejected a lds config in the last 30m. It keeps its previous config, so a new policy or route is not active there. The istiod log names the proxy and the reason: search for \"ACK ERROR\". The alert ends 30m after the last rejection, also if the config is still wrong: istiod does not send it again until something changes. `istioctl proxy-status` shows the proxies that are not in sync."}}]}
+      - eval_time: 35m
+        alertname: IstioProxyConfigRejected
+        exp_alerts:
+          - exp_labels: {severity: warning, type: cds}
+            exp_annotations:
+              summary: "Istio proxies reject cds config from istiod."
+              description: "At least one proxy rejected a cds config in the last 30m. It keeps its previous config, so a new policy or route is not active there. The istiod log names the proxy and the reason: search for \"ACK ERROR\". The alert ends 30m after the last rejection, also if the config is still wrong: istiod does not send it again until something changes. `istioctl proxy-status` shows the proxies that are not in sync."
+      - {eval_time: 50m, alertname: IstioProxyConfigRejected, exp_alerts: []}
+      - {eval_time: 65m, alertname: IstioProxyConfigRejected, exp_alerts: [*ldsReject]}
+      - {eval_time: 100m, alertname: IstioProxyConfigRejected, exp_alerts: []}
+
+  - name: sidecars older than istiod for a day raise version skew
+    input_series:
+      - series: 'istio_build{component="pilot",pod="istiod-1",tag="1.32.3"}'
+        values: '1x1600'
+      - series: 'istio_build{component="proxy",pod="a",namespace="nats",tag="1.32.2"}'
+        values: '1x1600'
+      - series: 'istio_build{component="proxy",pod="b",namespace="nats",tag="1.32.2"}'
+        values: '1x1600'
+      - series: 'istio_build{component="proxy",pod="c",namespace="nats",tag="1.32.3"}'
+        values: '1x1600'
+    alert_rule_test:
+      - {eval_time: 23h, alertname: IstioProxyVersionSkew, exp_alerts: []}
+      - eval_time: 25h
+        alertname: IstioProxyVersionSkew
+        exp_alerts:
+          - exp_labels: {severity: warning, tag: 1.32.2}
+            exp_annotations:
+              summary: "2 Istio sidecar(s) run 1.32.2, istiod runs another version."
+              description: 'A sidecar gets the version of istiod when its pod restarts. Istio supports a difference of a few minor versions, but a security fix for Envoy is not active in these pods. List them with istio_build{component="proxy",tag="1.32.2"} and restart their workloads. See docs/istio-sidecar-runbook.md.'
+
+  - name: no istiod is not a version skew
+    input_series:
+      - series: 'istio_build{component="proxy",pod="a",namespace="nats",tag="1.32.2"}'
+        values: '1x1600'
+    alert_rule_test:
+      - {eval_time: 25h, alertname: IstioProxyVersionSkew, exp_alerts: []}
