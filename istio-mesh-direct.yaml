@@ -20,6 +20,10 @@
 #     sidecar is not selected.
 #   - Port names start with `tcp-` on purpose: only a TCP port gets listeners
 #     per pod IP. `port` must equal the container port.
+#   - The application's own Service must be older than `mesh-direct`. When two
+#     Services name one container port, the sidecar uses the protocol of the
+#     older one. If you recreate an application Service, its port becomes plain
+#     TCP inbound and the HTTP metrics stop. Then recreate `mesh-direct` too.
 #   - publishNotReadyAddresses keeps the CNPG operator and Prometheus
 #     connected to a pod that is not Ready.
 #   - Nothing resolves the Service name. It only configures the proxies.
