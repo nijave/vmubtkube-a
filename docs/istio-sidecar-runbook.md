@@ -142,6 +142,11 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 - An application sees `127.0.0.6` as the client address, except on excluded
   ports. HTTP requests have the header `x-forwarded-client-cert` with the
   client's identity.
+- Do not set `interceptionMode: TPROXY` to give the application the client's
+  address. In Istio 1.32.2 the sidecar can then reuse the source port of a live
+  client connection, and requests fail or hang for about 30 seconds
+  ([istio/istio#62208](https://github.com/istio/istio/issues/62208)). In a test,
+  0.5% of the HTTP requests failed, and none with `REDIRECT`.
 - Requests: 5m CPU and 64 MiB for each pod. Limits: 1 CPU and 1 GiB. `istio-init`
   has the same values and does not add to them.
 - The sidecar is a native sidecar. It starts before the application, stops after
