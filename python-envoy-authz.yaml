@@ -367,7 +367,8 @@ spec:
       port: 443
       protocol: TCP
       targetPort: 5000
-    - name: http
+    # TLS, so not named `http`: Istio reads the protocol from the port name.
+    - name: https-op
       port: 5001
       protocol: TCP
       targetPort: 5001
