@@ -40,6 +40,8 @@ spec:
       valuesObject:
         fullnameOverride: papra
         replicaCount: 1
+        podLabels:
+          sidecar.istio.io/inject: "true"
         auth:
           # mittwald-generated Secret in papra/secrets.yaml; required under
           # ArgoCD because the chart's fallback uses Helm lookup().
@@ -93,9 +95,7 @@ spec:
             # convention.
             cpu: null
             memory: 1Gi
-        # Ingress NetworkPolicy retired post-ambient-capture (mesh AuthorizationPolicies
-        # own ingress). Explicit egress NP `papra-egress` is owned in
-        # papra/networkpolicies.yaml, preserving egress isolation with Docling on
-        # TCP 15008 (HBONE) plus DNS to kube-dns; chart NP therefore disabled.
+        # Mesh AuthorizationPolicies own ingress. The egress NetworkPolicy
+        # `papra-egress` is in papra/networkpolicies.yaml, so the chart's is off.
         networkPolicy:
           enabled: false

@@ -9,8 +9,8 @@
 #   5001 OP HTTPS        only Vikunja (federation client)
 #
 # The workload has no NetworkPolicy on purpose: this AuthorizationPolicy is the
-# only ingress policy for it, and ztunnel rejects plaintext traffic and any
-# principal not listed in the rules below.
+# only ingress policy for it. Its sidecar rejects clients without a mesh identity
+# and any principal not listed in the rules below.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

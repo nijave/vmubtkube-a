@@ -30,6 +30,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app.kubernetes.io/name: docling
         app.kubernetes.io/instance: docling
         app.kubernetes.io/part-of: papra
@@ -164,8 +165,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: docling
       app.kubernetes.io/instance: docling
-  # Ingress is owned by mesh AuthorizationPolicies post-ambient-capture; this NP
-  # is egress-only (DNS to kube-dns).
+  # Ingress is owned by mesh AuthorizationPolicies; this NP is egress-only.
   policyTypes:
     - Egress
   egress:

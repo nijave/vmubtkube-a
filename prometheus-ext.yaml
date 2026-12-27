@@ -209,7 +209,7 @@ spec:
   automountServiceAccountToken: false
   podMetadata:
     labels:
-      istio.io/dataplane-mode: ambient
+      sidecar.istio.io/inject: "true"
   prometheusExternalLabelName: ""
   replicaExternalLabelName: prometheus_replica
   externalLabels:

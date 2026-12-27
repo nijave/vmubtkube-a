@@ -317,13 +317,18 @@ spec:
             memory: 256Mi
 
         podAnnotations:
+          # TCP syslog from LAN devices, which have no mesh identity. Through the
+          # sidecar every line would come from 127.0.0.6 and lose its
+          # net.peer.ip. istio-require-sidecar allows exactly this port. UDP
+          # syslog is never captured.
+          traffic.sidecar.istio.io/excludeInboundPorts: "5140"
           # Restart when the TLS secret rotates (cert-manager renews ~every 60d).
           secret.reloader.stakater.com/reload: otel-collector-tls
           # Restart when the chart-rendered collector config changes.
           configmap.reloader.stakater.com/reload: otel-collector-opentelemetry-collector
 
         podLabels:
-          istio.io/dataplane-mode: ambient
+          sidecar.istio.io/inject: "true"
 
         extraVolumes:
           - name: tls

@@ -26,7 +26,18 @@ spec:
   enablePDB: false
   primaryUpdateStrategy: unsupervised
 
-  # Dedicated workload identity for ambient AuthorizationPolicy. This field is
+  inheritedMetadata:
+    labels:
+      sidecar.istio.io/inject: "true"
+  # CNPG recreates its pods only when the pod spec changes, not for a label or
+  # a restartedAt annotation (in place with primaryUpdateMethod: restart).
+  # This variable is that change; PostgreSQL ignores it. Keep it: removing it
+  # restarts the cluster again.
+  env:
+  - name: ISTIO_DATA_PLANE
+    value: sidecar
+
+  # Dedicated workload identity for the mesh AuthorizationPolicy. This field is
   # immutable once set (do not remove in rollback without recreating the
   # cluster). CNPG 1.31's createRoleBinding is create-only, so existing
   # RoleBindings were pre-patched before this change.

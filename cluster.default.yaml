@@ -52,13 +52,20 @@ metadata:
   name: default
   namespace: default
 spec:
-  # Labels are patched onto pods via CNPG metadata reconciliation; pods were
-  # recreated using a rollout-only kubectl.kubernetes.io/restartedAt annotation
-  # (removed after verification) so CNI captured them at creation.
   inheritedMetadata:
     labels:
+      sidecar.istio.io/inject: "true"
+      # CNPG patches labels onto running pods. Without this one the old pods
+      # would leave ambient before they restart with a sidecar.
       istio.io/dataplane-mode: ambient
-  # Dedicated workload identity for ambient AuthorizationPolicy. This field is
+  # CNPG recreates its pods only when the pod spec changes, not for a label or
+  # a restartedAt annotation (in place with primaryUpdateMethod: restart).
+  # This variable is that change; PostgreSQL ignores it. Keep it: removing it
+  # restarts the cluster again.
+  env:
+  - name: ISTIO_DATA_PLANE
+    value: sidecar
+  # Dedicated workload identity for the mesh AuthorizationPolicy. This field is
   # immutable once set (do not remove in rollback without recreating the
   # cluster). CNPG 1.31's createRoleBinding is create-only, so existing
   # RoleBindings must be pre-patched before this change; see the plan.

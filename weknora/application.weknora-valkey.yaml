@@ -36,8 +36,8 @@ spec:
       valuesObject:
         fullnameOverride: valkey
         deploymentStrategy: Recreate
-        # Ambient capture comes from the namespace weknora label
-        # (istio.io/dataplane-mode: ambient); no pod-level enrollment needed.
+        podLabels:
+          sidecar.istio.io/inject: "true"
         auth:
           enabled: true
           # mittwald-generated Secret in weknora/secrets.yaml; key is the

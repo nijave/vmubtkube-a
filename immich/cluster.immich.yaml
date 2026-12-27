@@ -143,9 +143,16 @@ spec:
   # sequentially.
   primaryUpdateMethod: switchover
 
-  # Namespace immich carries the ambient dataplane-mode label, which provides
-  # capture for the CNPG instance pods; fresh pods do not need the inherited
-  # label, so inheritedMetadata is no longer set.
+  inheritedMetadata:
+    labels:
+      sidecar.istio.io/inject: "true"
+  # CNPG recreates its pods only when the pod spec changes, not for a label or
+  # a restartedAt annotation (in place with primaryUpdateMethod: restart).
+  # This variable is that change; PostgreSQL ignores it. Keep it: removing it
+  # restarts the cluster again.
+  env:
+  - name: ISTIO_DATA_PLANE
+    value: sidecar
 
   # renovate: datasource=docker depName=ghcr.io/tensorchord/cloudnative-vectorchord
   imageName: ghcr.io/tensorchord/cloudnative-vectorchord:18-1.1.1
