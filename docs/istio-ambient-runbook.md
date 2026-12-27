@@ -1076,7 +1076,8 @@ Full uninstall (only after every enrollment is reverted):
 3. Recover stale per-node CNI state: let `istio-cni-node` terminate
    gracefully so it removes its own CNI config. On any node where state
    remains, do these steps before removing `/opt/cni/bin/istio-cni` by hand
-   (also do them if that binary is already missing):
+   (also do them if that binary is already missing). They are only for a full
+   Istio removal, after every workload is unenrolled:
    - delete `/etc/cni/net.d/02-istio-cni.conflist` and
      `/etc/cni/net.d/.istio-owned-previous`;
    - if `/etc/cni/net.d/10-calico.conflist` has a stale `istio-cni` entry,
@@ -1217,33 +1218,42 @@ Full uninstall (only after every enrollment is reverted):
   also requires the bootstrap path recorded in `docs/outstanding.md` (initial
   workers untainted, or ArgoCD/istiod installed independently until istiod
   runs). The new-node join check is deferred to the design's Phase 4.
-- **CNI config at node boot.** `application.istio-cni.yaml` sets
-  `istioOwnedCNIConfig: true`. From the 1.32.2 source; not yet tested with a
-  node reboot on this cluster.
+- **CNI config at node boot.** Requirement: a mesh pod must never start
+  outside the mesh. If capture is not possible, the pod must not start.
+  `application.istio-cni.yaml` sets `istioOwnedCNIConfig: true` and
+  `ambient.enableAmbientDetectionRetry: true` for this reason. The behaviour
+  below is from the 1.32.2 source; it is not yet tested with a node reboot on
+  this cluster.
   - *Files:* istio-cni writes `/etc/cni/net.d/02-istio-cni.conflist` (Calico's
     plugins plus `istio-cni`) and removes its entry from
     `10-calico.conflist`. It copies from the Calico file
     (`cniConfFileName`) and rewrites `02` when that file changes. CRI-O uses
     the first valid file by name, so `02` wins.
-  - *Why:* Calico rewrites `10-calico.conflist` when calico-node starts. When
-    the `istio-cni` entry was in that file, a mesh pod ran outside the mesh
-    for about 10s after a worker reboot.
-  - *Boot order:* after a boot, no pod on the pod network can start on the
-    node until istio-cni is up, whether or not the pod is in the mesh. Mesh
-    pods also wait for ztunnel. Temporary `FailedCreatePodSandBox` events are
-    expected. The istio-cni pod is exempt, and `hostNetwork` pods such as
-    calico-node do not use CNI.
-  - *API outage:* `ambient.enableAmbientDetectionRetry: true` makes pods on
-    the pod network fail to start when the plugin cannot read the pod or
-    namespace, instead of possibly starting outside the mesh.
-  - *Emergency, if a node is stuck because istio-cni cannot start:* delete
-    `/etc/cni/net.d/02-istio-cni.conflist` on that node. CRI-O falls back to
-    `10-calico.conflist`. Pods then start **without** mesh capture. istio-cni
-    writes `02` again when it runs, so check for uncaptured pods and recreate
-    them after it recovers.
-  - *Rollback:* revert `istioOwnedCNIConfig` in Git. istio-cni writes its
-    entry back into `10-calico.conflist` before it removes `02`. Do not delete
-    the DaemonSet as a rollback: `02` can stay behind and block new pods.
+  - *Why a separate file:* Calico rewrites `10-calico.conflist` when
+    calico-node starts. When the `istio-cni` entry was in that file, a mesh pod
+    ran outside the mesh for about 10s after a worker reboot.
+  - *Blocked pods are intended.* After a boot, no pod on the pod network can
+    start on the node until istio-cni is up, whether or not the pod is in the
+    mesh. Mesh pods also wait for ztunnel. Pods also fail to start while the
+    plugin cannot read the pod or namespace from the API server. Kubelet
+    retries, so temporary `FailedCreatePodSandBox` events are expected. The
+    istio-cni pod is exempt, and `hostNetwork` pods such as calico-node do not
+    use CNI.
+  - *If a node stays blocked:* cordon the node, then fix istio-cni or ztunnel
+    on it. Leave `02-istio-cni.conflist` in place. Blocked pods start by
+    themselves when istio-cni and ztunnel recover.
+  - **Warning:** do not delete `02-istio-cni.conflist` on a node that runs mesh
+    pods. CRI-O then uses `10-calico.conflist`, and mesh pods start outside the
+    mesh.
+  - *Not covered; mesh pods can still start outside the mesh when:*
+    - `02-istio-cni.conflist` is missing or invalid. CRI-O skips it and uses
+      Calico's file (fails open).
+    - a new node has Calico's file but istio-cni has not written `02` for the
+      first time. The `cni.istio.io/not-ready` taint does not stop DaemonSet
+      pods that tolerate it.
+    - these settings are rolled back. That reopens the reboot gap.
+  - Do not delete the istio-cni DaemonSet to roll back these settings. Use a
+    Git revert, and only if the reopened gap is accepted.
 - **Calico `NetworkPolicy` appears only in the pattern's NetworkPolicy
   cases** (see "NetworkPolicy and AuthorizationPolicy pattern" above):
   unmeshed workloads and `bypass-inbound-capture` boundary workloads. Phase 1
