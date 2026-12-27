@@ -99,6 +99,12 @@ spec:
         # which also has the TLS settings.
         meshConfig:
           enableTracing: true
+          # Finds a dead peer in 90s. Without it, a proxy keeps a connection to
+          # a pod whose node failed until TCP gives up, which takes minutes.
+          tcpKeepalive:
+            time: 60s
+            interval: 10s
+            probes: 3
           defaultConfig:
             # Policy denials per proxy, for the IstioPolicyDenials alert.
             # Envoy does not export these counters by default.
