@@ -88,3 +88,13 @@ metadata:
 spec:
   tracing:
   - disableSpanReporting: true
+---
+# The egress policy of papra does not let the sidecar reach the collector.
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: no-tracing
+  namespace: papra
+spec:
+  tracing:
+  - disableSpanReporting: true

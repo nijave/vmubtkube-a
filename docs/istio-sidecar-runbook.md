@@ -153,7 +153,8 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
   version than istiod for 24 hours. `kubectl rollout restart` the workloads, and
   use `kubectl cnpg restart <cluster>` for a database.
 - `monitoring` and `thanos` send no traces: each scrape and each export of spans
-  would make more spans.
+  would make more spans. `papra` sends none because its egress policy blocks the
+  collector.
 
 ## Diagnosis
 
