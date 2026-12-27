@@ -53,12 +53,26 @@ spec:
           limits:
             cpu: 1000m
             memory: 1Gi
+        # One node failure must not stop both replicas: without istiod no mesh
+        # pod can start. matchLabelKeys counts each ReplicaSet on its own, so
+        # the old replicas do not influence where a rollout puts the new ones.
+        topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: istiod
+          matchLabelKeys:
+          - pod-template-hash
         # In-pod istio-init sets up traffic capture, not istio-cni: the pod does
         # not depend on CNI config on the node, and a pod whose capture setup
         # fails never starts.
         cni:
           enabled: false
         global:
+          # The chart sets it only on istiod.
+          priorityClassName: system-cluster-critical
           proxy:
             # Also applied to the istio-init container.
             resources:
@@ -85,6 +99,12 @@ spec:
         # which also has the TLS settings.
         meshConfig:
           enableTracing: true
+          # Finds a dead peer in 90s. Without it, a proxy keeps a connection to
+          # a pod whose node failed until TCP gives up, which takes minutes.
+          tcpKeepalive:
+            time: 60s
+            interval: 10s
+            probes: 3
           defaultConfig:
             # Policy denials per proxy, for the IstioSidecarPolicyDenials alert.
             # Envoy does not export these counters by default.
