@@ -64,6 +64,14 @@ spec:
               app: istiod
           matchLabelKeys:
           - pod-template-hash
+        # No unauthenticated plaintext xDS: it gives any pod the mesh config, and
+        # every client uses TLS on 15012. The argument closes 15010, but istiod
+        # then serves the same on 8080, so that port must ask for authentication.
+        # The chart still lists 15010 in the Service.
+        extraContainerArgs:
+        - --grpcAddr=
+        env:
+          XDS_AUTH_PLAINTEXT: "true"
         # In-pod istio-init sets up traffic capture, not istio-cni: the pod does
         # not depend on CNI config on the node, and a pod whose capture setup
         # fails never starts.
