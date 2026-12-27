@@ -2,7 +2,7 @@
 # admission webhooks (failurePolicy: Fail) through cnpg-webhook-service:443 ->
 # pod 9443; admission webhook traffic is the design rule 3 open exception and cannot
 # be identified as a mesh caller. Port 8080 metrics is intentionally not
-# opened (no monitor scrapes it today). Inert until the operator is captured.
+# opened (no monitor scrapes it today).
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
