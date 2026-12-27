@@ -149,7 +149,9 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 - When CloudNativePG creates an instance, its `istio-proxy` restarts once. The
   bootstrap Job asks the proxy to stop. This is harmless.
 - An istiod upgrade does not restart the sidecars. They get the new version when
-  their pod restarts.
+  their pod restarts. `IstioProxyVersionSkew` reports sidecars that run another
+  version than istiod for 24 hours. `kubectl rollout restart` the workloads, and
+  use `kubectl cnpg restart <cluster>` for a database.
 - `monitoring` and `thanos` send no traces: each scrape and each export of spans
   would make more spans.
 
