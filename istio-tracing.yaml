@@ -1,26 +1,39 @@
-# Istio tracing config for the ambient mesh.
+# Istio tracing config.
 #
-# Traces export from Envoy-based proxies (waypoints, sidecars, ingress
-# gateways) to the central OpenTelemetry collector in `monitoring`:
-#   Service: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local:4317 (OTLP gRPC)
+# The sidecars export traces to the central OpenTelemetry collector in
+# `monitoring` (OTLP gRPC). The collector's receiver requires TLS. Its
+# cert-manager certificate is issued for the public hostname
+# `otel-collector.k8s.somemissing.info` (Let's Encrypt; that SAN is the ONLY
+# name on the cert), so the DestinationRule verifies that name. No
+# caCertificates are set: Istio defaults to system roots, which trust the Let's
+# Encrypt chain.
 #
-# TLS: the collector's receiver requires TLS. Its cert-manager certificate is
-# issued for the public hostname `otel-collector.k8s.somemissing.info` (Let's
-# Encrypt; that SAN is the ONLY name on the cert), which does not match the
-# in-cluster Service FQDN. The DestinationRule below therefore points TLS
-# verification (sni + subjectAltNames) at the public hostname while the provider
-# in application.istiod.yaml routes to the Service FQDN. No caCertificates are
-# set: Istio defaults to system roots, which trust the Let's Encrypt chain.
-#
-# The TLS trafficPolicy is scoped to port 4317 via portLevelSettings so it does
-# not force TLS onto the collector's plaintext metrics port 8888.
+# The ServiceEntry gives the exporters their own hostname and port. The
+# DestinationRule must not match the collector's Service: applications in the
+# mesh send OTLP there with their own TLS, and the sidecar would wrap it in a
+# second TLS layer. Only the proxies use this hostname; it is not in DNS.
 #
 # Sampling: the central collector tail-samples (keeps errors, 1% random), so
 # source sampling here is 100% for errors to reach it — same as Contour's
 # Envoy tracing config (vendored/contour/patch-configmap.yaml).
-#
-# Note: ambient ztunnel is L4-only and emits no request spans. Traces appear
-# only once a waypoint, sidecar, or gateway proxy is present in the mesh.
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: otel-collector-tracing
+  namespace: istio-system
+spec:
+  hosts:
+  - otel-collector-tracing.mesh.internal
+  location: MESH_EXTERNAL
+  resolution: DNS
+  ports:
+  - number: 14317
+    name: grpc-otlp
+    protocol: GRPC
+    targetPort: 4317
+  endpoints:
+  - address: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local
 ---
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
@@ -28,16 +41,13 @@ metadata:
   name: otel-collector-tracing
   namespace: istio-system
 spec:
-  host: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local
+  host: otel-collector-tracing.mesh.internal
   trafficPolicy:
-    portLevelSettings:
-    - port:
-        number: 4317
-      tls:
-        mode: SIMPLE
-        sni: otel-collector.k8s.somemissing.info
-        subjectAltNames:
-        - otel-collector.k8s.somemissing.info
+    tls:
+      mode: SIMPLE
+      sni: otel-collector.k8s.somemissing.info
+      subjectAltNames:
+      - otel-collector.k8s.somemissing.info
 ---
 apiVersion: telemetry.istio.io/v1
 kind: Telemetry
@@ -47,3 +57,24 @@ metadata:
 spec:
   tracing:
   - randomSamplingPercentage: 100
+---
+# No spans from the telemetry pipeline itself. Scrapes, remote write and OTLP
+# exports would otherwise start a trace each, and every export of spans would
+# create more spans.
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: no-tracing
+  namespace: monitoring
+spec:
+  tracing:
+  - disableSpanReporting: true
+---
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: no-tracing
+  namespace: thanos
+spec:
+  tracing:
+  - disableSpanReporting: true
