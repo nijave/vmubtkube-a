@@ -1,4 +1,4 @@
-# Scrapes for the Istio ambient mesh control and node planes. Nothing
+# Scrapes for the Istio control plane, the ambient node agents and the sidecars. Nothing
 # scraped istiod, ztunnel or istio-cni before, so their metrics were dark:
 # the control plane's push/status health, the ztunnel per-pod L4 traffic
 # stats and the CNI node's injection/reconcile counters were all invisible
@@ -6,7 +6,7 @@
 # scrape-failure-alerts.yaml, which cover every `up == 0` these targets
 # can produce).
 #
-# All three monitor pods directly, not via Services: the mesh components
+# All monitor pods directly, not via Services: the mesh components
 # don't ship scrape-ready Services for these ports, and PodMonitors keep
 # the target per pod (one series set per istiod replica, per node).
 #
@@ -83,3 +83,38 @@ spec:
     - port: metrics
       path: /metrics
       interval: 30s
+---
+# Sidecars. The injector sets the selected label on every pod it injects, and
+# the port is outside traffic capture, so Prometheus needs no mesh identity.
+#
+# metricRelabelings keeps what the alerts and the Istio dashboards use. An Envoy
+# has hundreds of other series, and there are about 60 sidecars.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-sidecars
+  namespace: istio-system
+  labels:
+    release: prom
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      security.istio.io/tlsMode: istio
+  podMetricsEndpoints:
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      interval: 60s
+      relabelings:
+        - action: replace
+          targetLabel: job
+          replacement: istio-sidecar
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: istio_(build|requests_total|request_duration_milliseconds_(bucket|sum|count)|tcp_(sent|received)_bytes_total|tcp_connections_(opened|closed)_total)|envoy_(http_rbac|tcp)
+        # The dry-run half of the policy counters.
+        - action: drop
+          sourceLabels: [__name__, authz_enforce_result]
+          regex: envoy_(http_rbac|tcp);

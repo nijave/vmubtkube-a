@@ -57,6 +57,16 @@ metadata:
 spec:
   tracing:
   - randomSamplingPercentage: 100
+  # Not tracing, but Istio reads only one mesh-wide Telemetry. Log what a policy
+  # denied, and nothing else: the line has the client address and the port, and
+  # the source of an IstioSidecarPolicyDenials alert is found there.
+  accessLogging:
+  - providers:
+    - name: envoy
+    filter:
+      expression: >-
+        response.code_details.startsWith("rbac_access_denied")
+        || connection.termination_details.startsWith("rbac_access_denied")
 ---
 # No spans from the telemetry pipeline itself. Scrapes, remote write and OTLP
 # exports would otherwise start a trace each, and every export of spans would

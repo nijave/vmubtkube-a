@@ -178,13 +178,13 @@ spec:
             enabled: true
         kube-state-metrics:
           replicas: 2
-          # Capture alert inputs only: bounded to the two ambient intent
-          # labels and the istio-cni redirection annotation (see
+          # Mesh alert inputs only: the labels that ask for a sidecar or for
+          # ambient, and the istio-cni redirection annotation (see
           # istio-alerts.yaml). These metrics stay in local Prometheus for
           # alert evaluation; remote write drops them below.
           metricLabelsAllowlist:
-            - pods=[istio.io/dataplane-mode]
-            - namespaces=[istio.io/dataplane-mode]
+            - pods=[istio.io/dataplane-mode,sidecar.istio.io/inject]
+            - namespaces=[istio.io/dataplane-mode,istio-injection]
           metricAnnotationsAllowList:
             - pods=[ambient.istio.io/redirection]
           # Altinity ClickHouseInstallation (CHI) state for the reconcile
