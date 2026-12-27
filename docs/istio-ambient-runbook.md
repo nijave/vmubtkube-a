@@ -1074,10 +1074,15 @@ Full uninstall (only after every enrollment is reverted):
    `kubectl get validatingwebhookconfiguration` shows no stale Istio webhook
    pointing at a deleted service (it becomes fail-closed).
 3. Recover stale per-node CNI state: let `istio-cni-node` terminate
-   gracefully so it cleans its plugin entry; if any node retains a stale
-   `istio-cni` entry in `/etc/cni/net.d/10-calico.conflist` or a missing
-   `/opt/cni/bin/istio-cni`, remove **only the `istio-cni` plugin entry
-   (never the Calico plugin)** before removing the binary by hand.
+   gracefully so it removes its own CNI config. On any node where state
+   remains, do these steps before removing `/opt/cni/bin/istio-cni` by hand
+   (also do them if that binary is already missing). They are only for a full
+   Istio removal, after every workload is unenrolled:
+   - delete `/etc/cni/net.d/02-istio-cni.conflist` and
+     `/etc/cni/net.d/.istio-owned-previous`;
+   - if `/etc/cni/net.d/10-calico.conflist` has a stale `istio-cni` entry,
+     remove **only that plugin entry (never the Calico plugin)**. Never delete
+     this file.
 4. Manually delete the orphaned Istio CRDs (the base app's `prune: false` and
    missing `resources-finalizer.argocd.argoproj.io` finalizer leave the 15
    CRDs, `ServiceAccount/istio-reader-service-account`, and the webhook
@@ -1169,10 +1174,16 @@ Full uninstall (only after every enrollment is reverted):
   - The plugin cannot reach the node agent, or the agent cannot enroll the
     pod: pod creation fails, so no uncaptured pod exists.
   - The plugin cannot read the pod or namespace from the API server: with
-    `ENABLE_AMBIENT_DETECTION_RETRY=false` it retries once and then lets the
-    pod start uncaptured. The agent also watches pods, and on a later update
-    it enrolls any labeled pod that lacks the annotation, retrying temporary
-    errors without limit. The gap is normally brief.
+    `ambient.enableAmbientDetectionRetry: true` it retries for about 30s, then
+    pod creation fails and kubelet tries again. With the chart default
+    (`false`) it retries once, logs the error, and can let the pod start
+    uncaptured.
+  - The CNI config that CRI-O uses has no `istio-cni` entry, so the plugin
+    never runs. `istioOwnedCNIConfig: true` is set to prevent this at boot
+    (see "CNI config at node boot" below).
+  - For a pod that did start uncaptured, the agent also watches pods. On a
+    later update it enrolls any labeled pod that lacks the annotation,
+    retrying temporary errors without limit. The gap is normally brief.
   - That later enrollment fails with an error the agent does not retry, such
     as a failure to apply iptables rules: the pod stays uncaptured. The agent
     logs `Failed capturing pod, will not retry` and this alert fires.
@@ -1207,6 +1218,42 @@ Full uninstall (only after every enrollment is reverted):
   also requires the bootstrap path recorded in `docs/outstanding.md` (initial
   workers untainted, or ArgoCD/istiod installed independently until istiod
   runs). The new-node join check is deferred to the design's Phase 4.
+- **CNI config at node boot.** Requirement: a mesh pod must never start
+  outside the mesh. If capture is not possible, the pod must not start.
+  `application.istio-cni.yaml` sets `istioOwnedCNIConfig: true` and
+  `ambient.enableAmbientDetectionRetry: true` for this reason. The behaviour
+  below is from the 1.32.2 source; it is not yet tested with a node reboot on
+  this cluster.
+  - *Files:* istio-cni writes `/etc/cni/net.d/02-istio-cni.conflist` (Calico's
+    plugins plus `istio-cni`) and removes its entry from
+    `10-calico.conflist`. It copies from the Calico file
+    (`cniConfFileName`) and rewrites `02` when that file changes. CRI-O uses
+    the first valid file by name, so `02` wins.
+  - *Why a separate file:* Calico rewrites `10-calico.conflist` when
+    calico-node starts. When the `istio-cni` entry was in that file, a mesh pod
+    ran outside the mesh for about 10s after a worker reboot.
+  - *Blocked pods are intended.* After a boot, no pod on the pod network can
+    start on the node until istio-cni is up, whether or not the pod is in the
+    mesh. Mesh pods also wait for ztunnel. Pods also fail to start while the
+    plugin cannot read the pod or namespace from the API server. Kubelet
+    retries, so temporary `FailedCreatePodSandBox` events are expected. The
+    istio-cni pod is exempt, and `hostNetwork` pods such as calico-node do not
+    use CNI.
+  - *If a node stays blocked:* cordon the node, then fix istio-cni or ztunnel
+    on it. Leave `02-istio-cni.conflist` in place. Blocked pods start by
+    themselves when istio-cni and ztunnel recover.
+  - **Warning:** do not delete `02-istio-cni.conflist` on a node that runs mesh
+    pods. CRI-O then uses `10-calico.conflist`, and mesh pods start outside the
+    mesh.
+  - *Not covered; mesh pods can still start outside the mesh when:*
+    - `02-istio-cni.conflist` is missing or invalid. CRI-O skips it and uses
+      Calico's file (fails open).
+    - a new node has Calico's file but istio-cni has not written `02` for the
+      first time. The `cni.istio.io/not-ready` taint does not stop DaemonSet
+      pods that tolerate it.
+    - these settings are rolled back. That reopens the reboot gap.
+  - Do not delete the istio-cni DaemonSet to roll back these settings. Use a
+    Git revert, and only if the reopened gap is accepted.
 - **Calico `NetworkPolicy` appears only in the pattern's NetworkPolicy
   cases** (see "NetworkPolicy and AuthorizationPolicy pattern" above):
   unmeshed workloads and `bypass-inbound-capture` boundary workloads. Phase 1

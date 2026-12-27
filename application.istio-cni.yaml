@@ -35,8 +35,13 @@ spec:
       valuesObject:
         profile: ambient
         cniConfFileName: 10-calico.conflist
+        # Write a separate 02-istio-cni.conflist. Calico rewrites its own file
+        # at boot, which drops an istio-cni entry added there.
+        istioOwnedCNIConfig: true
         ambient:
           reconcileIptablesOnStartup: true
+          # Fail the sandbox, not open, if the API lookup for the pod fails.
+          enableAmbientDetectionRetry: true
         resources:
           requests:
             cpu: 50m
