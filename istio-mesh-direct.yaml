@@ -333,13 +333,10 @@ spec:
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
 metadata:
-  name: mesh-direct
+  name: mesh-mtls
   namespace: rustfs
 spec:
-  # Not a wildcard yet: a RustFS pod with a sidecar must still reach peers in
-  # ambient, or it never becomes Ready and the rolling restart stops. Port 9000
-  # uses the RustFS peers' own TLS, and rustfs-allow opens it to every source.
-  host: mesh-direct.rustfs.svc.cluster.local
+  host: "*.rustfs.svc.cluster.local"
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
