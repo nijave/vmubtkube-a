@@ -91,9 +91,8 @@ deploys the endpoint; design in
 
 ## DNS zones and TLS
 
-Two external-dns-managed DNS zones, split by audience (policy details:
-"Policy selection guidance" in
-[`docs/istio-ambient-runbook.md`](docs/istio-ambient-runbook.md)):
+Two external-dns-managed DNS zones, split by audience (network policy:
+[`docs/istio-sidecar-runbook.md`](docs/istio-sidecar-runbook.md)):
 
 - **`*.apps.somemissing.info`** — internet-facing services, exposed through
   the Contour edge (`HTTPProxy`) with public DNS. Services here use the mTLS
@@ -137,13 +136,12 @@ external-dns-managed hostnames rather than an ad-hoc ClusterIP, pod IP, or
 unmanaged hostname. For cluster-internal service-to-service policy, each
 workload has one policy layer. A meshed workload is protected by an Istio
 `AuthorizationPolicy` with source principals and destination ports and
-carries no Calico `NetworkPolicy`; the mesh-wide default-deny policy in
-`istio-system` closes every enrolled workload without an ALLOW policy.
-Calico `NetworkPolicy` remains only for unmeshed workloads, transitional
-workloads that still admit an unmeshed caller through an `ipBlock` rule, and
-boundary workloads with the `bypass-inbound-capture` annotation. See
-"Policy selection guidance" in
-[`docs/istio-ambient-runbook.md`](docs/istio-ambient-runbook.md).
+carries no Calico `NetworkPolicy` for ingress; the mesh-wide default-deny
+policy in `istio-system` closes every mesh workload without an ALLOW policy.
+Mesh pods have an Istio sidecar, and admission rejects a mesh pod without one.
+Calico `NetworkPolicy` remains only for unmeshed workloads and for egress. See
+"Add a workload" in
+[`docs/istio-sidecar-runbook.md`](docs/istio-sidecar-runbook.md).
 
 The private `k8s` CA in `clusterissuer.yaml` is **not** for browser-facing
 certs — it issues internal service-to-service certs (e.g.
