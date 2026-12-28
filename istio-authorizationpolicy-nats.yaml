@@ -36,3 +36,26 @@ spec:
       to:
         - operation:
             ports: ["7777"]
+---
+# A NATS server speaks first: it sends INFO in plaintext, then the client
+# starts TLS. For a client without a sidecar (LAN), a proxy that also accepts
+# mTLS waits for the client's first byte to tell the two apart, and both sides
+# wait forever. Port 4222 is open to such clients (nats-allow above) and NATS
+# authenticates them by client certificate, so mTLS is off for this port only.
+# nats-allow still applies to it. Route port 6222 keeps mTLS: only NATS pods
+# use it and all of them have a sidecar.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: nats-client-port
+  namespace: nats
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: nats
+      app.kubernetes.io/name: nats
+  mtls:
+    mode: PERMISSIVE
+  portLevelMtls:
+    "4222":
+      mode: DISABLE

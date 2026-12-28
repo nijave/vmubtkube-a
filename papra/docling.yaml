@@ -181,3 +181,14 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    # The sidecar gets its certificate and configuration from istiod.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              app: istiod
+      ports:
+        - protocol: TCP
+          port: 15012

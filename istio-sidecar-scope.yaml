@@ -1,0 +1,53 @@
+# Outbound scope of the two proxies whose application talks to many pods
+# outside the mesh.
+#
+# By default a sidecar knows every Service in the cluster, and it parses HTTP
+# on each port that some Service declares as HTTP. Contour's Envoy and
+# Prometheus mostly connect to pod IPs, also of pods without a sidecar. With
+# the lists below the sidecar adds identity to the listed destinations and
+# passes every other connection through as plain TCP, unparsed.
+#
+# A new namespace whose pods Contour or Prometheus must reach with an identity
+# needs its mesh-direct Service here (istio-mesh-direct.yaml). Without it the
+# caller is denied, not let through.
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: envoy
+  namespace: projectcontour
+spec:
+  workloadSelector:
+    labels:
+      app: envoy
+  egress:
+  - hosts:
+    - "istio-system/otel-collector-tracing.mesh.internal"
+    - "./contour.projectcontour.svc.cluster.local"
+    - "./mesh-direct.projectcontour.svc.cluster.local"
+    - "default/mesh-direct.default.svc.cluster.local"
+    - "immich/mesh-direct.immich.svc.cluster.local"
+    - "papra/mesh-direct.papra.svc.cluster.local"
+    - "sleep-analyzer/mesh-direct.sleep-analyzer.svc.cluster.local"
+---
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  workloadSelector:
+    labels:
+      app.kubernetes.io/name: prometheus
+  egress:
+  - hosts:
+    # Remote write, and the static Alertmanager target of prometheus-ext.
+    - "thanos/thanos-receive-router.thanos.svc.cluster.local"
+    - "./prom-kp-alertmanager.monitoring.svc.cluster.local"
+    - "./mesh-direct.monitoring.svc.cluster.local"
+    - "default/mesh-direct.default.svc.cluster.local"
+    - "immich/mesh-direct.immich.svc.cluster.local"
+    - "nats/mesh-direct.nats.svc.cluster.local"
+    - "projectcontour/mesh-direct.projectcontour.svc.cluster.local"
+    - "rustfs/mesh-direct.rustfs.svc.cluster.local"
+    - "thanos/mesh-direct.thanos.svc.cluster.local"
+    - "weknora/mesh-direct.weknora.svc.cluster.local"

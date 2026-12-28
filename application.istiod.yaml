@@ -53,6 +53,35 @@ spec:
           limits:
             cpu: 1000m
             memory: 1Gi
+        # One node failure must not stop both replicas: without istiod no mesh
+        # pod can start. matchLabelKeys counts each ReplicaSet on its own, so
+        # the old replicas do not influence where a rollout puts the new ones.
+        topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: istiod
+          matchLabelKeys:
+          - pod-template-hash
+        # In-pod istio-init sets up traffic capture, not istio-cni: the pod does
+        # not depend on CNI config on the node, and a pod whose capture setup
+        # fails never starts.
+        cni:
+          enabled: false
+        global:
+          # The chart sets it only on istiod.
+          priorityClassName: system-cluster-critical
+          proxy:
+            # Also applied to the istio-init container.
+            resources:
+              requests:
+                cpu: 5m
+                memory: 64Mi
+              limits:
+                cpu: 1000m
+                memory: 1Gi
         # Node untaint controller: istiod removes the cni.istio.io/not-ready
         # taint from a node once istio-cni and ztunnel are both Ready there
         # (PILOT_NODE_UNTAINT_CHECK_ZTUNNEL defaults to true in ambient), so
@@ -66,15 +95,27 @@ spec:
         taint:
           enabled: true
         # Tracing via the central OpenTelemetry collector in `monitoring`
-        # (OTLP gRPC :4317). TLS verification of the collector cert happens in
-        # the DestinationRule (istio-tracing.yaml), not here.
+        # (OTLP gRPC). `service` is the ServiceEntry in istio-tracing.yaml,
+        # which also has the TLS settings.
         meshConfig:
           enableTracing: true
+          # Finds a dead peer in 90s. Without it, a proxy keeps a connection to
+          # a pod whose node failed until TCP gives up, which takes minutes.
+          tcpKeepalive:
+            time: 60s
+            interval: 10s
+            probes: 3
+          defaultConfig:
+            # Policy denials per proxy, for the IstioPolicyDenials alert.
+            # Envoy does not export these counters by default.
+            proxyStatsMatcher:
+              inclusionRegexps:
+              - ".*rbac.*denied"
           extensionProviders:
           - name: otel
             opentelemetry:
-              service: otel-collector-opentelemetry-collector.monitoring.svc.cluster.local
-              port: 4317
+              service: otel-collector-tracing.mesh.internal
+              port: 14317
           defaultProviders:
             tracing:
             - otel

@@ -296,6 +296,10 @@ spec:
             enabled: false
           metrics:
             enabled: true
+          otlp:
+            # The receiver requires TLS. With the chart default `grpc`, the
+            # sidecar expects plaintext HTTP/2 here and drops TLS connections.
+            appProtocol: tls
           # Syslog listens on 5140 inside the pod (configured via the
           # tcp_log/udp_log receivers' listen_address) but is exposed only
           # on the dedicated LoadBalancer Service `otel-collector-syslog`

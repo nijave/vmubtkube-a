@@ -10,8 +10,11 @@ spec:
   minReplicas: 2
   maxReplicas: 5
   metrics:
-  - type: Resource
-    resource:
+  # Only the application container: the sidecar has a very small CPU request,
+  # so its usage would push the utilization of the whole pod up.
+  - type: ContainerResource
+    containerResource:
+      container: thanos-query
       name: cpu
       target:
         type: Utilization
