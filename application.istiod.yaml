@@ -94,6 +94,28 @@ spec:
         # (OTLP gRPC). `service` is the ServiceEntry in istio-tracing.yaml,
         # which also has the TLS settings.
         meshConfig:
+          # Namespaces that istiod ignores. Without this, every sidecar gets the
+          # configuration of their Services. NotIn, so istiod discovers a new
+          # namespace without a label. Only a namespace without mesh workloads and
+          # Istio resources may be in the list: istiod ignores the policies in it.
+          # istio-require-sidecar (istio-sidecar-admission.yaml) has the same list
+          # and rejects mesh pods there. .ci/validate-mesh-discovery.sh compares
+          # the two.
+          discoverySelectors:
+          - matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: NotIn
+              values:
+              - argocd
+              - calico-system
+              - cert-manager
+              - external-secrets
+              - hyperdx
+              - kube-system
+              - media
+              - operators
+              - volsync-system
+              - woodpecker
           enableTracing: true
           # Finds a dead peer in 90s. Without it, a proxy keeps a connection to
           # a pod whose node failed until TCP gives up, which takes minutes.

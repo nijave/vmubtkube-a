@@ -203,6 +203,16 @@ steps:
       - mv /tmp/prometheus-*.linux-amd64/promtool /usr/local/bin/
       - sh .ci/validate-prom-rules.sh
 
+  validate-mesh-discovery:
+    # renovate: datasource=docker depName=alpine/k8s
+    image: alpine/k8s:1.38.0
+    # Reads the same object list as validate-prom-rules.
+    depends_on: [validate-prom-selectors]
+    environment:
+      PROM_OBJECTS: .tmp/prom-objects.json
+    commands:
+      - sh .ci/validate-mesh-discovery.sh
+
   vendir-sync:
     # renovate: datasource=docker depName=alpine/k8s
     image: alpine/k8s:1.38.0

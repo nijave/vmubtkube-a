@@ -54,6 +54,21 @@ spec:
         'monitoring/prom-kp-prometheus',
         'monitoring/prometheus-ext'
       ]
+  # The namespaces that discoverySelectors in application.istiod.yaml excludes.
+  - name: undiscoveredNamespaces
+    expression: >-
+      [
+        'argocd',
+        'calico-system',
+        'cert-manager',
+        'external-secrets',
+        'hyperdx',
+        'kube-system',
+        'media',
+        'operators',
+        'volsync-system',
+        'woodpecker'
+      ]
   - name: inMesh
     expression: >-
       namespaceObject.metadata.?labels[?'istio-injection'].orValue('') == 'enabled'
@@ -81,6 +96,13 @@ spec:
         'monitoring/otel-collector-opentelemetry-collector': '5140'
       }[?variables.serviceAccount].orValue('')
   validations:
+  # The injector works there too. The pod would start, but istiod does not send
+  # it the policies of its namespace.
+  - expression: "!variables.inMesh || !(request.namespace in variables.undiscoveredNamespaces)"
+    message: >-
+      istiod ignores this namespace. Remove it from discoverySelectors in
+      application.istiod.yaml and from istio-require-sidecar before you add a mesh
+      pod.
   - expression: "!variables.inMesh || !object.spec.?hostNetwork.orValue(false)"
     message: A mesh pod cannot use hostNetwork, the sidecar cannot capture its traffic.
   # istio-init runs first, so no other container starts before capture is set up.

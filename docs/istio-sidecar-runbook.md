@@ -48,6 +48,34 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    Without it, the client's sidecar passes the connection on without a mesh
    identity, and a policy with principals rejects it.
 
+### Namespaces that istiod ignores
+
+`discoverySelectors` in `application.istiod.yaml` lists the namespaces without
+mesh workloads. istiod sends nothing about their Services to the sidecars, which
+saves about 14 MiB in each sidecar that has no `Sidecar` resource. It also
+ignores every Istio resource in these namespaces. A namespace that is not in the
+list is discovered, so a new namespace needs no entry.
+
+**To add a mesh workload to an ignored namespace**, first remove the namespace
+from `discoverySelectors` and from `undiscoveredNamespaces` in
+`istio-sidecar-admission.yaml`. istiod uses the change in seconds, without a
+restart. Until then, `istio-require-sidecar` rejects the pod. CI fails if the two
+lists differ, or if an ignored namespace has a mesh workload or an Istio resource.
+
+Mesh pods can still connect to an ignored namespace. The sidecar passes the
+connection on to the address that the client used (`PassthroughCluster`):
+
+- kube-proxy selects the pod for each connection, not the sidecar for each
+  request. There are no retries.
+- The metrics of the client have no name for the destination workload.
+- A server that speaks first (MySQL, SMTP, SSH) hangs on a port that a Service in
+  another namespace declares as HTTP: the sidecar waits for the client's request.
+  Use another port, or remove the namespace from the list.
+
+When the list changes, connections to the namespace close once, after about 45
+seconds. A running sidecar drops the configuration, but keeps the memory until
+its pod restarts.
+
 ### Network policy
 
 One policy layer for each workload:
@@ -74,6 +102,7 @@ the cluster use.
 |---|---|
 | istiod or the injector webhook does not answer | The API server rejects the pod (`failurePolicy: Fail`) |
 | The webhook does not see the pod, or was deleted | `istio-require-sidecar` rejects the pod |
+| The namespace is one that istiod ignores | `istio-require-sidecar` rejects the pod |
 | `hostNetwork`, `sidecar.istio.io/inject: "false"`, or an annotation that excludes traffic | `istio-require-sidecar` rejects the pod |
 | An application or debug container that is privileged or adds `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN` or `ALL` | `istio-require-sidecar` rejects the pod or the debug container |
 | An own `istio-init` or `istio-proxy` container | `istio-require-sidecar` rejects the pod |
