@@ -73,6 +73,27 @@ spec:
             - name: tls
               mountPath: /tls
               readOnly: true
+          # The chart leaves both probes off by default.  With native TLS on,
+          # :8000 answers /healthz with a redirect that kubelet counts as a
+          # pass, so probe the TLS listener, where /healthz pings the database.
+          livenessProbe:
+            httpGet: &healthz
+              path: /healthz
+              port: 8443
+              scheme: HTTPS
+            # Database migrations run before the listener opens and the chart
+            # has no startupProbe, so leave room for a slow start.
+            initialDelaySeconds: 300
+            periodSeconds: 10
+            timeoutSeconds: 10
+            successThreshold: 1
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: *healthz
+            periodSeconds: 10
+            timeoutSeconds: 10
+            successThreshold: 1
+            failureThreshold: 3
           persistentVolume:
             enabled: true
             size: 1Gi
