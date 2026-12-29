@@ -49,4 +49,29 @@ if ! diff -u "$upstream" "$tmp/normalized"; then
   fail "frontend config template differs from vendored upstream beyond TLS changes"
 fi
 
+# The frontend -> app hop must go through the tcp-* Service app-mesh (see
+# weknora/frontend.yaml): an `http`-named port makes the sidecar route by the
+# public Host header to PassthroughCluster (plaintext -> app sidecar 403),
+# while a tcp-* port keeps the hop L4 mTLS and preserves the Host header.
+yq -e 'select(.kind == "Service" and .metadata.name == "app-mesh" and .metadata.namespace == "weknora")' "$manifest" >/dev/null \
+  || fail "manifest is missing Service app-mesh in namespace weknora"
+yq -e 'select(.kind == "Service" and .metadata.name == "app-mesh")
+  | .spec.ports[] | select(.name == "tcp-app" and .port == 8080 and .targetPort == 8080)' "$manifest" >/dev/null \
+  || fail "Service app-mesh must expose one tcp-app port 8080 -> targetPort 8080 (TCP)"
+yq -e 'select(.kind == "Service" and .metadata.name == "app-mesh"
+  and .spec.ports[0].protocol == "TCP"
+  and .spec.selector["app.kubernetes.io/name"] == "weknora"
+  and .spec.selector["app.kubernetes.io/instance"] == "weknora"
+  and .spec.selector["app.kubernetes.io/component"] == "app")' "$manifest" >/dev/null \
+  || fail "Service app-mesh must be TCP with selector name=weknora, instance=weknora, component=app"
+yq -e 'select(.kind == "Service" and .metadata.name == "app-mesh" and .spec.clusterIP != "None")' "$manifest" >/dev/null \
+  || fail "Service app-mesh must not be headless (nginx resolves its stable ClusterIP at startup)"
+yq -e 'select(.kind == "Service" and .metadata.name == "app-mesh" and .metadata.annotations["networking.istio.io/exportTo"] == ".")' "$manifest" >/dev/null \
+  || fail "Service app-mesh must be exported to the weknora namespace only (networking.istio.io/exportTo: \".\")"
+yq -e 'select(.kind == "Deployment" and .metadata.name == "weknora-frontend")
+  | .spec.template.spec.containers[] | select(.name == "frontend")
+  | .env[] | select(.name == "APP_HOST" and .value == "app-mesh")' "$manifest" >/dev/null \
+  || fail "Deployment weknora-frontend frontend container must set APP_HOST=app-mesh"
+
 echo "ok: frontend template matches vendored upstream apart from TLS changes"
+echo "ok: frontend -> app hop uses Service app-mesh (tcp-app, L4 mTLS, Host preserved)"
