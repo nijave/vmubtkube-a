@@ -55,9 +55,6 @@ spec:
   inheritedMetadata:
     labels:
       sidecar.istio.io/inject: "true"
-      # CNPG patches labels onto running pods. Without this one the old pods
-      # would leave ambient before they restart with a sidecar.
-      istio.io/dataplane-mode: ambient
   # CNPG recreates its pods only when the pod spec changes, not for a label or
   # a restartedAt annotation (in place with primaryUpdateMethod: restart).
   # This variable is that change; PostgreSQL ignores it. Keep it: removing it

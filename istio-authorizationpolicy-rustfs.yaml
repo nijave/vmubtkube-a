@@ -1,10 +1,8 @@
-# Principal-only ALLOW policies for rustfs, pre-staged while the namespace is
-# unmeshed (inert until capture). Selector labels match the chart's StatefulSet
-# pods and the extraManifests metrics Deployment respectively.
+# ALLOW policies for rustfs. Selector labels match the chart's StatefulSet pods
+# and the extraManifests metrics Deployment respectively.
 # - rustfs-allow: the from-less rule keeps the S3 endpoint (9000) and console
 #   (9001) open to the cluster and the LAN (design rule 2; SigV4 and console
-#   login authenticate). The rustfs peer rule has no port limit, matching the
-#   existing NetworkPolicy's all-ports peer rule.
+#   login authenticate). The rustfs peer rule has no port limit.
 # - rustfs-metrics-allow: OTLP push from rustfs pods (4318) and the PodMonitor
 #   scrape from prom-kp (8889). No prometheus-ext rule: no scrape config exists.
 apiVersion: security.istio.io/v1

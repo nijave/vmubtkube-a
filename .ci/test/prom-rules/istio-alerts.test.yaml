@@ -24,26 +24,12 @@ tests:
         values: '0+6000x120'
       - series: 'istio_requests_total{reporter="destination",response_code="200",destination_canonical_service="httpbin",destination_workload_namespace="default"}'
         values: '0+600000x120'
-      - series: 'istio_build{component="ztunnel",job="ztunnel",version="1.32.0"}'
-        values: '1+0x120'
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel"}'
-        values: '2+0x120'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-1",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel"}'
-        values: '1x120'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-1",condition="true"}'
-        values: '1x120'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-2",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel"}'
-        values: '1x120'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-2",condition="true"}'
-        values: '1x120'
     alert_rule_test:
       - {eval_time: 30m, alertname: IstioControlPlaneComponentDown, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioPilotDuplicateEntry, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioPilotHighPushErrorRate, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioHighTotalRequestRate, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
-      - {eval_time: 30m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
-      - {eval_time: 30m, alertname: IstioZtunnelDown, exp_alerts: []}
 
   # absent() sees no pilot series at all: pending at once, firing after
   # for: 1m. Per-target scrape failures are scrape-failure-alerts' job.
@@ -207,356 +193,10 @@ tests:
       - {eval_time: 5m, alertname: IstioHighTotalRequestRate, exp_alerts: []}
       - {eval_time: 15m, alertname: IstioHigh5xxErrorRate, exp_alerts: []}
 
-  # One of two ztunnel pods not Ready: pending at 0m, firing after for: 2m.
-  # kube-state-metrics runs two replicas, so every series arrives twice; the
-  # rule collapses them and the fired labels carry only namespace/daemonset.
-  - name: a node whose only ztunnel pod is not ready fires after 2m
+  - name: a pod with a sidecar stays quiet
     interval: 1m
     input_series:
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
-        values: '2x60'
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-1"}'
-        values: '2x60'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-1"}'
-        values: '1x60'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-0"}'
-        values: '0x60'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-1"}'
-        values: '0x60'
-    alert_rule_test:
-      - {eval_time: 1m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
-      - eval_time: 5m
-        alertname: IstioZtunnelDaemonSetNotReady
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: istio-system, daemonset: ztunnel}
-            exp_annotations:
-              summary: "1 node(s) have no Ready ztunnel pod."
-              description: "1 node(s) that should run istio-system/ztunnel have no Ready ztunnel pod, so those nodes cannot carry ambient HBONE traffic. Envoy stays Ready because its external inbound traffic bypasses ztunnel (ambient.istio.io/bypass-inbound-capture), while its outbound HBONE calls to python-envoy-authz and Vikunja fail. Check kubectl -n istio-system get ds ztunnel and the logs of the not-ready pod(s). An old pod that is still draining after an upgrade does not cause this alert."
-
-  # The pod is missing altogether rather than not Ready.
-  - name: a node without any ztunnel pod fires
-    interval: 1m
-    input_series:
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
-        values: '2x60'
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-1"}'
-        values: '2x60'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-a",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-a",condition="true",instance="ksm-1"}'
-        values: '1x60'
-    alert_rule_test:
-      - eval_time: 5m
-        alertname: IstioZtunnelDaemonSetNotReady
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: istio-system, daemonset: ztunnel}
-            exp_annotations:
-              summary: "1 node(s) have no Ready ztunnel pod."
-              description: "1 node(s) that should run istio-system/ztunnel have no Ready ztunnel pod, so those nodes cannot carry ambient HBONE traffic. Envoy stays Ready because its external inbound traffic bypasses ztunnel (ambient.istio.io/bypass-inbound-capture), while its outbound HBONE calls to python-envoy-authz and Vikunja fail. Check kubectl -n istio-system get ds ztunnel and the logs of the not-ready pod(s). An old pod that is still draining after an upgrade does not cause this alert."
-
-  # Upgrade: from 6m the old pod on n1 drains and is not Ready while its
-  # replacement on the same node is. The DaemonSet's own number_ready drops to
-  # 1 for the whole drain; the alert must ignore that.
-  - name: draining old ztunnel next to a ready replacement is quiet
-    interval: 1m
-    input_series:
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
-        values: '2x60'
-      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="istio-system",daemonset="ztunnel",instance="ksm-1"}'
-        values: '2x60'
-      - series: 'kube_daemonset_status_number_ready{namespace="istio-system",daemonset="ztunnel",instance="ksm-0"}'
-        values: '2x5 1x54'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-old",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-old",condition="true",instance="ksm-0"}'
-        values: '1x5 0x54'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-old",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-old",condition="true",instance="ksm-1"}'
-        values: '1x5 0x54'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-new",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
-        values: '_x5 1x54'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-new",condition="true",instance="ksm-0"}'
-        values: '_x5 1x54'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-new",node="n1",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
-        values: '_x5 1x54'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-new",condition="true",instance="ksm-1"}'
-        values: '_x5 1x54'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-0"}'
-        values: '1x60'
-      - series: 'kube_pod_info{namespace="istio-system",pod="ztunnel-b",node="n2",created_by_kind="DaemonSet",created_by_name="ztunnel",instance="ksm-1"}'
-        values: '1x60'
-      - series: 'kube_pod_status_ready{namespace="istio-system",pod="ztunnel-b",condition="true",instance="ksm-1"}'
-        values: '1x60'
-    alert_rule_test:
-      - {eval_time: 7m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
-      - {eval_time: 12m, alertname: IstioZtunnelDaemonSetNotReady, exp_alerts: []}
-
-  # No ztunnel series at all: absent() pending at once, firing after for: 1m.
-  # Per-target scrape failures are scrape-failure-alerts' job.
-  - name: no ztunnel series raises ztunnel down after 1m
-    interval: 1m
-    input_series:
-      - series: 'up{job="other"}'
-        values: '1+0x60'
-    alert_rule_test:
-      - {eval_time: 0m, alertname: IstioZtunnelDown, exp_alerts: []}
-      - eval_time: 5m
-        alertname: IstioZtunnelDown
-        exp_alerts:
-          - exp_labels: {severity: critical, component: ztunnel}
-            exp_annotations:
-              summary: "Istio ztunnel has stopped reporting metrics."
-              description: "No istio_build{component=\"ztunnel\"} series exists, so every ztunnel pod has disappeared from service discovery or cannot be scraped. Ambient HBONE traffic fails and outbound mesh calls from Envoy to python-envoy-authz and Vikunja break, while Envoy can remain Ready on its inbound bypass. Check kubectl -n istio-system get ds ztunnel and the ztunnel pods."
-
-  - name: pod label intent without redirection fires once despite duplicate KSM scrapes
-    interval: 1m
-    input_series:
-      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u1",phase="Running",instance="ksm-1"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u1",phase="Running",instance="ksm-2"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u1",host_network="false",instance="ksm-1"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u1",host_network="false",instance="ksm-2"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient",instance="ksm-1"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient",instance="ksm-2"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - {eval_time: 1m, alertname: IstioPodNotCaptured, exp_alerts: []}
-      - eval_time: 10m
-        alertname: IstioPodNotCaptured
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: app, pod: p1}
-            exp_annotations:
-              summary: "Pod app/p1 is not captured by the ambient mesh."
-              description: "Pod app/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
-
-  - name: captured pod stays quiet
-    interval: 1m
-    input_series:
-      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u1",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u1",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-      - series: 'kube_pod_annotations{namespace="app",pod="p1",uid="u1",annotation_ambient_istio_io_redirection="enabled"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
-
-  - name: namespace label intent fires unless pod opts out
-    interval: 1m
-    input_series:
-      - series: 'kube_namespace_labels{namespace="ns1",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="ns1",pod="p1",uid="u1",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="ns1",pod="p1",uid="u1",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="ns1",pod="p2",uid="u2",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="ns1",pod="p2",uid="u2",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="ns1",pod="p2",uid="u2",label_istio_io_dataplane_mode="none"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: IstioPodNotCaptured
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns1, pod: p1}
-            exp_annotations:
-              summary: "Pod ns1/p1 is not captured by the ambient mesh."
-              description: "Pod ns1/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
-
-  - name: hostNetwork and completed pods stay quiet
-    interval: 1m
-    input_series:
-      - series: 'kube_pod_status_phase{namespace="app",pod="host",uid="u1",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="host",uid="u1",host_network="true"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="host",uid="u1",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="app",pod="done",uid="u2",phase="Succeeded"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="app",pod="done",uid="u2",phase="Running"}'
-        values: '0+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="done",uid="u2",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="done",uid="u2",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
-
-  - name: namespace label intent with captured pod stays quiet
-    interval: 1m
-    input_series:
-      - series: 'kube_namespace_labels{namespace="ns1",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="ns1",pod="p1",uid="u1",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="ns1",pod="p1",uid="u1",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_annotations{namespace="ns1",pod="p1",uid="u1",annotation_ambient_istio_io_redirection="enabled"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
-
-  - name: pod and namespace labels both declare intent and fire once
-    interval: 1m
-    input_series:
-      - series: 'kube_namespace_labels{namespace="ns1",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="ns1",pod="p1",uid="u1",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="ns1",pod="p1",uid="u1",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="ns1",pod="p1",uid="u1",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: IstioPodNotCaptured
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: ns1, pod: p1}
-            exp_annotations:
-              summary: "Pod ns1/p1 is not captured by the ambient mesh."
-              description: "Pod ns1/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
-
-  - name: pending ambient pod stays quiet
-    interval: 1m
-    input_series:
-      - series: 'kube_pod_status_phase{namespace="app",pod="pending",uid="u3",phase="Pending"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="app",pod="pending",uid="u3",phase="Running"}'
-        values: '0+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="pending",uid="u3",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="pending",uid="u3",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
-
-  - name: recreated pod with same name and new uid fires for the new pod
-    interval: 1m
-    input_series:
-      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u-old",phase="Succeeded"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u-old",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u-old",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-      - series: 'kube_pod_annotations{namespace="app",pod="p1",uid="u-old",annotation_ambient_istio_io_redirection="enabled"}'
-        values: '1+0x200'
-      - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u-new",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="p1",uid="u-new",host_network="false"}'
-        values: '1+0x200'
-      - series: 'kube_pod_labels{namespace="app",pod="p1",uid="u-new",label_istio_io_dataplane_mode="ambient"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: IstioPodNotCaptured
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: app, pod: p1}
-            exp_annotations:
-              summary: "Pod app/p1 is not captured by the ambient mesh."
-              description: "Pod app/p1 declares ambient intent through its pod or namespace label but lacks the ambient.istio.io/redirection=enabled annotation set by istio-cni, so it is outside ztunnel capture: traffic reaches it without a mesh identity and its outbound calls fail principal-only policies. Check the istio-cni pod logs on its node, recreate the pod after capture works, and see docs/istio-ambient-runbook.md."
-
-  - name: policy pre-staged without label intent stays quiet
-    interval: 1m
-    input_series:
-      - series: 'kube_pod_status_phase{namespace="app",pod="p9",uid="u9",phase="Running"}'
-        values: '1+0x200'
-      - series: 'kube_pod_info{namespace="app",pod="p9",uid="u9",host_network="false"}'
-        values: '1+0x200'
-    alert_rule_test:
-      - {eval_time: 10m, alertname: IstioPodNotCaptured, exp_alerts: []}
-
-  # A new pair: the counter appears at 30m already at 1, then a client that
-  # backs off to 5m keeps retrying, spread over two destination nodes.
-  - name: persistent denials of a new pair fire
-    interval: 1m
-    input_series:
-      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="app",source_workload="client",source_principal="spiffe://cluster.local/ns/app/sa/client",destination_workload_namespace="db",destination_workload="pg"}'
-        values: '_x30 1x9 2x9 3x9 4x9 5x30'
-      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-2",source_workload_namespace="app",source_workload="client",source_principal="spiffe://cluster.local/ns/app/sa/client",destination_workload_namespace="db",destination_workload="pg"}'
-        values: '_x35 1x9 2x9 3x9 4x9 5x30'
-    alert_rule_test:
-      - {eval_time: 55m, alertname: IstioPolicyDenials, exp_alerts: []}
-      - eval_time: 70m
-        alertname: IstioPolicyDenials
-        exp_alerts:
-          - exp_labels: {severity: warning, source_workload_namespace: app, source_workload: client, source_principal: "spiffe://cluster.local/ns/app/sa/client", destination_workload_namespace: db, destination_workload: pg}
-            exp_annotations:
-              summary: "Mesh policy keeps denying app/client to db/pg."
-              description: "ztunnel denied about 3 connections in 15m (source principal: spiffe://cluster.local/ns/app/sa/client). Either an AuthorizationPolicy in db lacks a rule for this source and port, or the source should not connect. The source address and destination port are in the log of ztunnel on the destination's node: search for \"policy rejection\" in namespace istio-system. See docs/istio-ambient-runbook.md."
-      - {eval_time: 110m, alertname: IstioPolicyDenials, exp_alerts: []}
-
-  # Plaintext sources: a LAN host (unknown workload) and an uncaptured pod.
-  - name: persistent denials without a mesh identity fire
-    interval: 1m
-    input_series:
-      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="unknown",source_workload="unknown",source_principal="unknown",destination_workload_namespace="db",destination_workload="pg"}'
-        values: '1+1x60'
-      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="app",source_workload="bare",source_principal="unknown",destination_workload_namespace="db",destination_workload="web"}'
-        values: '1+1x60'
-    alert_rule_test:
-      - {eval_time: 10m, alertname: IstioPolicyDenials, exp_alerts: []}
-      - eval_time: 40m
-        alertname: IstioPolicyDenials
-        exp_alerts:
-          - exp_labels: {severity: warning, source_workload_namespace: unknown, source_workload: unknown, source_principal: unknown, destination_workload_namespace: db, destination_workload: pg}
-            exp_annotations:
-              summary: "Mesh policy keeps denying an unidentified source to db/pg."
-              description: "ztunnel denied about 15 connections in 15m (source principal: unknown). Either an AuthorizationPolicy in db lacks a rule for this source and port, or the source should not connect. The source has no mesh identity, so a rule with principals cannot match it: it is a pod that is not captured, a hostNetwork pod, a node or a host outside the cluster. All such sources share this alert. The source address and destination port are in the log of ztunnel on the destination's node: search for \"policy rejection\" in namespace istio-system. See docs/istio-ambient-runbook.md."
-          - exp_labels: {severity: warning, source_workload_namespace: app, source_workload: bare, source_principal: unknown, destination_workload_namespace: db, destination_workload: web}
-            exp_annotations:
-              summary: "Mesh policy keeps denying app/bare to db/web."
-              description: "ztunnel denied about 15 connections in 15m (source principal: unknown). Either an AuthorizationPolicy in db lacks a rule for this source and port, or the source should not connect. The source has no mesh identity, so a rule with principals cannot match it: it is a pod that is not captured, a hostNetwork pod, a node or a host outside the cluster. The source address and destination port are in the log of ztunnel on the destination's node: search for \"policy rejection\" in namespace istio-system. See docs/istio-ambient-runbook.md."
-
-  # Seen on 2026-12-23: a LAN host made 28 denied connections in 2m. Also a
-  # single probe, and connect failures that are not policy denials.
-  - name: short burst, single probe and other failures are quiet
-    interval: 1m
-    input_series:
-      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="unknown",source_workload="unknown",source_principal="unknown",destination_workload_namespace="thanos",destination_workload="thanos-query"}'
-        values: '4x30 12 32x60'
-      - series: 'istio_tcp_connections_failed_total{reporter="destination",response_flags="DENY",pod="zt-1",source_workload_namespace="app",source_workload="probe",source_principal="spiffe://cluster.local/ns/app/sa/client",destination_workload_namespace="db",destination_workload="pg"}'
-        values: '_x20 1x20 2x50'
-      - series: 'istio_tcp_connections_failed_total{reporter="source",response_flags="CONNECT",pod="zt-1",source_workload_namespace="app",source_workload="client",source_principal="unknown",destination_workload_namespace="db",destination_workload="pg"}'
-        values: '0+5x90'
-    alert_rule_test:
-      - {eval_time: 35m, alertname: IstioPolicyDenials, exp_alerts: []}
-      - {eval_time: 45m, alertname: IstioPolicyDenials, exp_alerts: []}
-      - {eval_time: 50m, alertname: IstioPolicyDenials, exp_alerts: []}
-      - {eval_time: 60m, alertname: IstioPolicyDenials, exp_alerts: []}
-
-  # During the move a namespace has both labels. A pod with a sidecar has no
-  # redirection annotation and must not count as missing ambient capture.
-  - name: a pod with a sidecar is not expected in ambient
-    interval: 1m
-    input_series:
-      - series: 'kube_namespace_labels{namespace="ns1",label_istio_injection="enabled",label_istio_io_dataplane_mode="ambient"}'
+      - series: 'kube_namespace_labels{namespace="ns1",label_istio_injection="enabled"}'
         values: '1+0x200'
       - series: 'kube_pod_status_phase{namespace="ns1",pod="new",uid="u1",phase="Running"}'
         values: '1+0x200'
@@ -567,7 +207,6 @@ tests:
       - series: 'kube_pod_init_container_info{namespace="ns1",pod="new",uid="u1",container="istio-proxy"}'
         values: '1+0x200'
     alert_rule_test:
-      - {eval_time: 30m, alertname: IstioPodNotCaptured, exp_alerts: []}
       - {eval_time: 30m, alertname: IstioPodWithoutSidecar, exp_alerts: []}
 
   # p1: labelled pod in a mixed namespace. p2: pod in an injected namespace, with
@@ -575,7 +214,7 @@ tests:
   - name: running pods that ask for a sidecar and have none fire once
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns1",label_istio_injection="enabled",label_istio_io_dataplane_mode="ambient"}'
+      - series: 'kube_namespace_labels{namespace="ns1",label_istio_injection="enabled"}'
         values: '1+0x200'
       - series: 'kube_pod_status_phase{namespace="app",pod="p1",uid="u1",phase="Running"}'
         values: '1+0x200'
@@ -610,7 +249,7 @@ tests:
   - name: pods outside the mesh, completed and replaced pods stay quiet
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns1",label_istio_injection="enabled",label_istio_io_dataplane_mode="ambient"}'
+      - series: 'kube_namespace_labels{namespace="ns1",label_istio_injection="enabled"}'
         values: '1+0x200'
       - series: 'kube_pod_status_phase{namespace="app",pod="plain",uid="u1",phase="Running"}'
         values: '1+0x200'
@@ -673,6 +312,23 @@ tests:
       - {eval_time: 40m, alertname: IstioSidecarPolicyDenials, exp_alerts: []}
       - {eval_time: 50m, alertname: IstioSidecarPolicyDenials, exp_alerts: []}
       - {eval_time: 60m, alertname: IstioSidecarPolicyDenials, exp_alerts: []}
+
+  - name: an obsolete node taint fires, other taints do not
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_taint{node="w1",key="cni.istio.io/not-ready",value="",effect="NoSchedule"}'
+        values: '1+0x60'
+      - series: 'kube_node_spec_taint{node="cp1",key="node-role.kubernetes.io/control-plane",value="",effect="NoSchedule"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: IstioNodeStillTainted, exp_alerts: []}
+      - eval_time: 20m
+        alertname: IstioNodeStillTainted
+        exp_alerts:
+          - exp_labels: {severity: warning, node: w1}
+            exp_annotations:
+              summary: "Node w1 has the obsolete taint cni.istio.io/not-ready."
+              description: "Pods cannot schedule onto w1, and nothing removes the taint. Remove it with: kubectl taint node w1 cni.istio.io/not-ready:NoSchedule- . Then remove --register-with-taints from the node setup script."
 
   # The first rejection creates the series with value 1; increase() alone misses
   # it. The alert ends 30m after the last rejection.

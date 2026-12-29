@@ -20,14 +20,8 @@
 #     is no istio-ingressgateway.
 #   - Omitted IstioLowTotalRequestRate: upstream's < 100 req/s floor would fire
 #     permanently in this homelab.
-#   - Added for ambient, until ztunnel and istio-cni are removed:
-#     IstioZtunnelDaemonSetNotReady, IstioZtunnelDown, IstioPodNotCaptured and
-#     IstioPolicyDenials. IstioZtunnelDaemonSetNotReady counts nodes with a Ready
-#     ztunnel pod and not kube_daemonset_status_number_ready: the DaemonSet
-#     controller reads only the oldest pod of a node, so during an upgrade it
-#     reports a node as not Ready while the old ztunnel drains.
 #   - Added IstioPodWithoutSidecar, IstioSidecarPolicyDenials,
-#     IstioProxyConfigRejected and IstioProxyVersionSkew.
+#     IstioProxyConfigRejected, IstioProxyVersionSkew and IstioNodeStillTainted.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -127,138 +121,6 @@ spec:
               More than 5% of mesh requests return HTTP 5xx, as reported by
               source proxies. Server-side errors: check the destination
               workloads behind the failing routes.
-        - alert: IstioZtunnelDaemonSetNotReady
-          expr: >-
-            (
-              min by (namespace, daemonset) (
-                kube_daemonset_status_desired_number_scheduled{namespace="istio-system", daemonset="ztunnel"}
-              )
-              - on (namespace) group_left ()
-              sum by (namespace) (
-                max by (namespace, node) (
-                  max by (namespace, pod) (
-                    kube_pod_status_ready{namespace="istio-system", condition="true"}
-                  )
-                  * on (namespace, pod) group_left (node)
-                  max by (namespace, pod, node) (
-                    kube_pod_info{namespace="istio-system", created_by_kind="DaemonSet", created_by_name="ztunnel"}
-                  )
-                )
-              )
-            ) > 0
-          for: 2m
-          labels:
-            severity: warning
-          annotations:
-            summary: "{{ $value | printf \"%.0f\" }} node(s) have no Ready ztunnel pod."
-            description: >-
-              {{ $value }} node(s) that should run istio-system/ztunnel have no
-              Ready ztunnel pod, so those nodes cannot carry ambient HBONE
-              traffic. Envoy stays Ready because its external inbound traffic
-              bypasses ztunnel (ambient.istio.io/bypass-inbound-capture),
-              while its outbound HBONE calls to python-envoy-authz and Vikunja
-              fail. Check kubectl -n istio-system get ds ztunnel and the logs
-              of the not-ready pod(s). An old pod that is still draining after
-              an upgrade does not cause this alert.
-        - alert: IstioZtunnelDown
-          expr: absent(istio_build{component="ztunnel"})
-          for: 1m
-          labels:
-            severity: critical
-          annotations:
-            summary: "Istio ztunnel has stopped reporting metrics."
-            description: >-
-              No istio_build{component="ztunnel"} series exists, so every
-              ztunnel pod has disappeared from service discovery or cannot be
-              scraped. Ambient HBONE traffic fails and outbound mesh calls
-              from Envoy to python-envoy-authz and Vikunja break, while Envoy
-              can remain Ready on its inbound bypass. Check
-              kubectl -n istio-system get ds ztunnel and the ztunnel pods.
-        # Capture alert: intent is declared only by a pod label or a
-        # namespace label (with a pod-level `istio.io/dataplane-mode: none`
-        # opt-out); pre-staged AuthorizationPolicies never declare intent.
-        # `ambient.istio.io/redirection: enabled` is written by istio-cni only
-        # on pods that were captured. KSM runs two replicas, so every input is
-        # reduced with max by (namespace, pod, uid) before matching to avoid
-        # many-to-many matches; hostNetwork and non-Running pods are ignored.
-        # Pods with a sidecar are not captured by ambient and do not count.
-        - alert: IstioPodNotCaptured
-          expr: >-
-            max by (namespace, pod) (
-              (
-                (
-                  max by (namespace, pod, uid) (kube_pod_status_phase{phase="Running"} == 1)
-                  * on(namespace, pod, uid) group_left()
-                    max by (namespace, pod, uid) (kube_pod_info{host_network="false"})
-                  * on(namespace, pod, uid) group_left()
-                    max by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="ambient"})
-                )
-                or
-                (
-                  max by (namespace, pod, uid) (kube_pod_status_phase{phase="Running"} == 1)
-                  * on(namespace, pod, uid) group_left()
-                    max by (namespace, pod, uid) (kube_pod_info{host_network="false"})
-                  * on(namespace) group_left()
-                    max by (namespace) (kube_namespace_labels{label_istio_io_dataplane_mode="ambient"})
-                  unless on(namespace, pod, uid)
-                    max by (namespace, pod, uid) (kube_pod_labels{label_istio_io_dataplane_mode="none"})
-                )
-              )
-              unless on(namespace, pod, uid)
-                max by (namespace, pod, uid) (kube_pod_annotations{annotation_ambient_istio_io_redirection="enabled"})
-              unless on(namespace, pod, uid)
-                max by (namespace, pod, uid) (kube_pod_init_container_info{container="istio-proxy"})
-            )
-          for: 5m
-          labels:
-            severity: warning
-          annotations:
-            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is not captured by the ambient mesh."
-            description: >-
-              Pod {{ $labels.namespace }}/{{ $labels.pod }} declares ambient
-              intent through its pod or namespace label but lacks the
-              ambient.istio.io/redirection=enabled annotation set by
-              istio-cni, so it is outside ztunnel capture: traffic reaches it
-              without a mesh identity and its outbound calls fail principal-only
-              policies. Check the istio-cni pod logs on its node, recreate the
-              pod after capture works, and see docs/istio-ambient-runbook.md.
-        # Policy denials. ztunnel on the destination node counts them
-        # (reporter="destination"). A client with a missing or wrong rule keeps
-        # retrying, so the rule looks for denials that persist: at least two in
-        # every 15m window, for 20m. That still catches a client that backs off
-        # to 5m, and ignores one-off probes and bursts shorter than 5m (seen:
-        # 28 denials in 2m from a LAN host). increase() does not see the first
-        # denial of a new source/destination pair, because the counter appears
-        # already at 1; the retries that follow are enough. The gap is a client
-        # that connects less often than about every 7m, such as a CronJob.
-        # 1.5 rather than 1, because increase() extrapolates one denial to
-        # slightly more than 1.
-        - alert: IstioPolicyDenials
-          expr: >-
-            sum by (source_workload_namespace, source_workload, source_principal, destination_workload_namespace, destination_workload) (
-              increase(istio_tcp_connections_failed_total{response_flags="DENY"}[15m])
-            ) > 1.5
-          for: 20m
-          labels:
-            severity: warning
-          annotations:
-            summary: >-
-              Mesh policy keeps denying
-              {{ if eq $labels.source_workload "unknown" }}an unidentified source{{ else }}{{ $labels.source_workload_namespace }}/{{ $labels.source_workload }}{{ end }}
-              to {{ $labels.destination_workload_namespace }}/{{ $labels.destination_workload }}.
-            description: >-
-              ztunnel denied about {{ $value | printf "%.0f" }} connections in
-              15m (source principal: {{ $labels.source_principal }}). Either an
-              AuthorizationPolicy in {{ $labels.destination_workload_namespace }}
-              lacks a rule for this source and port, or the source should not
-              connect.{{ if eq $labels.source_principal "unknown" }}
-              The source has no mesh identity, so a rule with principals cannot
-              match it: it is a pod that is not captured, a hostNetwork pod, a
-              node or a host outside the cluster.{{ if eq $labels.source_workload "unknown" }}
-              All such sources share this alert.{{ end }}{{ end }}
-              The source address and destination port are in the log of ztunnel
-              on the destination's node: search for "policy rejection" in
-              namespace istio-system. See docs/istio-ambient-runbook.md.
         # A running pod that should have a sidecar and has none.
         # istio-require-sidecar (istio-sidecar-admission.yaml) rejects such a pod
         # at creation, so this finds pods that are older than the label, or a
@@ -309,10 +171,14 @@ spec:
               for Envoy is not active in these pods. List them with
               istio_build{component="proxy",tag="{{ $labels.tag }}"} and restart
               their workloads. See docs/istio-sidecar-runbook.md.
-        # Policy denials counted by the destination's sidecar, with the same
-        # window and limit as IstioPolicyDenials. HTTP and TCP have separate
-        # counters. Envoy exports them from the start with value 0, so the first
-        # denial counts too. The counters have no source.
+        # Policy denials. The destination's sidecar counts them, HTTP and TCP
+        # separately. A client with a missing or wrong rule keeps retrying, so the
+        # rule looks for denials that persist: at least two in every 15m window,
+        # for 20m. That still catches a client that backs off to 5m, and ignores
+        # one-off probes and bursts shorter than 5m. The gap is a client that
+        # connects less often than about every 7m, such as a CronJob. 1.5 rather
+        # than 1, because increase() extrapolates one denial to slightly more
+        # than 1. The counters have no source.
         - alert: IstioSidecarPolicyDenials
           expr: >-
             sum by (namespace, pod) (
@@ -334,3 +200,17 @@ spec:
               container: search for rbac_access_denied. A client without a
               sidecar has no mesh identity, so a rule with principals cannot
               match it. See docs/istio-sidecar-runbook.md.
+        # The node registration script of the ambient time adds this taint, and
+        # the istiod controller that removed it is gone.
+        - alert: IstioNodeStillTainted
+          expr: max by (node) (kube_node_spec_taint{key="cni.istio.io/not-ready"}) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Node {{ $labels.node }} has the obsolete taint cni.istio.io/not-ready."
+            description: >-
+              Pods cannot schedule onto {{ $labels.node }}, and nothing removes
+              the taint. Remove it with: kubectl taint node {{ $labels.node }}
+              cni.istio.io/not-ready:NoSchedule- . Then remove
+              --register-with-taints from the node setup script.

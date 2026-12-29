@@ -9,7 +9,11 @@
 # does not depend on istiod or on any pod.
 #
 # A pod must be in the mesh when its namespace has `istio-injection: enabled`,
-# or when it has the label `sidecar.istio.io/inject: "true"`.
+# when it has the label `sidecar.istio.io/inject: "true"`, or when it uses a
+# service account from `meshServiceAccounts`. The last one matters in the
+# namespaces that also have pods without a sidecar: there only a pod label turns
+# injection on, and a chart change could drop it. Add the service account of
+# every new mesh workload in such a namespace.
 #
 # Containers can only be added at creation, except debug containers, which have
 # their own subresource.
@@ -32,12 +36,29 @@ spec:
       operations: ["UPDATE"]
       resources: ["pods/ephemeralcontainers"]
   variables:
+  - name: serviceAccount
+    expression: request.namespace + '/' + object.spec.?serviceAccountName.orValue('default')
+  - name: meshServiceAccounts
+    expression: >-
+      [
+        'cnpg-system/cnpg-manager',
+        'default/cnpg-default',
+        'default/paseo',
+        'default/vikunja',
+        'monitoring/otel-agent-gateway',
+        'monitoring/otel-agent-trace-connector',
+        'monitoring/otel-collector-opentelemetry-collector',
+        'monitoring/otel-logs-opentelemetry-collector',
+        'monitoring/prom-grafana',
+        'monitoring/prom-kp-alertmanager',
+        'monitoring/prom-kp-prometheus',
+        'monitoring/prometheus-ext'
+      ]
   - name: inMesh
     expression: >-
       namespaceObject.metadata.?labels[?'istio-injection'].orValue('') == 'enabled'
       || object.metadata.?labels[?'sidecar.istio.io/inject'].orValue('') == 'true'
-  - name: serviceAccount
-    expression: request.namespace + '/' + object.spec.?serviceAccountName.orValue('default')
+      || variables.serviceAccount in variables.meshServiceAccounts
   - name: annotations
     expression: object.metadata.?annotations.orValue({})
   - name: initContainers

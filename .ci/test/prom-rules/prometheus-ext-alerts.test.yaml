@@ -37,7 +37,7 @@ tests:
           - exp_labels: {severity: critical, job: prometheus, url: "http://thanos"}
             exp_annotations:
               summary: "Prometheus-ext remote write to Thanos is more than 2 minutes behind."
-              description: "prometheus-ext has not delivered recent samples to http://thanos. Samples older than 5 minutes (sampleAgeLimit) are discarded, so the `ext` tenant in Thanos is losing data; local prometheus-ext storage is unaffected. Check the prometheus-ext logs for the send error, that thanos-receive-router.thanos and its ingestors are healthy, and the ztunnel logs for a policy denial on port 19291."
+              description: "prometheus-ext has not delivered recent samples to http://thanos. Samples older than 5 minutes (sampleAgeLimit) are discarded, so the `ext` tenant in Thanos is losing data; local prometheus-ext storage is unaffected. Check the prometheus-ext logs for the send error, that thanos-receive-router.thanos and its ingestors are healthy, and the istio-proxy logs of the router for rbac_access_denied."
       - eval_time: 30m
         alertname: PrometheusExtRemoteWriteSamplesLost
         exp_alerts:

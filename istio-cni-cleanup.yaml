@@ -1,0 +1,120 @@
+# Removes what istio-cni (ambient) can leave on a node.
+#
+# istio-cni cleans up when its DaemonSet is deleted, but not on a node that is
+# down at that moment, or when the pod cannot reach the API server. Such a node
+# keeps /etc/cni/net.d/02-istio-cni.conflist, which sorts before Calico's file
+# and names a plugin that cannot work any more: no pod on the pod network could
+# start there. This DaemonSet uses hostNetwork, so it starts on such a node. It
+# does nothing while istio-cni still runs on the node (it looks for the process,
+# hence hostPID).
+#
+# It also leaves a small `istio-cni` stub in /opt/cni/bin. CRI-O deletes a
+# sandbox with the CNI config that was cached when it was created. For sandboxes
+# from the ambient time that config lists istio-cni, and without the binary the
+# first delete fails and leaks the pod's Calico address until Calico's garbage
+# collection finds it. The stub accepts deletes and rejects adds.
+#
+# Remove this file when every node has rebooted once after the change.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: istio-cni-cleanup
+  namespace: istio-system
+data:
+  cleanup.sh: |
+    set -u
+    while true; do
+      if pidof install-cni >/dev/null; then
+        sleep 5 &
+        wait $!
+        continue
+      fi
+      # Never remove the only CNI config of the node.
+      if [ -s "/host/net.d/$PRIMARY_CONFLIST" ] && [ -e /host/net.d/02-istio-cni.conflist ]; then
+        rm -f /host/net.d/02-istio-cni.conflist && echo "removed 02-istio-cni.conflist"
+      fi
+      if ! cmp -s /scripts/istio-cni-stub /host/bin/istio-cni; then
+        cp /scripts/istio-cni-stub /host/bin/.istio-cni-stub \
+          && chmod 0755 /host/bin/.istio-cni-stub \
+          && mv -f /host/bin/.istio-cni-stub /host/bin/istio-cni \
+          && echo "installed istio-cni stub"
+      fi
+      sleep 15 &
+      wait $!
+    done
+  istio-cni-stub: |
+    #!/bin/sh
+    # Stub, see istio-cni-cleanup.yaml.
+    case "${CNI_COMMAND:-}" in
+      DEL | CHECK | GC) exit 0 ;;
+    esac
+    echo '{"cniVersion":"1.0.0","code":100,"msg":"istio-cni was removed from this cluster"}'
+    exit 1
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: istio-cni-cleanup
+  namespace: istio-system
+  labels:
+    app.kubernetes.io/name: istio-cni-cleanup
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: istio-cni-cleanup
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 100%
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: istio-cni-cleanup
+    spec:
+      hostNetwork: true
+      hostPID: true
+      automountServiceAccountToken: false
+      priorityClassName: system-node-critical
+      terminationGracePeriodSeconds: 5
+      tolerations:
+      - operator: Exists
+      containers:
+      - name: cleanup
+        image: docker.io/library/busybox:1.37.0
+        command: ["/bin/sh", "-c", "trap 'exit 0' TERM; . /scripts/cleanup.sh"]
+        env:
+        - name: PRIMARY_CONFLIST
+          value: 10-calico.conflist
+        securityContext:
+          # Root, because both host directories are writable by root only.
+          runAsUser: 0
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          requests:
+            cpu: 1m
+            memory: 4Mi
+          limits:
+            memory: 32Mi
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        - name: cni-net-dir
+          mountPath: /host/net.d
+        - name: cni-bin-dir
+          mountPath: /host/bin
+      volumes:
+      - name: scripts
+        configMap:
+          name: istio-cni-cleanup
+      - name: cni-net-dir
+        hostPath:
+          path: /etc/cni/net.d
+          type: Directory
+      - name: cni-bin-dir
+        hostPath:
+          path: /opt/cni/bin
+          type: Directory

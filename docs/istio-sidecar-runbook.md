@@ -11,52 +11,23 @@ Ambient mode did not check same-node traffic, and its capture could fail open.
 fails, the pod is blocked. Do not work around a blocked pod. Repair the
 injection.
 
-## Move from ambient
+## Leftovers of ambient on the nodes
 
-The move has three pull requests. Each one converges without manual steps.
+Three pull requests moved the workloads from ambient to sidecars and then removed
+ztunnel and istio-cni. The nodes can still have parts of istio-cni:
 
-1. **Prepare.** Sets the injection defaults and gives pod-IP clients a mesh
-   identity. Nothing restarts except istiod.
-2. **Switch the workloads.** New pods get a sidecar. ztunnel and istio-cni stay,
-   so a pod that did not restart yet stays in ambient. The CloudNativePG operator
-   also stays in ambient: with a sidecar it cannot call the status port of an
-   ambient instance by pod IP, and the database rollout would stop.
-3. **Remove ambient.** Moves the operator, deletes ztunnel and istio-cni.
+- `/etc/cni/net.d/02-istio-cni.conflist`, if the node was down when istio-cni was
+  removed. No pod can start on the pod network of such a node.
+- Cached CNI configuration of sandboxes from the ambient time. It names the
+  `istio-cni` plugin, and CRI-O needs the plugin to delete such a sandbox.
 
-Merge step 3 only when the operator is the last pod in ambient and all clusters
-are healthy:
+`istio-cni-cleanup.yaml` handles both, also on a node that comes back later.
+Delete that file after every node had one reboot.
 
-```sh
-kubectl get pods -A -o json | jq -r '.items[]
-  | select(.metadata.annotations["ambient.istio.io/redirection"] == "enabled")
-  | select(.status.phase == "Running" or .status.phase == "Pending")
-  | "\(.metadata.namespace)/\(.metadata.name)"'
-# Expected: only cnpg-system/cnpg-controller-manager-...
-kubectl get clusters.postgresql.cnpg.io -A
-# Expected: every cluster "Cluster in healthy state"
-```
-
-`IstioPodWithoutSidecar` also reports the pods that did not restart.
-
-### If a pod did not restart
-
-This is not expected: step 2 changes every pod template. This command restarts
-only the workloads that still have ambient pods. The operator and the databases
-are not in it.
-
-```sh
-kubectl get pods -A -o json | jq -r '.items[]
-  | select(.metadata.annotations["ambient.istio.io/redirection"] == "enabled")
-  | .metadata.namespace as $ns | (.metadata.ownerReferences // [])[]
-  | if .kind == "ReplicaSet" then "\($ns) deployment/\(.name | sub("-[a-z0-9]+$"; ""))"
-    elif .kind == "StatefulSet" or .kind == "DaemonSet" then "\($ns) \(.kind | ascii_downcase)/\(.name)"
-    else empty end' \
-  | sort -u | grep -v '^cnpg-system ' \
-  | while read -r ns workload; do kubectl -n "$ns" rollout restart "$workload"; done
-```
-
-For a database instance, delete the replica pod, wait until the cluster is
-healthy, and then delete the primary pod.
+**New nodes**: the node setup script (`k8s-setup-user-data.sh` in the infra
+directory, not in this repository) must not register nodes with the taint
+`cni.istio.io/not-ready`. The istiod controller that removed it is gone, so pods
+cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
 
 ## Add a workload
 
@@ -66,7 +37,9 @@ healthy, and then delete the primary pod.
    without one. A workload with no inbound port needs none.
 3. In a namespace with `istio-injection: enabled`, the pod gets a sidecar. In a
    mixed namespace (`default`, `monitoring`), add the pod label
-   `sidecar.istio.io/inject: "true"`.
+   `sidecar.istio.io/inject: "true"`, and add the ServiceAccount to
+   `meshServiceAccounts` in `istio-sidecar-admission.yaml`. Admission then rejects
+   the pod if a chart change drops the label.
 4. Name each Service port for its protocol: `http-`, `grpc-`, `tcp-`, or
    `https-`/`tls-` if the application has its own TLS. A port named `http` that
    carries TLS does not work.
@@ -131,8 +104,8 @@ reboot the pod gets a new namespace, and `istio-init` runs again.
 - **A root process that changes its user to 1337.** The sidecar takes its traffic
   for its own and lets it out without a mesh identity, so a policy with
   principals rejects it. Admission sees only the user in the pod spec.
-- **A new workload in a mixed namespace without the label.** Nothing knows that
-  it should be in the mesh.
+- **A new workload in a mixed namespace without the label and without an entry in
+  `meshServiceAccounts`.** Nothing knows that it should be in the mesh.
 
 NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 (`istio-authorizationpolicy-nats.yaml` has the reason).
@@ -201,11 +174,12 @@ istioctl proxy-config listeners <pod> -n <namespace>
 istioctl proxy-config clusters <pod> -n <namespace>
 ```
 
-## Roll back
+## Roll back to ambient
 
-- **Step 3**: revert it. ztunnel and istio-cni come back, and the operator returns
-  to ambient. The workloads keep their sidecars.
-- **Step 2**: revert it while step 3 is not merged. The pods restart into ambient.
-  If step 3 is merged, revert step 3 first and wait until ztunnel is ready on all
-  nodes.
-- **Step 1**: revert it only after step 2 is reverted and no pod has a sidecar.
+Revert the pull requests in the opposite order, one at a time. A workload must
+never lose its sidecar before ztunnel and istio-cni work on every node.
+
+1. Revert the removal of ambient. Wait until `ds/istio-cni-node` and `ds/ztunnel`
+   are ready on all nodes. The workloads keep their sidecars.
+2. Revert the move of the workloads. The pods restart into ambient.
+3. Revert the preparation when no pod has a sidecar.
