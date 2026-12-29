@@ -51,6 +51,8 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
    Do this in both directions if the new workload is also a client. CI fails if an
    entry is missing.
+7. If a proxy in the pod forwards the `Host` header of its clients, read
+   [Wrong Host header](#wrong-host-header).
 
 ### Network policy
 
@@ -213,7 +215,8 @@ SNI or `-`. Look for the cause in this order:
    the CNPG operator is the client, the status of the `Cluster` is `Instance
    Status Extraction Error: HTTP communication issue`.
 2. The client uses the pod IP, and the port is not in `istio-mesh-direct.yaml`.
-3. A `DestinationRule` turns mTLS off.
+3. The client sends a wrong `Host` header ([below](#wrong-host-header)).
+4. A `DestinationRule` turns mTLS off.
 
 The alert does not see a client that connects less often than about every 7
 minutes, such as a login or a CronJob. Read the log after a change.
@@ -227,6 +230,26 @@ istioctl proxy-config clusters <pod> -n <namespace>
 ```
 
 A sidecar has only what is in its [scope](#sidecar-scope).
+
+### Wrong Host header
+
+On a port that is named `http` or `grpc`, the client's sidecar selects the
+destination by the `Host` header and not by the address. A reverse proxy that
+keeps the public `Host` matches no Service, so its request goes out without an
+identity. If `Host` names another Service on the same port number, the request
+goes to that Service.
+
+The sign is a 403 with a public name in the log of the destination:
+
+```
+"POST /mcp/... HTTP/1.1" 403 - rbac_access_denied_matched_policy[none] ... "weknora.k8s.somemissing.info" ... inbound|8080||
+```
+
+To repair it, either send the Service name as `Host`, or, if the application
+needs the public name, let the proxy use a second Service whose port name starts
+with `tcp-` (`app-mesh` in `weknora/frontend.yaml`). The sidecar then selects by
+address. The scope does not change this: the fault also occurs in one namespace.
+Contour is not affected, because it uses `mesh-direct`.
 
 ## Roll back to ambient
 
