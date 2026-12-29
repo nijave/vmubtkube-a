@@ -4,11 +4,10 @@ set -euo pipefail
 # Pushes the vendir-sync commit back to the PR branch over SSH.
 #
 # Split out of vendir-sync.sh so the deploy-key secret is referenced only from
-# a step gated to `when: event=pull_request`. vendir-sync must stay unfiltered
-# (mirror-images depends_on it, and Woodpecker rejects a DAG edge to a
-# condition-filtered step), so it cannot carry the PR-only secret without
-# erroring push-to-main pipelines at compile time. This step has no dependents,
-# so filtering it out on push is safe.
+# a step with `when: event=pull_request`, the one event the secret allows.
+# vendir-sync must stay unfiltered (mirror-images depends_on it, and Woodpecker
+# rejects a DAG edge to a condition-filtered step). This step has no dependents,
+# so it can carry the filter.
 #
 # vendir-sync writes .tmp/vendir-push-needed only when it actually commits;
 # absent that marker there is nothing to push.
