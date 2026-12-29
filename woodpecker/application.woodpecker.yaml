@@ -75,10 +75,12 @@ spec:
               readOnly: true
           # The chart leaves both probes off by default.  With native TLS on,
           # :8000 answers /healthz with a redirect that kubelet counts as a
-          # pass, so probe the TLS listener, where /healthz pings the database.
+          # pass, so probe the TLS listener.  There /healthz pings the database
+          # and /version does not: a database outage makes the server unready,
+          # but does not restart it.
           livenessProbe:
-            httpGet: &healthz
-              path: /healthz
+            httpGet:
+              path: /version
               port: 8443
               scheme: HTTPS
             # Database migrations run before the listener opens and the chart
@@ -89,7 +91,10 @@ spec:
             successThreshold: 1
             failureThreshold: 3
           readinessProbe:
-            httpGet: *healthz
+            httpGet:
+              path: /healthz
+              port: 8443
+              scheme: HTTPS
             periodSeconds: 10
             timeoutSeconds: 10
             successThreshold: 1
