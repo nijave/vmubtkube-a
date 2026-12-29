@@ -219,6 +219,9 @@ Add a `woodpecker-alerts.yaml` next to the existing `argocd-alerts.yaml` /
 
 ### 9. Uncomment the push-to-main backstop
 
+**Declined 2026-12-29:** CI runs on pull requests only, on purpose. `mirror-images` runs
+reliably there, so it does not need a second run on push to main.
+
 `mirror-images` was designed to also re-mirror on push to main ("self-healing
 backstop"), but that `when:` block is commented out, so a missed PR mirror is never
 repaired. Enable it once #1 makes the pipeline cheap enough to run twice per change.
