@@ -1,15 +1,71 @@
-# Outbound scope of the two proxies whose application talks to many pods
-# outside the mesh.
+# What each sidecar knows (its outbound scope).
 #
-# By default a sidecar knows every Service in the cluster, and it parses HTTP
-# on each port that some Service declares as HTTP. Contour's Envoy and
-# Prometheus mostly connect to pod IPs, also of pods without a sidecar. With
-# the lists below the sidecar adds identity to the listed destinations and
-# passes every other connection through as plain TCP, unparsed.
+# Without a scope, a sidecar gets every Service in the cluster. That costs about
+# 32 MiB of memory for each pod, and it parses HTTP on each port that some
+# Service declares as HTTP.
 #
-# A new namespace whose pods Contour or Prometheus must reach with an identity
-# needs its mesh-direct Service here (istio-mesh-direct.yaml). Without it the
-# caller is denied, not let through.
+# A destination outside the scope is still reachable. The sidecar passes the
+# connection through as plain TCP, without the mesh identity of the caller. So:
+#
+#   - A policy with `principals` denies it. A missing entry closes access and
+#     never opens it.
+#   - It works for a destination that lets everybody in or is not in the mesh.
+#     Such destinations need no entry.
+#
+# Add an entry when a mesh workload starts to call a mesh workload in another
+# namespace whose AuthorizationPolicy names the caller. Use the Service that the
+# client calls, or mesh-direct (istio-mesh-direct.yaml) if it calls the pod IP.
+# .ci/validate-sidecar-scope.sh fails if an entry is missing. Diagnosis:
+# docs/istio-sidecar-runbook.md, "Sidecar scope".
+#
+# Exactly one Sidecar applies to a pod, they are not merged: one with a matching
+# workloadSelector, else the `default` of the namespace, else the `default` of
+# istio-system. So each one needs the complete list, also the tracing entry.
+#
+# "./*" is the namespace of the pod, also in the mesh-wide one.
+---
+# Every mesh pod without a Sidecar of its own.
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: default
+  namespace: istio-system
+spec:
+  egress:
+  - hosts:
+    - "./*"
+    # Spans of the sidecars themselves (istio-tracing.yaml).
+    - "istio-system/otel-collector-tracing.mesh.internal"
+    # python-envoy-authz: federation and refresh calls.
+    - "default/vikunja.default.svc.cluster.local"
+    # Vikunja: OpenID provider on 5001.
+    - "projectcontour/python-envoy-authz.projectcontour.svc.cluster.local"
+    # Remote write of otel-agent-trace-connector.
+    - "thanos/thanos-receive-router.thanos.svc.cluster.local"
+    # Grafana. Port 9090 is open to everybody, but it is plain HTTP: the entry
+    # keeps mTLS on it.
+    - "thanos/thanos-query.thanos.svc.cluster.local"
+---
+# The CNPG operator. It reads the status of each instance at <pod IP>:8000. Add
+# the namespace of every new CNPG cluster that has sidecars.
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: default
+  namespace: cnpg-system
+spec:
+  egress:
+  - hosts:
+    - "./*"
+    - "istio-system/otel-collector-tracing.mesh.internal"
+    - "default/mesh-direct.default.svc.cluster.local"
+    - "immich/mesh-direct.immich.svc.cluster.local"
+    - "weknora/mesh-direct.weknora.svc.cluster.local"
+---
+# Contour's Envoy and Prometheus mostly connect to pod IPs, also of pods without
+# a sidecar. Their lists leave out "./*": every other connection must pass
+# through unparsed. A new namespace that they must reach with an identity needs
+# its mesh-direct Service here.
 apiVersion: networking.istio.io/v1
 kind: Sidecar
 metadata:

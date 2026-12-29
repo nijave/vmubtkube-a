@@ -198,8 +198,9 @@ spec:
               rule for the client and port, or the client should not connect. The
               client address and the port are in the log of the pod's istio-proxy
               container: search for rbac_access_denied. A client without a
-              sidecar has no mesh identity, so a rule with principals cannot
-              match it. See docs/istio-sidecar-runbook.md.
+              sidecar, or whose scope in istio-sidecar-scope.yaml lacks the
+              destination, connects without a mesh identity, so a rule with
+              principals cannot match it. See docs/istio-sidecar-runbook.md.
         # The node registration script of the ambient time adds this taint, and
         # the istiod controller that removed it is gone.
         - alert: IstioNodeStillTainted
