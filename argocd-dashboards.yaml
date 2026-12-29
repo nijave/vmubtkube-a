@@ -1,0 +1,909 @@
+# Argo CD application sync-duration Grafana dashboard.
+# Picked up by the prom-grafana grafana-sc-dashboard sidecar (kiwigrid/k8s-sidecar),
+# which watches ConfigMaps labeled grafana_dashboard=1 across all namespaces and
+# writes each data key into the provisioned dashboards directory. The
+# grafana_dashboard_folder annotation places it in the "Argo CD" folder.
+# Metrics source: argocd/argocd-application-controller-metrics
+# (argocd_application_controller metrics), queried through Thanos.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-argocd-sync
+  namespace: argocd
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_dashboard_folder: "Argo CD"
+data:
+  argocd-sync-durations.json: |
+    {
+      "annotations": {
+        "list": []
+      },
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 1,
+      "id": null,
+      "links": [],
+      "liveNow": false,
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "p25",
+          "description": "Approximate 25th percentile sync duration for the selected application over the dashboard range, from per-minute increments of the cumulative sync-duration counter.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 4,
+            "x": 0,
+            "y": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.25, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[${__range}:30s])",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "p50",
+          "description": "Approximate median sync duration for the selected application over the dashboard range.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 4,
+            "x": 4,
+            "y": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.5, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[${__range}:30s])",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "p95",
+          "description": "Approximate 95th percentile sync duration for the selected application over the dashboard range.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 4,
+            "x": 8,
+            "y": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.95, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[${__range}:30s])",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "p99",
+          "description": "Approximate 99th percentile sync duration for the selected application over the dashboard range.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 4,
+            "x": 12,
+            "y": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.99, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[${__range}:30s])",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 5,
+          "type": "stat",
+          "title": "avg",
+          "description": "Average sync duration across completed-sync samples for the selected application over the dashboard range.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 4,
+            "x": 16,
+            "y": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "avg_over_time(((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n))[${__range}:30s])",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 6,
+          "type": "stat",
+          "title": "count",
+          "description": "Completed-sync samples for the selected application over the dashboard range (one per sync-completion minute).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 4,
+            "x": 20,
+            "y": 0
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "sum(count_over_time(((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n))[${__range}:30s]))",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "Sync duration \u2014 percentiles & average (${app}, rolling 1h)",
+          "description": "Rolling 1h summaries of completed sync durations for the selected application. Argo CD exports cumulative counters, not a sync-duration histogram; percentiles are derived from 30s counter deltas. Data appears only after sync completions and persists for the 1h rolling window, so gaps are expected. Duration is wall-clock operation time from start to finish, including waiting for resources to become healthy; a long sync may only finish after an external fix rather than making progress.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 24,
+            "x": 0,
+            "y": 5
+          },
+          "interval": "10m",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.25, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[1h:30s])",
+              "legendFormat": "p25",
+              "range": true,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.5, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[1h:30s])",
+              "legendFormat": "p50",
+              "range": true,
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.95, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[1h:30s])",
+              "legendFormat": "p95",
+              "range": true,
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.99, (\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n)[1h:30s])",
+              "legendFormat": "p99",
+              "range": true,
+              "refId": "D"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "avg_over_time(((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n))[1h:30s])",
+              "legendFormat": "avg (1h)",
+              "range": true,
+              "refId": "E"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "none",
+                "showPoints": "never",
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "scaleDistribution": {
+                  "type": "linear"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max",
+                "mean"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "none"
+            }
+          }
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "Sync count (5m window)",
+          "description": "Completed-sync samples per trailing 5m window. Selected application vs all applications. Bars appear only when syncs occurred.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 6,
+            "w": 24,
+            "x": 0,
+            "y": 14
+          },
+          "interval": "5m",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "sum(count_over_time(((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",name=~\"${app}\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\",name=~\"${app}\"}[1m])) > 0)\n))[5m:30s]))",
+              "legendFormat": "${app}",
+              "range": true,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "sum(count_over_time(((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m])) > 0)\n))[5m:30s]))",
+              "legendFormat": "all apps",
+              "range": true,
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "lineInterpolation": "linear",
+                "lineWidth": 1,
+                "fillOpacity": 50,
+                "gradientMode": "none",
+                "showPoints": "never",
+                "spanNulls": true,
+                "axisPlacement": "auto",
+                "stacking": {
+                  "mode": "none",
+                  "group": "A"
+                }
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "all apps"
+                },
+                "properties": [
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 2
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max",
+                "sum"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "none"
+            }
+          }
+        },
+        {
+          "id": 10,
+          "type": "table",
+          "title": "Sync duration metrics by Argo CD application",
+          "description": "Per-application sync duration statistics over the current dashboard range, derived from 30s increments of the Argo CD controller counters. Count is the number of detected sync-completion samples; gaps/long tails are wall-clock waits, not active progress.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 24,
+            "x": 0,
+            "y": 20
+          },
+          "interval": "1m",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.25, ((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m])) > 0)\n))[${__range}:30s])",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "p25"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.5, ((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m])) > 0)\n))[${__range}:30s])",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "p50"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.95, ((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m])) > 0)\n))[${__range}:30s])",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "p95"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile_over_time(0.99, ((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m])) > 0)\n))[${__range}:30s])",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "p99"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "avg_over_time(((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m])) > 0)\n))[${__range}:30s])",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "avg"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "sum by (name) (count_over_time(((\n  (\n    sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m]))\n    /\n    clamp_min(sum by (name) (idelta(argocd_app_sync_total{namespace=\"argocd\",dry_run=\"false\"}[1m])), 1)\n  )\n  and on(name)\n  (sum by (name) (idelta(argocd_app_sync_duration_seconds_total{namespace=\"argocd\"}[1m])) > 0)\n))[${__range}:30s]))",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "legendFormat": "",
+              "refId": "count"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "merge"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 1,
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Time"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hidden",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "name"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "Application"
+                  },
+                  {
+                    "id": "custom.minWidth",
+                    "value": 220
+                  },
+                  {
+                    "id": "custom.filterable",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Value #p25"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "p25"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Value #p50"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "p50"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Value #p95"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "p95"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Value #p99"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "p99"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Value #avg"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "avg"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Value #count"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "count"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false,
+              "reducer": [
+                "sum"
+              ],
+              "countRows": false,
+              "fields": ""
+            },
+            "sortBy": [
+              {
+                "displayName": "count",
+                "desc": true
+              }
+            ]
+          },
+          "pluginVersion": "v11.0.0"
+        },
+        {
+          "id": 9,
+          "type": "text",
+          "title": "Metric notes & caveats",
+          "gridPos": {
+            "h": 7,
+            "w": 24,
+            "x": 0,
+            "y": 32
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "**Metrics (Thanos, Prometheus datasource `prometheus`):** `argocd_app_sync_duration_seconds_total` and `argocd_app_sync_total`, scraped from `argocd/argocd-application-controller-metrics` every 30s.\n\n- **No native sync-duration histogram:** Argo CD exports only cumulative counters, so p25/p50/p95/p99 are derived from consecutive 30s scrape deltas (`duration_delta / count_delta`). This is exact per completion when one sync finishes per scrape interval; multiple completions inside one 30s interval are averaged into one sample. The first sync after a controller restart is missed if both counter series first appear already non-zero.\n- **Sparse history / gaps:** samples exist only in time buckets where a sync completed. The percentile graph uses a rolling 1h window, so it draws 1h-long segments after sync events and is blank during quiet periods. That is expected; it is not continuous telemetry. Widen the dashboard time range (default 7d) to see older sync events.\n- **Duration is wall-clock, not progress:** Argo CD adds `FinishedAt - StartedAt` when an operation completes. A huge value can mean the sync sat wedged waiting for health and only completed after an external fix, not that it made slow progress.\n- **Count:** completed-sync samples (one per detected completion interval). The all-apps series sums app samples across the cluster.\n- **Timeout:** controller-level `controller.sync.timeout.seconds` aborts an operation after the configured time; a timed-out operation ends as Failed and does not auto-retry the same revision."
+          }
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": [
+        "argocd",
+        "sync"
+      ],
+      "templating": {
+        "list": [
+          {
+            "name": "app",
+            "label": "Application",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "prometheus"
+            },
+            "definition": "label_values(argocd_app_sync_total{namespace=\"argocd\"}, name)",
+            "query": "label_values(argocd_app_sync_total{namespace=\"argocd\"}, name)",
+            "refresh": 2,
+            "sort": 1,
+            "includeAll": false,
+            "multi": false,
+            "hide": 0,
+            "current": {
+              "selected": true,
+              "text": "vmubtkube-a",
+              "value": "vmubtkube-a"
+            },
+            "options": [],
+            "regex": "",
+            "skipUrlSync": false
+          }
+        ]
+      },
+      "time": {
+        "from": "now-7d",
+        "to": "now"
+      },
+      "timepicker": {},
+      "timezone": "browser",
+      "title": "Argo CD \u2014 Sync Durations",
+      "uid": "argocd-sync-durations",
+      "version": 3,
+      "weekStart": ""
+    }
