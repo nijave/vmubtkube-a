@@ -322,8 +322,8 @@ shellcheck alone is the win; formatting is cosmetic.
 ## 14. Lint `.woodpecker.yaml` with woodpecker-cli (from the 2026-11-25 bespoke-CI-tooling review)
 
 The pipeline config is the one file whose mistakes fail *every* pipeline at
-compile time, and no linter covers it — while the file's own comments record
-three such failures found the hard way: a `from_secret` from a
+compile time, and no linter covers it. Three such failures were found the hard
+way: a `from_secret` from a
 pull_request-scoped secret evaluated on push events, a DAG edge to a step
 filtered out by `when:`, and the PR-only deploy key. Woodpecker ships an
 official linter for exactly this.

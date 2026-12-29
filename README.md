@@ -43,13 +43,15 @@ tracked by Renovate's `kubernetes` manager. Full design:
 
 ## Manifest validation
 
-CI runs `.ci/validate.sh` (kubeconform, strict; overlays validated as
+CI runs on pull requests only, not on pushes to `main`. It runs
+`.ci/validate.sh` (kubeconform, strict; overlays validated as
 `kustomize build` output), `.ci/validate-helm.sh` (renders and validates
 Helm-source and local-chart Applications including `rustfs-config/`),
 `.ci/validate-pluto.sh` (deprecated-API check), `.ci/validate-prom-selectors.sh`
 and `.ci/validate-prom-rules.sh` (PrometheusRule selectors, promtool syntax and
 unit tests), `.ci/sync-kube-dashboards.sh --check`, the WeKnora drift checks,
-and `.ci/verify-images.sh` on PRs. To run the local hooks on each commit:
+and `.ci/verify-images.sh`. `.ci/mirror-images.sh` copies new images to the
+private registry. To run the local hooks on each commit:
 
 ```
 pre-commit install   # needs kubeconform, pluto, promtool, kustomize-or-kubectl, helm, yq, and jq on PATH

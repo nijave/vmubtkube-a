@@ -4,7 +4,8 @@
 # both agree on which commit a PR is diffed against.
 #
 #   - pull_request: origin/$CI_COMMIT_TARGET_BRANCH (fetched shallowly)
-#   - push:         $CI_COMMIT_BEFORE (unless this is the branch's first push)
+#   - push:         $CI_COMMIT_BEFORE (unless this is the branch's first push);
+#                   unused today, .woodpecker.yaml runs on pull requests only
 #   - otherwise:    $BASE_REF if set (lets callers/tests override), else HEAD^
 #
 # Usage: source this file, then call compute_diff_base. Sets BASE_REF.
