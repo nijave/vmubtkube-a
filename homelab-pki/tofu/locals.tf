@@ -107,6 +107,10 @@ locals {
       reason        = "superseded"
     },
     {
+      serial_number = "1004" # kara-iphone.ha.apps.somemissing.info (2025-02-26)
+      reason        = "superseded"
+    },
+    {
       serial_number = "1005" # nick-xps.ha.apps.somemissing.info (2025-03-04)
       reason        = "superseded"
     },
