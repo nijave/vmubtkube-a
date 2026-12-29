@@ -14,7 +14,12 @@ spec:
   template:
     metadata:
       annotations:
-        ambient.istio.io/bypass-inbound-capture: "true"
+        # The public listeners. Clients have no mesh identity, and Envoy needs
+        # their real address: through the sidecar it would see 127.0.0.6.
+        # istio-require-sidecar allows exactly these ports.
+        traffic.sidecar.istio.io/excludeInboundPorts: "8080,8443"
+      labels:
+        sidecar.istio.io/inject: "true"
     spec:
       securityContext:
         seccompProfile:

@@ -37,7 +37,7 @@ spec:
         enableConfigChecksumAnnotation: true
 
         podLabels:
-          istio.io/dataplane-mode: ambient
+          sidecar.istio.io/inject: "true"
 
         presets:
           logsCollection:

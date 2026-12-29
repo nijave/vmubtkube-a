@@ -2,6 +2,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   labels:
+    istio-injection: enabled
+    # Running pods stay in ambient until they restart with a sidecar. Without
+    # this label they would leave the mesh at once.
     istio.io/dataplane-mode: ambient
     kubernetes.io/metadata.name: weknora
   name: weknora

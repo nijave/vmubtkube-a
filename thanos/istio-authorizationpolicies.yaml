@@ -1,14 +1,8 @@
-# Thanos ALLOW AuthorizationPolicies (all Phase 1 callers captured, principal
-# rules active). Mesh-wide default deny (AuthorizationPolicy/allow-nothing in
-# istio-system) makes every enrolled workload deny by default, so each Thanos
-# workload has its own ALLOW policy. No PodCIDR/ipBlocks or NetworkPolicy
-# allowances remain. All callers are principal-only, except thanos-query 9090,
-# which keeps a from-less design rule 2 open rule for LAN clients. Metrics,
-# admin and peer ports (10902, 8080, 9150) and the router's 19291 remote-write
-# are principal-only (the only external 19291 writer, the docker01 Prometheus,
-# was retired on 2026-12-23). No 15008 rules (Istio matches inner workload
-# ports). See
-# docs/istio-ambient-runbook.md "NetworkPolicy and AuthorizationPolicy pattern".
+# Thanos ALLOW AuthorizationPolicies. Mesh-wide default deny
+# (AuthorizationPolicy/allow-nothing in istio-system) makes every mesh workload
+# deny by default, so each Thanos workload has its own ALLOW policy. All callers
+# are principal-only, except thanos-query 9090, which keeps a from-less design
+# rule 2 open rule for LAN clients. See docs/istio-sidecar-runbook.md.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

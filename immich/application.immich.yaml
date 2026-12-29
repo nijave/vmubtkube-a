@@ -66,9 +66,8 @@ spec:
           main:
             strategy: Recreate
             pod:
-              # Namespace immich carries the ambient label; no per-pod ambient
-              # label is needed for server, machine-learning, or valkey, and
-              # removing it avoids chart upgrades silently dropping intent.
+              labels:
+                sidecar.istio.io/inject: "true"
               securityContext:
                 seccompProfile:
                   type: RuntimeDefault
@@ -108,6 +107,8 @@ spec:
               # single-attach RWO cache PVC -> avoid two pods attaching during rollout
               strategy: Recreate
               pod:
+                labels:
+                  sidecar.istio.io/inject: "true"
                 securityContext:
                   seccompProfile:
                     type: RuntimeDefault
@@ -154,6 +155,9 @@ spec:
           enabled: true
           controllers:
             main:
+              pod:
+                labels:
+                  sidecar.istio.io/inject: "true"
               containers:
                 main:
                   image:

@@ -1,5 +1,5 @@
 # Tier-2 connector accepts only the tier-1 gateway on 4317 and Prometheus
-# scrape on 8888. Inert until the connector capture change adds HBONE/probes.
+# scrape on 8888.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

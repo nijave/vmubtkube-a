@@ -1,16 +1,9 @@
-# L4 ztunnel ALLOW policies for namespace immich: with ambient L7-unaware
-# AuthorizationPolicies in ALLOW mode, only matching traffic passes, so every
-# allowed workload identity needs an explicit rule. All four workloads are
-# enrolled, so inter-workload traffic is HBONE-authenticated: Envoy -> server,
-# server -> machine-learning / valkey / postgres, and postgres peer
-# replication/isolation. machine-learning and valkey have no NetworkPolicy;
-# these policies are their only ingress policy.
+# ALLOW policies for namespace immich. Every pod has an Istio sidecar, which
+# enforces them on all inbound ports. With the mesh-wide default deny, only what
+# matches a rule passes. The workloads have no NetworkPolicy.
 #
-# Every rule is principal-only: the CNPG operator, Prometheus ext and
-# prom-kp-prometheus are all captured, all Phase 1 callers are captured, and
-# no PodCIDR/ipBlock or NetworkPolicy allowance remains. Ports 2283,
-# 3003, 6379 and 5432 intentionally have no rule, so plaintext clients
-# are rejected. No PeerAuthentication or RequestAuthentication is added.
+# Every rule names principals. Ports 2283, 3003, 6379 and 5432 have no other
+# rule, so clients without a mesh identity are rejected.
 #
 #   server           2283        <- principal cluster.local/ns/projectcontour/sa/envoy
 #                    8081, 8082 <- principal .../sa/prom-kp-prometheus

@@ -1,5 +1,10 @@
 # Istio ambient mesh runbook (Istio 1.32.2, cluster vmubtkube-a)
 
+> **History.** The workloads moved from ambient to sidecars. Use
+> [`istio-sidecar-runbook.md`](istio-sidecar-runbook.md) for the current state,
+> the policy rules and the diagnosis. This file stays as the record of the
+> ambient rollout and its audits.
+
 Durable runbook and audit record for the ambient rollout on `vmubtkube-a`
 (spec: `docs/superpowers/specs/2026-12-20-istio-ambient-design.md`; plan:
 `docs/superpowers/plans/2026-12-20-istio-ambient.md`). The stack audit in

@@ -1,6 +1,5 @@
-# L4 allowlist for the CNPG default cluster. HBONE callers are authenticated
-# by SPIFFE principal; all Phase 1 callers are captured, so every rule is
-# principal-only and no ipBlock/NetworkPolicy allowances remain. CNPG status
+# Allowlist for the CNPG default cluster. Every rule is principal-only and
+# there is no ipBlock/NetworkPolicy allowance. CNPG status
 # (8000) is covered by the cnpg-manager operator principal; Prometheus metrics
 # (9187) are covered by the prom-kp-prometheus principal. Port 5432 is
 # principal-only (no plaintext/ipBlock allowance), so plaintext DB clients are

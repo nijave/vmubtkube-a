@@ -147,6 +147,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app: python-envoy-authz
     spec:
       automountServiceAccountToken: false

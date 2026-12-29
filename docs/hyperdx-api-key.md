@@ -35,9 +35,9 @@ network can ship OTLP directly to that endpoint and bypass the key entirely.
 So treating the key as a secret would be theater: the real trust boundary
 is the cluster network itself, not the key. If telemetry ingress ever needs
 to be a real boundary, the preferred fix is an OTLP auth extension or
-enrolling the receiver in Istio ambient and adding an `AuthorizationPolicy`
+giving the receiver an Istio sidecar and an `AuthorizationPolicy`
 that limits 4317/4318 to the intended source principals; use a Calico
 `NetworkPolicy` only as a legacy/unmeshed fallback limiting the ports to
 specific source namespaces — at which point the key would become worth
-rotating and pulling out of git. See "Policy selection guidance" in
-`docs/istio-ambient-runbook.md`.
+rotating and pulling out of git. See "Add a workload" in
+`docs/istio-sidecar-runbook.md`.

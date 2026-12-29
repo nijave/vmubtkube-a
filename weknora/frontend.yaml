@@ -274,15 +274,15 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app.kubernetes.io/name: weknora
         app.kubernetes.io/instance: weknora
         app.kubernetes.io/component: frontend
-        # Ambient capture comes from the namespace weknora label, with inbound
-        # capture bypassed: external LAN ingress lands on 8443 with no SPIFFE
-        # identity (ambient.istio.io/bypass-inbound-capture below; same pattern
-        # as Contour Envoy); frontend -> app outbound stays ambient/HBONE.
       annotations:
-        ambient.istio.io/bypass-inbound-capture: "true"
+        # The public HTTPS listener: LAN clients have no mesh identity. Every
+        # other inbound port and all outbound traffic use the sidecar.
+        # istio-require-sidecar allows exactly this port.
+        traffic.sidecar.istio.io/excludeInboundPorts: "8443"
     spec:
       serviceAccountName: weknora-frontend
       securityContext:

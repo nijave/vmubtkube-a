@@ -12,6 +12,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app.kubernetes.io/name: thanos-receive-controller
     spec:
       serviceAccount: thanos-receive-controller

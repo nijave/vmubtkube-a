@@ -38,7 +38,7 @@ patches:
         value: ClusterIP
       - op: remove
         path: /spec/externalTrafficPolicy
-  # Enroll projectcontour workloads in the Istio ambient mesh (ztunnel capture)
+  # Every pod in projectcontour gets an Istio sidecar
   - target:
       kind: Namespace
       name: projectcontour
@@ -48,6 +48,9 @@ patches:
       metadata:
         name: projectcontour
         labels:
+          istio-injection: enabled
+          # Running pods stay in ambient until they restart with a sidecar.
+          # Without this label they would leave the mesh at once.
           istio.io/dataplane-mode: ambient
   # ArgoCD cannot update an existing completed Job; Replace+Force deletes
   # and recreates it on each sync

@@ -25,6 +25,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app: sleep-worker
     spec:
       # The token lets the worker read and patch Secret sleep-fitbit-token
@@ -209,6 +210,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app: sleep-stager-ezscore
     spec:
       serviceAccountName: sleep-stager-ezscore
@@ -326,6 +328,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app: sleep-stager-ensemble
     spec:
       serviceAccountName: sleep-stager-ensemble
@@ -473,6 +476,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app: sleep-stager-sleepecg
     spec:
       serviceAccountName: sleep-stager-sleepecg
@@ -583,6 +587,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "true"
         app: sleep-web
     spec:
       serviceAccountName: sleep-web

@@ -51,7 +51,7 @@ spec:
     helm:
       releaseName: nats
       valuesObject:
-        # Phase 3A ambient prep: dedicated chart SAs with automount off.
+        # Mesh identity: dedicated chart SAs with automount off.
         serviceAccount:
           enabled: true
           merge:
@@ -186,6 +186,10 @@ spec:
                 name: client-ca
                 mountPath: /etc/nats-client-ca
         podTemplate:
+          merge:
+            metadata:
+              labels:
+                sidecar.istio.io/inject: "true"
           topologySpreadConstraints:
             kubernetes.io/hostname:
               maxSkew: 1
@@ -214,6 +218,11 @@ spec:
               annotations:
                 external-dns.kubernetes.io/hostname: nats.k8s.somemissing.info
         natsBox:
+          podTemplate:
+            merge:
+              metadata:
+                labels:
+                  sidecar.istio.io/inject: "true"
           # argocd-cm ignores .data/.stringData on every Secret that lacks
           # this annotation (application.argocd.yaml). Without it the first
           # sync creates the contexts Secret and later edits never apply,
@@ -234,7 +243,7 @@ spec:
                 secretName: nats-operator-tls
               merge:
                 url: nats://nats.k8s.somemissing.info:4222
-          # Phase 3A ambient prep: dedicated chart SA with automount off.
+          # Mesh identity: dedicated chart SA with automount off.
           serviceAccount:
             enabled: true
             merge:

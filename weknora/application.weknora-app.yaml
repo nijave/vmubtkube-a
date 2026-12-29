@@ -110,12 +110,12 @@ spec:
               # convention.
               cpu: null
               memory: 2Gi
-          # Ambient capture comes from the namespace weknora label
-          # (istio.io/dataplane-mode: ambient); no pod-level enrollment needed.
-          # The CNPG Postgres is captured the same way and has its dedicated
-          # ServiceAccount weknora-postgres.
+          podLabels:
+            sidecar.istio.io/inject: "true"
         docreader:
           enabled: true
+          podLabels:
+            sidecar.istio.io/inject: "true"
           resources:
             requests:
               cpu: 100m

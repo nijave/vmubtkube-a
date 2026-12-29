@@ -136,11 +136,11 @@ spec:
         metadataPolicy: None
 ---
 # Dedicated ServiceAccount for the Vikunja Deployment and bootstrap hook Job
-# so ambient mode gives them a distinct workload identity
+# so the mesh gives them a distinct workload identity
 # (spiffe://cluster.local/ns/default/sa/vikunja) that the AuthorizationPolicy
 # allowlists. The chart's SA creation is disabled via
 # valuesObject.vikunja.serviceAccount.create: false; the bootstrap hook Job
-# uses this SA and is enrolled in ambient mode.
+# uses this SA and has a sidecar too.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

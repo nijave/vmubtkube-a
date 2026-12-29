@@ -3,5 +3,8 @@ kind: Namespace
 metadata:
   labels:
     kubernetes.io/metadata.name: papra
+    istio-injection: enabled
+    # Running pods stay in ambient until they restart with a sidecar. Without
+    # this label they would leave the mesh at once.
     istio.io/dataplane-mode: ambient
   name: papra

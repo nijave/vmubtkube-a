@@ -92,6 +92,9 @@ spec:
             cpu: 10m
             memory: 64Mi
 
+        podLabels:
+          sidecar.istio.io/inject: "true"
+
         rollout:
           rollingUpdate:
             maxUnavailable: 0

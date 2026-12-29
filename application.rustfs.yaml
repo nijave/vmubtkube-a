@@ -43,6 +43,8 @@ spec:
         # write with 3.
         replicaCount: 4
         drivesPerNode: 1
+        podLabels:
+          sidecar.istio.io/inject: "true"
         # The chart cannot look inside an existing Secret, so it skips the
         # per-pod endpoint identity unless told to inject it.
         localEndpointHost:
@@ -327,6 +329,7 @@ spec:
                   # anti-affinity, PDB and Services select on it.
                   labels:
                     app: rustfs-metrics
+                    sidecar.istio.io/inject: "true"
                 spec:
                   serviceAccountName: rustfs-metrics
                   automountServiceAccountToken: false

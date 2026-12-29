@@ -1,54 +1,33 @@
-# Alerts for the Istio ambient mesh, adapted from awesome-prometheus-alerts:
+# Alerts for the Istio mesh, adapted from awesome-prometheus-alerts:
 # https://samber.github.io/awesome-prometheus-alerts/rules/proxies-load-balancers-and-service-meshes/istio/
 # Evaluated by the kube-prometheus-stack Prometheus (ruleSelector matchLabels
-# release: prom). Metrics come from the istio-monitoring.yaml PodMonitors
-# (jobs istiod, ztunnel, istio-cni); Envoy L7 metrics appear once a waypoint
-# or sidecar is deployed.
+# release: prom). Metrics come from the istio-monitoring.yaml PodMonitors.
 #
 # Deviations from upstream:
-#   - Request/latency rules filter reporter=~"source|waypoint" instead of
-#     upstream's reporter="destination". Ambient waypoints report
-#     reporter="waypoint", and Istio's own dashboards filter
-#     reporter=~"source|waypoint"; upstream's destination-only filter would
-#     match nothing in this ambient mesh. IstioLatency99Percentile (upstream
-#     has no reporter filter) gets the same filter.
-#   - Request/latency metrics are only emitted by Envoy L7 proxies (waypoints,
-#     sidecars), so those five rules stay silent until one is deployed. The
-#     three pilot rules are active now. Upstream thresholds are defaults and
-#     may need tuning once real traffic exists.
+#   - Request rules filter reporter="source", as Istio's dashboards do. The
+#     destination sidecar counts the same request again.
+#   - IstioHigh5xxErrorRate waits 10m: one restarting backend is a large share
+#     of the small request rate here.
 #   - IstioControlPlaneComponentDown: absent() only fires when every pilot
 #     replica's istio_build series is gone; a single replica down or a failing
 #     scrape is covered by scrape-failure-alerts.yaml (up == 0).
-#   - Omitted IstioMixerPrometheusDispatchesLow: Mixer was removed in Istio
-#     1.8 and this cluster runs 1.32.
-#   - Omitted IstioKubernetesGatewayAvailabilityDrop: it targets the
-#     istio-ingressgateway deployment in istio-system, which this cluster does
-#     not run (Contour is the edge; no Istio gateway or waypoint deployment
-#     exists).
-#   - Omitted IstioLowTotalRequestRate: upstream's < 100 req/s global floor
-#     would fire permanently in this homelab once any waypoint exists. Add a
-#     tuned baseline rule later if wanted.
-#   - Added local ztunnel availability rules, IstioZtunnelDaemonSetNotReady and
-#     IstioZtunnelDown (not upstream rules). Envoy's external inbound traffic
-#     bypasses ztunnel via the
-#     ambient.istio.io/bypass-inbound-capture annotation, so Envoy stays Ready
-#     while broken ztunnel pods break outbound HBONE calls to
-#     python-envoy-authz and Vikunja. Counting nodes that have a
-#     Ready ztunnel pod catches per-node loss. The rule does not use
-#     kube_daemonset_status_number_ready: the DaemonSet controller reads only
-#     the oldest pod on each node, so during an upgrade it reports a node as
-#     not Ready while the old ztunnel drains (up to 5m) even though the new
-#     one is serving. kube-state-metrics runs two replicas, so its series are
-#     duplicated and the rule aggregates them away with min/max by;
-#     absent() on istio_build{component="ztunnel"} catches total loss.
-#   - Added IstioPodNotCaptured: intent is declared only by pod or
-#     namespace istio.io/dataplane-mode labels (pod none opts out), and
-#     capture is the ambient.istio.io/redirection=enabled annotation written
-#     by istio-cni. Inputs come from the bounded kube-state-metrics label and
-#     annotation allowlists in application.kube-prometheus.yaml; pre-staged
-#     policies never declare intent, and hostNetwork/non-Running pods are
-#     ignored. A chart change that drops the intent label is not visible to
-#     this alert (accepted Phase 0 limitation; see runbook section 6).
+#   - Omitted IstioHigh4xxErrorRate, IstioHighRequestLatency and
+#     IstioLatency99Percentile: OIDC redirects and API probes return 4xx all
+#     day, and LLM, OCR and upload requests are slower than any useful mesh-wide
+#     limit.
+#   - Omitted IstioMixerPrometheusDispatchesLow: Mixer was removed in Istio 1.8.
+#   - Omitted IstioKubernetesGatewayAvailabilityDrop: Contour is the edge, there
+#     is no istio-ingressgateway.
+#   - Omitted IstioLowTotalRequestRate: upstream's < 100 req/s floor would fire
+#     permanently in this homelab.
+#   - Added for ambient, until ztunnel and istio-cni are removed:
+#     IstioZtunnelDaemonSetNotReady, IstioZtunnelDown, IstioPodNotCaptured and
+#     IstioPolicyDenials. IstioZtunnelDaemonSetNotReady counts nodes with a Ready
+#     ztunnel pod and not kube_daemonset_status_number_ready: the DaemonSet
+#     controller reads only the oldest pod of a node, so during an upgrade it
+#     reports a node as not Ready while the old ztunnel drains.
+#   - Added IstioPodWithoutSidecar, IstioSidecarPolicyDenials,
+#     IstioProxyConfigRejected and IstioProxyVersionSkew.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -100,8 +79,31 @@ spec:
               More than 5% of istiod's XDS pushes are failing, so proxies may
               be running stale configuration. Check the istiod logs for push
               errors and any recently changed Istio config.
+        # A proxy that rejects a config keeps the old one and stays Ready. The
+        # series starts at 1 with the first rejection, which increase() does not
+        # see, so the second half finds series that are new.
+        - alert: IstioProxyConfigRejected
+          expr: >-
+            sum by (type) (
+              increase(pilot_total_xds_rejects[30m]) > 0
+              or
+              (pilot_total_xds_rejects unless pilot_total_xds_rejects offset 30m)
+            )
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Istio proxies reject {{ $labels.type }} config from istiod."
+            description: >-
+              At least one proxy rejected a {{ $labels.type }} config in the last
+              30m. It keeps its previous config, so a new policy or route is not
+              active there. The istiod log names the proxy and the reason: search
+              for "ACK ERROR". The alert ends 30m after the last rejection, also
+              if the config is still wrong: istiod does not send it again until
+              something changes. `istioctl proxy-status` shows the proxies that
+              are not in sync.
         - alert: IstioHighTotalRequestRate
-          expr: sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) > 1000
+          expr: sum(rate(istio_requests_total{reporter="source"}[5m])) > 1000
           for: 2m
           labels:
             severity: warning
@@ -109,67 +111,22 @@ spec:
             summary: "Mesh request rate is {{ $value | printf \"%.2f\" }} req/s (> 1000)."
             description: >-
               The mesh is serving more than 1000 requests per second, as
-              reported by source proxies and waypoints. Unexpected if nothing
-              should generate that load; find the talkative source with
-              istio_requests_total.
-        - alert: IstioHigh4xxErrorRate
-          expr: >-
-            sum(rate(istio_requests_total{reporter=~"source|waypoint",response_code=~"4.*"}[5m]))
-            / sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) * 100 > 5
-            and sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) > 0
-          for: 1m
-          labels:
-            severity: warning
-          annotations:
-            summary: "Mesh 4xx rate is {{ $value | printf \"%.1f\" }}% (> 5%)."
-            description: >-
-              More than 5% of mesh requests return HTTP 4xx, as reported by
-              source proxies and waypoints. Usually client-side: bad requests,
-              expired auth, rate limiting or scanners. Group
-              istio_requests_total by response_code to find the source.
+              reported by source proxies. Unexpected if nothing should generate
+              that load; find the talkative source with istio_requests_total.
         - alert: IstioHigh5xxErrorRate
           expr: >-
-            sum(rate(istio_requests_total{reporter=~"source|waypoint",response_code=~"5.*"}[5m]))
-            / sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) * 100 > 5
-            and sum(rate(istio_requests_total{reporter=~"source|waypoint"}[5m])) > 0
-          for: 1m
+            sum(rate(istio_requests_total{reporter="source",response_code=~"5.*"}[5m]))
+            / sum(rate(istio_requests_total{reporter="source"}[5m])) * 100 > 5
+            and sum(rate(istio_requests_total{reporter="source"}[5m])) > 0
+          for: 10m
           labels:
             severity: warning
           annotations:
             summary: "Mesh 5xx rate is {{ $value | printf \"%.1f\" }}% (> 5%)."
             description: >-
               More than 5% of mesh requests return HTTP 5xx, as reported by
-              source proxies and waypoints. Server-side errors: check the
-              destination workloads behind the failing routes.
-        - alert: IstioHighRequestLatency
-          expr: >-
-            rate(istio_request_duration_milliseconds_sum{reporter=~"source|waypoint"}[1m])
-            / rate(istio_request_duration_milliseconds_count{reporter=~"source|waypoint"}[1m]) > 100
-            and rate(istio_request_duration_milliseconds_count{reporter=~"source|waypoint"}[1m]) > 0
-          for: 1m
-          labels:
-            severity: warning
-          annotations:
-            summary: "Average latency to {{ $labels.destination_canonical_service }} ({{ $labels.destination_workload_namespace }}) is {{ $value | printf \"%.0f\" }}ms (> 100ms)."
-            description: >-
-              Requests to this destination average over 100ms, as reported by
-              source proxies and waypoints. Check the destination workload's
-              health and the path between source and destination.
-        - alert: IstioLatency99Percentile
-          expr: >-
-            histogram_quantile(0.99,
-            sum(rate(istio_request_duration_milliseconds_bucket{reporter=~"source|waypoint"}[1m]))
-            by (destination_canonical_service, destination_workload_namespace, le)) > 1000
-          for: 1m
-          labels:
-            severity: warning
-          annotations:
-            summary: "p99 latency to {{ $labels.destination_canonical_service }} ({{ $labels.destination_workload_namespace }}) is {{ $value | printf \"%.0f\" }}ms (> 1000ms)."
-            description: >-
-              The 99th percentile of request latency to this destination
-              exceeds one second, as reported by source proxies and waypoints.
-              A small tail of very slow requests can dominate the p99; check
-              the destination workload and route/timeout config.
+              source proxies. Server-side errors: check the destination
+              workloads behind the failing routes.
         - alert: IstioZtunnelDaemonSetNotReady
           expr: >-
             (
@@ -224,8 +181,7 @@ spec:
         # on pods that were captured. KSM runs two replicas, so every input is
         # reduced with max by (namespace, pod, uid) before matching to avoid
         # many-to-many matches; hostNetwork and non-Running pods are ignored.
-        # A chart change that drops the intent label is not visible here
-        # (accepted Phase 0 limitation; see runbook section 6).
+        # Pods with a sidecar are not captured by ambient and do not count.
         - alert: IstioPodNotCaptured
           expr: >-
             max by (namespace, pod) (
@@ -250,6 +206,8 @@ spec:
               )
               unless on(namespace, pod, uid)
                 max by (namespace, pod, uid) (kube_pod_annotations{annotation_ambient_istio_io_redirection="enabled"})
+              unless on(namespace, pod, uid)
+                max by (namespace, pod, uid) (kube_pod_init_container_info{container="istio-proxy"})
             )
           for: 5m
           labels:
@@ -301,3 +259,78 @@ spec:
               The source address and destination port are in the log of ztunnel
               on the destination's node: search for "policy rejection" in
               namespace istio-system. See docs/istio-ambient-runbook.md.
+        # A running pod that should have a sidecar and has none.
+        # istio-require-sidecar (istio-sidecar-admission.yaml) rejects such a pod
+        # at creation, so this finds pods that are older than the label, or a
+        # policy that does not work. KSM runs two replicas, so every input is
+        # reduced with max by (namespace, pod, uid) before matching.
+        - alert: IstioPodWithoutSidecar
+          expr: >-
+            max by (namespace, pod) (
+              max by (namespace, pod, uid) (kube_pod_status_phase{phase="Running"} == 1)
+              and on(namespace, pod, uid) (
+                max by (namespace, pod, uid) (kube_pod_labels{label_sidecar_istio_io_inject="true"})
+                or
+                max by (namespace, pod, uid) (kube_pod_info)
+                * on(namespace) group_left()
+                  max by (namespace) (kube_namespace_labels{label_istio_injection="enabled"})
+              )
+              unless on(namespace, pod, uid)
+                max by (namespace, pod, uid) (kube_pod_init_container_info{container="istio-proxy"})
+            )
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has no Istio sidecar."
+            description: >-
+              The label of pod {{ $labels.namespace }}/{{ $labels.pod }} or of
+              its namespace asks for a sidecar, but the pod has no istio-proxy
+              container. Restart its workload. If the new pod has no sidecar
+              either, check the ValidatingAdmissionPolicy istio-require-sidecar
+              and the injector webhook. See docs/istio-sidecar-runbook.md.
+        # An istiod upgrade does not restart the sidecars. 24h leaves time for the
+        # restarts of the day. `and on()` keeps the rule quiet without istiod.
+        - alert: IstioProxyVersionSkew
+          expr: >-
+            count by (tag) (
+              istio_build{component="proxy"}
+              unless on(tag) istio_build{component="pilot"}
+            )
+            and on() istio_build{component="pilot"}
+          for: 24h
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $value }} Istio sidecar(s) run {{ $labels.tag }}, istiod runs another version."
+            description: >-
+              A sidecar gets the version of istiod when its pod restarts. Istio
+              supports a difference of a few minor versions, but a security fix
+              for Envoy is not active in these pods. List them with
+              istio_build{component="proxy",tag="{{ $labels.tag }}"} and restart
+              their workloads. See docs/istio-sidecar-runbook.md.
+        # Policy denials counted by the destination's sidecar, with the same
+        # window and limit as IstioPolicyDenials. HTTP and TCP have separate
+        # counters. Envoy exports them from the start with value 0, so the first
+        # denial counts too. The counters have no source.
+        - alert: IstioSidecarPolicyDenials
+          expr: >-
+            sum by (namespace, pod) (
+              increase(envoy_http_rbac{authz_enforce_result="denied"}[15m])
+              or
+              increase(envoy_tcp{authz_enforce_result="denied"}[15m])
+            ) > 1.5
+          for: 20m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Mesh policy keeps denying clients of {{ $labels.namespace }}/{{ $labels.pod }}."
+            description: >-
+              The sidecar of {{ $labels.namespace }}/{{ $labels.pod }} denied
+              about {{ $value | printf "%.0f" }} requests or connections in 15m.
+              Either an AuthorizationPolicy in {{ $labels.namespace }} lacks a
+              rule for the client and port, or the client should not connect. The
+              client address and the port are in the log of the pod's istio-proxy
+              container: search for rbac_access_denied. A client without a
+              sidecar has no mesh identity, so a rule with principals cannot
+              match it. See docs/istio-sidecar-runbook.md.

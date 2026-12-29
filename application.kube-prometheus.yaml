@@ -37,7 +37,7 @@ spec:
           alertmanagerSpec:
             podMetadata:
               labels:
-                istio.io/dataplane-mode: ambient
+                sidecar.istio.io/inject: "true"
           # alertmanager.yaml is rendered from git values; opt out of the
           # global Secret .data ignoreDifferences in argocd-cm so config
           # edits reach the cluster.
@@ -71,11 +71,8 @@ spec:
               secretKeyRef:
                 name: clickhouse-grafana-credentials
                 key: password
-          # Capture only the Grafana pod into Istio ambient mesh; this changes
-          # nothing else — keep the existing ServiceAccount (prom-grafana),
-          # automount, Service, TLS, sidecars, and datasources untouched.
           podLabels:
-            istio.io/dataplane-mode: ambient
+            sidecar.istio.io/inject: "true"
           env:
             GF_TRACING_OPENTELEMETRY_OTLP_ADDRESS: otel-collector.k8s.somemissing.info:4317
             GF_TRACING_OPENTELEMETRY_OTLP_PROPAGATION: w3c
@@ -178,13 +175,13 @@ spec:
             enabled: true
         kube-state-metrics:
           replicas: 2
-          # Capture alert inputs only: bounded to the two ambient intent
-          # labels and the istio-cni redirection annotation (see
+          # Mesh alert inputs only: the labels that ask for a sidecar or for
+          # ambient, and the istio-cni redirection annotation (see
           # istio-alerts.yaml). These metrics stay in local Prometheus for
           # alert evaluation; remote write drops them below.
           metricLabelsAllowlist:
-            - pods=[istio.io/dataplane-mode]
-            - namespaces=[istio.io/dataplane-mode]
+            - pods=[istio.io/dataplane-mode,sidecar.istio.io/inject]
+            - namespaces=[istio.io/dataplane-mode,istio-injection]
           metricAnnotationsAllowList:
             - pods=[ambient.istio.io/redirection]
           # Altinity ClickHouseInstallation (CHI) state for the reconcile
@@ -402,13 +399,13 @@ spec:
             additionalPrometheusSecretsAnnotations:
               k8s.somemissing.info/argocd-manage-secret-data: "true"
             replicas: 2
-            # Capture the Prometheus pods into Istio ambient mesh. The default
+            # The default
             # service account token stays mounted (automount remains on) because
             # Prometheus Kubernetes SD needs it to watch pods/endpoints/nodes;
             # do not set automountServiceAccountToken here.
             podMetadata:
               labels:
-                istio.io/dataplane-mode: ambient
+                sidecar.istio.io/inject: "true"
             # `hard` = requiredDuringScheduling on hostname; with 8 nodes and 2
             # replicas this guarantees they land on separate hosts so a single
             # node failure can't take both Prometheus instances offline.

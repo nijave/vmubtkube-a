@@ -11,6 +11,8 @@ spec:
     metadata:
       annotations:
         configmap.reloader.stakater.com/reload: contour
+      labels:
+        sidecar.istio.io/inject: "true"
     spec:
       containers:
       - name: contour

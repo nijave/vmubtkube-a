@@ -1,23 +1,9 @@
-# L4 ztunnel ALLOW policies for namespace weknora: with ambient L7-unaware
-# AuthorizationPolicies in ALLOW mode, only matching traffic passes, so every
-# allowed workload identity needs an explicit rule. app, docreader and valkey
-# have no NetworkPolicy; these policies are their only ingress policy, covering
-# ambient-to-ambient traffic on the backend workload ports. The frontend
-# boundary ingress has no identity rule here because the frontend
-# bypasses ztunnel inbound capture (ambient.istio.io/bypass-inbound-capture in
-# weknora/frontend.yaml), leaving external LAN clients outside mTLS with no
-# trustworthy source identity; NetworkPolicy/weknora-frontend in
-# weknora/networkpolicies.yaml is its only restriction.
+# ALLOW policies for namespace weknora. Every pod has an Istio sidecar, which
+# enforces them. With the mesh-wide default deny, only what matches a rule
+# passes. No workload needs a NetworkPolicy.
 #
-# Capture: the weknora namespace label (Task 9) has captured all five WeKnora
-# workloads (app, docreader, valkey, frontend, CNPG Postgres) into ambient.
-# The Postgres has its dedicated ServiceAccount
-# weknora-postgres (automountServiceAccountToken: false), while app and
-# docreader share the chart ServiceAccount weknora; weknora-postgres-allow
-# below is principal-only and active. The capture retired
-# NetworkPolicy/weknora-postgres, so no ipBlock or paired outer-port
-# 15008 NetworkPolicy allowance remains: this policy is the Postgres ingress
-# control. No PeerAuthentication or RequestAuthentication is added.
+# The Postgres has its own ServiceAccount weknora-postgres, while app and
+# docreader share the chart ServiceAccount weknora.
 #
 #   app port 8080       <- principal cluster.local/ns/weknora/sa/weknora-frontend
 #   docreader port 50051 <- principal cluster.local/ns/weknora/sa/weknora
@@ -84,13 +70,11 @@ spec:
     - operation:
         ports: ["6379"]
 ---
-# The frontend is a boundary workload (bypass-inbound-capture): plaintext
-# inbound from LAN clients skips ztunnel, but inbound HBONE from meshed callers
-# is still policy-checked. This rule has no source restriction, but it is
-# limited to the HTTPS port 8443 (LAN-serving and meshed HBONE callers
-# including Paseo) so the mesh-wide default deny
-# (istio-authorizationpolicy-mesh-default-deny.yaml) does not close the
-# frontend to meshed pods; nginx TLS and application login are its controls.
+# The frontend is a boundary workload: its public port 8443 is excluded from the
+# sidecar. This rule has no source restriction, but it is limited to 8443, so
+# every other port stays closed under the mesh-wide default deny
+# (istio-authorizationpolicy-mesh-default-deny.yaml). nginx TLS and application
+# login are the controls of 8443.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -108,12 +92,8 @@ spec:
     - operation:
         ports: ["8443"]
 ---
-# L4 ztunnel ALLOW policy for the WeKnora CNPG Postgres instance. The app and
-# docreader share SA weknora; the Postgres has its own SA weknora-postgres. The
-# weknora namespace label (Task 9) captures the Postgres into ambient, and the
-# retirement of NetworkPolicy/weknora-postgres (Task 10) left no ipBlock or
-# NetworkPolicy allowance behind: this policy is the Postgres ingress control.
-# Port 5432 is principal-only.
+# The WeKnora CNPG Postgres instance. The app and docreader share SA weknora; the
+# Postgres has its own SA weknora-postgres. Port 5432 is principal-only.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

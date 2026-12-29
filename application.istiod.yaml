@@ -106,7 +106,7 @@ spec:
             interval: 10s
             probes: 3
           defaultConfig:
-            # Policy denials per proxy, for the IstioPolicyDenials alert.
+            # Policy denials per proxy, for the IstioSidecarPolicyDenials alert.
             # Envoy does not export these counters by default.
             proxyStatsMatcher:
               inclusionRegexps:
