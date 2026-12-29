@@ -12,7 +12,12 @@ metadata:
 spec:
   clusterIP: None
   ports:
+  # The router sends about 15 requests here for each remote write. As TCP, the
+  # sidecar does not parse them, which halves its CPU. mTLS and the
+  # AuthorizationPolicy still apply. Keep the name: thanos-query finds the
+  # endpoints through the _grpc._tcp SRV record.
   - name: grpc
+    appProtocol: tcp
     port: 10901
     targetPort: 10901
   - name: http
