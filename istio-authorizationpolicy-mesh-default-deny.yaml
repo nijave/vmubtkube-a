@@ -18,11 +18,13 @@ spec: {}
 ---
 # Contour's Envoy is the ingress boundary. Its public ports 8080 and 8443 are
 # excluded from its sidecar (vendored/contour/patch-envoy-daemonset.yaml), so no
-# Istio policy applies to them. The policy below keeps the pod's other ports
-# working under the default deny: contour's preStop hook and the metrics scrape.
-# Access control for Envoy stays with Contour (TLS, client certificates,
-# ext_authz). The earlier sync wave creates this policy before allow-nothing on
-# first sync.
+# Istio policy applies to them. Access control for them stays with Contour (TLS,
+# client certificates, ext_authz). The policy below keeps the pod's other ports
+# working under the default deny, but lets only Prometheus read the metrics on
+# 8002. Prometheus has an identity there because istio-mesh-direct.yaml lists the
+# port. The readiness probe also uses 8002, but the sidecar's agent sends it
+# inside the pod, so it needs no rule. The earlier sync wave creates this policy
+# before allow-nothing on first sync.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -36,4 +38,13 @@ spec:
       app: envoy
   action: ALLOW
   rules:
-  - {}
+  - to:
+    - operation:
+        notPorts: ["8002"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8002"]
