@@ -274,6 +274,10 @@ spec:
     port: 5000
     targetPort: 5000
   # Prometheus
+  - name: tcp-envoy-metrics
+    port: 8002
+    targetPort: 8002
+  # Prometheus
   - name: tcp-otel-metrics
     port: 8888
     targetPort: 8888
