@@ -148,7 +148,7 @@ spec:
       - name: generated-config
         emptyDir:
           medium: Memory
-          sizeLimit: 4Mi
+          sizeLimit: 16Mi
       - name: snmp-exporter-config
         secret:
           secretName: snmp-exporter-config
