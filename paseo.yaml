@@ -392,7 +392,7 @@ spec:
       initContainers:
         - name: paseo-bootstrap
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
-          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:e00e9539d0803f1bde6264fa80a8ffcf77ee476e8b1f49859b312bdf283ef729
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:5c400cae7e34c9fdfa26b249a9566f344b6ae5628164d32d20e77d778fe56e4f
           command: ["/usr/local/bin/paseo-bootstrap"]
           securityContext:
             runAsNonRoot: true
@@ -427,7 +427,7 @@ spec:
       containers:
         - name: paseo
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
-          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:e00e9539d0803f1bde6264fa80a8ffcf77ee476e8b1f49859b312bdf283ef729
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:5c400cae7e34c9fdfa26b249a9566f344b6ae5628164d32d20e77d778fe56e4f
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
