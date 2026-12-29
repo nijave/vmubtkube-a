@@ -147,8 +147,8 @@ Do not turn on the secure metrics ports of Envoy (`ENVOY_SECURE_*`, 15091 and
 15092) for the whole mesh: they have the same fault. Do not turn on
 `METRICS_LOCALHOST_ACCESS_ONLY` either: it closes 15020 to Prometheus.
 
-"Target up" does not show that a target is correct. Compare the values in
-Prometheus with the pod's own:
+`IstioSidecarMetricsFromPrometheus` reports this fault. "Target up" does not show
+that a target is correct. Compare the values in Prometheus with the pod's own:
 
 ```sh
 kubectl -n <namespace> exec <pod> -c istio-proxy -- \
