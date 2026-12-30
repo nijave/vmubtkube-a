@@ -1,15 +1,27 @@
-# The web UIs of the arr apps and SABnzbd are open to every client: browsers and
-# apps on the LAN use the *.k8s.somemissing.info names and have no mesh identity.
-# Access control for them stays with the login and API key of each application.
-# Calls between these pods have mTLS, because both sides have a sidecar.
+# Who calls whom (read from the settings of the applications, 2026-12-30):
+#   sonarr, radarr -> prowlarr, sabnzbd, rtorrent, jellyfin
+#   prowlarr       -> sonarr, radarr, sabnzbd
+#   cross-seed     -> prowlarr, rtorrent
+#   unpackerr      -> sonarr, radarr
+#   yt-dlp         -> bgutil-provider
+#
+# Each web UI has two rules. The first names the applications that may call it. The
+# second lets in clients without a mesh identity (`notPrincipals: ["*"]`): browsers
+# and apps on the LAN use the *.k8s.somemissing.info names on the same port. Another
+# application of the mesh in this namespace is denied. A pod without a sidecar is
+# not: to the policy it looks like a LAN client.
+#
+# Access control for clients without an identity stays with the application. Sonarr,
+# Radarr and Prowlarr have a login. SABnzbd has only its API key: without a user
+# name in its settings, the web UI is open.
 #
 # unpackerr, cross-seed and yt-dlp are only clients. They have no policy, so the
-# default deny closes them, also the API of cross-seed on 2468.
+# default deny closes them, also the API of cross-seed on 2468, which nothing uses.
 #
 # Without a sidecar: rtorrent and deluge (gluetun sets its own firewall and
 # routes and needs NET_ADMIN), and jellyfin (privileged init container).
 # istio-require-sidecar rejects such pods. Traffic to them is not encrypted by
-# the mesh.
+# the mesh, and they have no policy.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -22,7 +34,24 @@ spec:
       app.kubernetes.io/name: arr
   action: ALLOW
   rules:
-  - to:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/unpackerr
+    to:
+    - operation:
+        ports: ["8989"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/prowlarr
+    to:
+    - operation:
+        ports: ["9898"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
     - operation:
         ports: ["8989", "9898"]
   - from:
@@ -45,7 +74,18 @@ spec:
       app.kubernetes.io/name: arr
   action: ALLOW
   rules:
-  - to:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/prowlarr
+        - cluster.local/ns/media/sa/unpackerr
+    to:
+    - operation:
+        ports: ["7878"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
     - operation:
         ports: ["7878"]
   - from:
@@ -68,7 +108,19 @@ spec:
       app.kubernetes.io/name: arr
   action: ALLOW
   rules:
-  - to:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/cross-seed
+        - cluster.local/ns/media/sa/radarr
+        - cluster.local/ns/media/sa/sonarr
+    to:
+    - operation:
+        ports: ["9696"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
     - operation:
         ports: ["9696"]
   - from:
@@ -91,7 +143,19 @@ spec:
       app.kubernetes.io/name: arr
   action: ALLOW
   rules:
-  - to:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/prowlarr
+        - cluster.local/ns/media/sa/radarr
+        - cluster.local/ns/media/sa/sonarr
+    to:
+    - operation:
+        ports: ["8080"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
     - operation:
         ports: ["8080"]
 ---
