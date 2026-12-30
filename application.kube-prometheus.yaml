@@ -391,7 +391,8 @@ spec:
             enabled: true
             portName: http-metrics
             image:
-              registry: quay.io
+              registry: registry.apps.nickv.me
+              # renovate: datasource=docker registryUrl=https://quay.io depName=brancz/kube-rbac-proxy
               repository: brancz/kube-rbac-proxy
               tag: v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
             extraArgs:
