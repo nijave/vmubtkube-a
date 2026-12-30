@@ -446,7 +446,7 @@ and a yq expression for charts that split the image into `registry:`,
 
 Jellyfin has no sidecar yet, so calls from Sonarr, Radarr and Prometheus to it
 are plaintext and no `AuthorizationPolicy` applies. The privileged init container
-`enable-bbr` is no obstacle: `istio-require-sidecar` allows it in init containers.
+`enable-bbr` is no obstacle: `istio-require-sidecar` does not check privileges.
 Its sysctls apply to the whole network namespace, so also to the sidecar, which
 then holds the connections to the clients. One thing to solve first:
 
