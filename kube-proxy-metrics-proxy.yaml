@@ -1,0 +1,180 @@
+# HTTPS and authorization for the kube-proxy metrics.
+#
+# kube-proxy serves its metrics as plain HTTP on 10249, and a pod on the host
+# network cannot have an Istio sidecar. This DaemonSet runs kube-rbac-proxy next
+# to it. Prometheus sends its token only over TLS to <node IP>:9103, and the
+# proxy forwards /metrics to 127.0.0.1:10249, not /configz or /proxyMode. It
+# works if kube-proxy listens on 0.0.0.0:10249 and if it listens on
+# 127.0.0.1:10249.
+#
+# The Service comes from the chart (kubeProxy.service in
+# application.kube-prometheus.yaml) and selects these pods. The ServiceMonitor is
+# here and not in the chart: the CA must be in a Secret of the namespace of the
+# ServiceMonitor, and the Secret with the certificate already has it.
+#
+# If this proxy does not answer, kube-proxy looks down to Prometheus.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-proxy-metrics-proxy
+  namespace: kube-system
+---
+# Create TokenReviews and SubjectAccessReviews, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kube-proxy-metrics-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: kube-proxy-metrics-proxy
+    namespace: kube-system
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kube-proxy-metrics-proxy-tls
+  namespace: kube-system
+spec:
+  secretName: kube-proxy-metrics-proxy-tls
+  dnsNames:
+    # serverName of the ServiceMonitor.
+    - prom-kp-kube-proxy.kube-system.svc
+  usages:
+    - server auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: k8s
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kube-proxy-metrics-proxy
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: kube-proxy-metrics-proxy
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kube-proxy-metrics-proxy
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # The pods use host ports, so a new pod cannot start beside the old one.
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kube-proxy-metrics-proxy
+    spec:
+      serviceAccountName: kube-proxy-metrics-proxy
+      hostNetwork: true
+      priorityClassName: system-cluster-critical
+      # Every node, like kube-proxy itself.
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - operator: Exists
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kube-rbac-proxy
+          # renovate: datasource=docker registryUrl=https://quay.io depName=brancz/kube-rbac-proxy
+          image: registry.apps.nickv.me/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
+          args:
+            - --secure-listen-address=$(HOST_IP):9103
+            - --proxy-endpoints-port=9104
+            - --upstream=http://127.0.0.1:10249/
+            # Without --config-file the caller needs `get` on the URL /metrics.
+            # The chart's ClusterRole prom-kp-prometheus grants it.
+            - --allow-paths=/metrics
+            # Read again every minute, so a renewal needs no restart.
+            - --tls-cert-file=/etc/tls/tls.crt
+            - --tls-private-key-file=/etc/tls/tls.key
+          env:
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          ports:
+            - name: https-metrics
+              containerPort: 9103
+            - name: https-health
+              containerPort: 9104
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: https-health
+              scheme: HTTPS
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: https-health
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/tls
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: kube-proxy-metrics-proxy-tls
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: kube-proxy-metrics-proxy
+  namespace: kube-system
+  labels:
+    release: prom
+spec:
+  jobLabel: jobLabel
+  selector:
+    matchLabels:
+      app: kp-kube-proxy
+      release: prom
+  endpoints:
+    - port: http-metrics
+      scheme: https
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        ca:
+          secret:
+            name: kube-proxy-metrics-proxy-tls
+            key: ca.crt
+        serverName: prom-kp-kube-proxy.kube-system.svc
+      relabelings:
+        # The labels of the direct scrape, so that the series stay the same. Only
+        # `pod` differs: it names the proxy pod.
+        - sourceLabels: [__meta_kubernetes_pod_host_ip]
+          targetLabel: instance
+          replacement: "$1:10249"
+        - action: labeldrop
+          regex: container
