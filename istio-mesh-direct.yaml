@@ -66,14 +66,6 @@ spec:
   - name: tcp-paseo
     port: 6767
     targetPort: 6767
-  # Contour
-  - name: tcp-selfoss
-    port: 8080
-    targetPort: 8080
-  # Contour
-  - name: tcp-snappymail
-    port: 8888
-    targetPort: 8888
   # CNPG operator, other instances
   - name: tcp-cnpg-status
     port: 8000
@@ -93,12 +85,6 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
-      subjectAltNames:
-      - spiffe://cluster.local/ns/default/sa/cnpg-default
-      - spiffe://cluster.local/ns/default/sa/paseo
-      - spiffe://cluster.local/ns/default/sa/selfoss
-      - spiffe://cluster.local/ns/default/sa/snappymail
-      - spiffe://cluster.local/ns/default/sa/vikunja
 ---
 apiVersion: v1
 kind: Service

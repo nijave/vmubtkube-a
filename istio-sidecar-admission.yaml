@@ -44,8 +44,6 @@ spec:
         'cnpg-system/cnpg-manager',
         'default/cnpg-default',
         'default/paseo',
-        'default/selfoss',
-        'default/snappymail',
         'default/vikunja',
         'media/bgutil-provider',
         'media/cross-seed',
