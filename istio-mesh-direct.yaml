@@ -176,12 +176,14 @@ spec:
     tls:
       mode: ISTIO_MUTUAL
       subjectAltNames:
+      - spiffe://cluster.local/ns/media/sa/bgutil-provider
       - spiffe://cluster.local/ns/media/sa/cross-seed
       - spiffe://cluster.local/ns/media/sa/prowlarr
       - spiffe://cluster.local/ns/media/sa/radarr
       - spiffe://cluster.local/ns/media/sa/sabnzbd
       - spiffe://cluster.local/ns/media/sa/sonarr
       - spiffe://cluster.local/ns/media/sa/unpackerr
+      - spiffe://cluster.local/ns/media/sa/yt-dlp
 ---
 apiVersion: v1
 kind: Service
