@@ -118,6 +118,10 @@ Without the scope, this was true for the HTTP ports of the whole cluster.
 | `istio-init` cannot set the iptables rules | The pod stays in `Init`, no application container starts |
 | The proxy gets no certificate or configuration | The pod stays in `Init` |
 
+Init containers may be privileged or add these capabilities, for example to set
+sysctls. They must not change the iptables rules of `istio-init`: the change
+stays after the init container ends, and no check reports it.
+
 `istio-require-sidecar` is the ValidatingAdmissionPolicy in
 `istio-sidecar-admission.yaml`. The API server evaluates it itself, so it works
 when istiod is down.

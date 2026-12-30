@@ -150,8 +150,11 @@ spec:
   # All containers share the pod's network namespace. These capabilities can
   # change the iptables rules or send packets around them. The API server keeps
   # the spelling, and the container runtime accepts a CAP_ prefix.
+  # Init containers may have them, because some need them for sysctls or a VPN.
+  # This check is for mistakes, not for hostile tenants. An init container must
+  # not change the rules of istio-init: they stay changed after it ends.
   - expression: >-
-      !variables.inMesh || variables.appContainers.all(c,
+      !variables.inMesh || (object.spec.containers + object.spec.?ephemeralContainers.orValue([])).all(c,
         !c.?securityContext.?privileged.orValue(false)
         && !c.?securityContext.?capabilities.?add.orValue([]).exists(cap,
           cap.upperAscii().replace('CAP_', '') in ['ALL', 'NET_ADMIN', 'NET_RAW', 'SYS_ADMIN']))
