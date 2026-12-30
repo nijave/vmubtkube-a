@@ -3,10 +3,10 @@
 # coordinates come entirely from renovate.json (registryAliases, packageRules,
 # ignoreDeps), so the mirror path must equal the upstream repo path.
 #
-# Runs on PRs so Renovate's tag bumps mirror the new image before merge, and on
-# push to main as a self-healing backstop (re-mirrors anything missing).
+# Runs on pull requests only, on purpose: a PR mirrors its new images before
+# merge, and pushes to main do not run CI.
 #
-# verify-images (PR-only) fails the PR when it introduces an image ref whose
+# verify-images fails the PR when it introduces an image ref whose
 # tag/digest does not exist upstream — Renovate tracks GitHub releases, but a
 # release and its image are published independently (immich v3.4.2 shipped
 # while immich-machine-learning:v3.4.2-openvino was never pushed, CI stayed
@@ -25,8 +25,8 @@
 # independent (it shells out to kubectl only, no schemas). vendir-sync waits for
 # the steps that read vendored/ (it rewrites those files in the shared
 # workspace); mirror-images, vendir-push, and weknora-static-checks wait for
-# vendir-sync (mirror-images git-diffs the same workspace; vendir-push,
-# PR-only, pushes vendir-sync's commit back to the PR branch with the deploy
+# vendir-sync (mirror-images git-diffs the same workspace; vendir-push
+# pushes vendir-sync's commit back to the PR branch with the deploy
 # key; weknora-static-checks reads the freshly synced vendored frontend
 # template and chart overlay upstream).
 # verify-images is independent (no depends_on): it only git-diffs the
@@ -46,8 +46,6 @@ clone:
 
 when:
   - event: pull_request
-#  - event: push
-#    branch: main
 
 steps:
   # NOTE on availability: the *cache contents* are fail-open (a miss only costs
@@ -219,11 +217,9 @@ steps:
     # renovate: datasource=docker depName=alpine/k8s
     image: alpine/k8s:1.38.0
     # No `when:` filter: mirror-images depends_on this step, and Woodpecker
-    # rejects a DAG whose dependency is filtered out by conditions. The
-    # equivalent gating (PR event + vendir file changes) lives in the script.
-    # This step no longer references the deploy-key secret: an event-scoped
-    # (pull_request) secret referenced from an always-on step errors the whole
-    # pipeline on push events at compile time. The push moved to vendir-push.
+    # rejects a DAG whose dependency is filtered out by conditions. The script
+    # checks for vendir file changes instead. Only vendir-push references the
+    # deploy-key secret.
     depends_on: [validate, validate-pluto]
     environment:
       # renovate: datasource=github-releases depName=carvel-dev/vendir
@@ -248,9 +244,10 @@ steps:
   vendir-push:
     # renovate: datasource=docker depName=alpine/k8s
     image: alpine/k8s:1.38.0
-    # Gated to pull_request so the PR-only deploy-key secret is never evaluated
-    # on push events. Nothing depends_on this step, so filtering it out on push
-    # keeps the DAG valid. vendir-sync signals it via .tmp/vendir-push-needed.
+    # The deploy-key secret is limited to pull_request events, and Woodpecker
+    # fails the whole pipeline at compile time if a step references a secret its
+    # event may not use. This filter keeps the step matched to the secret.
+    # vendir-sync signals this step via .tmp/vendir-push-needed.
     when:
       - event: pull_request
     depends_on: [vendir-sync]

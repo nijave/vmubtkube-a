@@ -23,8 +23,13 @@ spec:
       path: /metrics
       interval: 30s
 ---
-# Sidecars. The injector sets the selected label on every pod it injects, and
-# the port is outside traffic capture, so Prometheus needs no mesh identity.
+# Sidecars. The injector sets the selected label on every pod it injects. Pods
+# declare only Envoy's port 15090, so that port finds the targets, but the scrape
+# goes to pilot-agent on 15020. Prometheus has a sidecar too, and that Envoy
+# listens on 0.0.0.0:15090: it answers a connection to 15090 of any pod with its
+# own stats.
+#
+# Port 15020 is outside inbound capture, so Prometheus needs no mesh identity.
 #
 # metricRelabelings keeps what the alerts and the Istio dashboards use. An Envoy
 # has hundreds of other series, and there are about 60 sidecars.
@@ -49,6 +54,10 @@ spec:
         - action: replace
           targetLabel: job
           replacement: istio-sidecar
+        - action: replace
+          sourceLabels: [__meta_kubernetes_pod_ip]
+          targetLabel: __address__
+          replacement: $1:15020
       metricRelabelings:
         - action: keep
           sourceLabels: [__name__]

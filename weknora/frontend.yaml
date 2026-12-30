@@ -295,8 +295,11 @@ spec:
         securityContext:
           allowPrivilegeEscalation: false
         env:
+        # app-mesh is a tcp-* Service: the frontend -> app hop stays L4 mTLS
+        # (no HTTP Host routing in the sidecar) and the public Host header
+        # reaches the app unchanged, as WeKnora's embed origin checks require.
         - name: APP_HOST
-          value: app
+          value: app-mesh
         - name: APP_PORT
           value: "8080"
         - name: MAX_FILE_SIZE_MB
@@ -375,3 +378,34 @@ spec:
     app.kubernetes.io/name: weknora
     app.kubernetes.io/instance: weknora
     app.kubernetes.io/component: frontend
+---
+# L4 hop for the frontend sidecar -> app:8080. The app Service's port is named
+# `http`, so the frontend sidecar would parse HTTP and route by the public Host
+# header (nginx deliberately forwards weknora.k8s.somemissing.info, and WeKnora
+# uses c.Request.Host for embed origin checks) to PassthroughCluster —
+# plaintext, rejected by the app sidecar's AuthorizationPolicy with 403. A
+# `tcp-*` port keeps the hop at L4: the DestinationRule mesh-mtls wildcard
+# `*.weknora.svc.cluster.local` applies ISTIO_MUTUAL, the hop carries the
+# sa/weknora-frontend identity the app policy requires, and the original Host
+# header survives. Same rule as mesh-direct: the app Service must remain older
+# than this tcp-* Service (the sidecar takes the protocol of the older Service
+# naming a port); if the app Service is ever recreated, recreate this one too.
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-mesh
+  namespace: weknora
+  annotations:
+    # Frontend-only destination; other namespaces have no need to resolve it.
+    networking.istio.io/exportTo: "."
+spec:
+  type: ClusterIP
+  ports:
+  - name: tcp-app
+    port: 8080
+    targetPort: 8080
+    protocol: TCP
+  selector:
+    app.kubernetes.io/name: weknora
+    app.kubernetes.io/instance: weknora
+    app.kubernetes.io/component: app

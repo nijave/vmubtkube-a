@@ -4,15 +4,13 @@ set -euo pipefail
 # Runs `vendir sync` on PR branches and commits the updated vendored/*/base
 # files locally. The commit lands in the shared workspace so the mirror-images
 # step (which depends_on this step) sees the synced files in its BASE...HEAD
-# diff. The commit is *not* pushed here: pushing needs the deploy key, which is
-# a pull_request-scoped secret, and referencing it from a step that also runs
-# on push events errors the whole pipeline at compile time. The push therefore
-# lives in the separate vendir-push step (when: pull_request), which this step
-# signals via the .tmp/vendir-push-needed marker below.
+# diff. The commit is *not* pushed here: pushing needs the deploy key, which only
+# the separate vendir-push step references. This step signals it via the
+# .tmp/vendir-push-needed marker below.
 
-# Gating formerly done by the Woodpecker `when:` filter (the step must always
-# exist because mirror-images depends_on it — Woodpecker rejects DAG edges to
-# condition-filtered steps).
+# These checks live here and not in a Woodpecker `when:` filter because the step
+# must always exist: mirror-images depends_on it, and Woodpecker rejects DAG
+# edges to condition-filtered steps.
 if [ "${CI_PIPELINE_EVENT:-}" != "pull_request" ]; then
   echo "Not a pull_request event; vendir sync only runs on PRs."
   exit 0

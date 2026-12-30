@@ -44,6 +44,9 @@ spec:
             core-switch:
               community: {{ .coreSwitchCommunity }}
               version: 2
+            parents-router:
+              community: {{ .parentsRouterCommunity }}
+              version: 2
   data:
   - secretKey: torSwitchCommunity
     remoteRef:
@@ -67,6 +70,12 @@ spec:
     remoteRef:
       conversionStrategy: Default
       key: snmp-core-switch
+      decodingStrategy: None
+      metadataPolicy: None
+  - secretKey: parentsRouterCommunity
+    remoteRef:
+      conversionStrategy: Default
+      key: snmp-parents-router
       decodingStrategy: None
       metadataPolicy: None
 
@@ -148,7 +157,7 @@ spec:
       - name: generated-config
         emptyDir:
           medium: Memory
-          sizeLimit: 4Mi
+          sizeLimit: 16Mi
       - name: snmp-exporter-config
         secret:
           secretName: snmp-exporter-config
@@ -234,3 +243,12 @@ spec:
       auth: [tp-link-omada]
       target: ["172.16.1.23"]
       module: [if_mib,eap]
+  - targetPort: *targetPort
+    path: *path
+    interval: *interval
+    scrapeTimeout: *scrapeTimeout
+    relabelings: *relabelings
+    params:
+      auth: [parents-router]
+      target: ["192.168.252.1"]
+      module: [if_mib,system,ucd_system_stats,ucd_memory,ucd_la_table,hrSystem,hrStorage,hrDevice]

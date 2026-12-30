@@ -137,8 +137,9 @@ reboot the pod gets a new namespace, and `istio-init` runs again.
   ports are open to clients without a mesh identity. The clients' real addresses
   would be lost in the sidecar. `istio-require-sidecar` allows only these.
 - **UDP**: syslog, and gossip between the Alertmanagers.
-- **The sidecar's own ports**: 15020 (merged metrics and probes), 15021 (health)
-  and 15090 (metrics).
+- **The sidecar's own ports**: 15020 (metrics and probes), 15021 (health) and
+  15090 (Envoy's own metrics, which Prometheus cannot scrape, see
+  [Sidecar metrics](#sidecar-metrics)).
 - **A root process that changes its user to 1337.** The sidecar takes its traffic
   for its own and lets it out without a mesh identity, so a policy with
   principals rejects it. Admission sees only the user in the pod spec.
@@ -171,6 +172,33 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 - `monitoring` and `thanos` send no traces: each scrape and each export of spans
   would make more spans. `papra` sends none because its egress policy blocks the
   collector.
+
+## Sidecar metrics
+
+Prometheus must scrape the sidecars on port 15020, not on 15090. Each Envoy
+listens on `0.0.0.0:15090`, also the one in the Prometheus pod. That Envoy gets
+all outbound connections of Prometheus, and it answers a connection to port 15090
+of any pod itself. Every target is then up and returns the stats of Prometheus
+under the labels of another pod. Nothing listens on 15020 in Envoy, so the
+connection goes to the pod. A NetworkPolicy for a mesh pod must allow 15020.
+Do not turn on the secure metrics ports of Envoy (`ENVOY_SECURE_*`, 15091 and
+15092) for the whole mesh: they have the same fault. Do not turn on
+`METRICS_LOCALHOST_ACCESS_ONLY` either: it closes 15020 to Prometheus.
+
+`IstioSidecarMetricsFromPrometheus` reports this fault. "Target up" does not show
+that a target is correct. Compare the values in Prometheus with the pod's own:
+
+```sh
+kubectl -n <namespace> exec <pod> -c istio-proxy -- \
+  pilot-agent request GET stats/prometheus | grep '^istio_tcp_connections_opened_total'
+# In Prometheus:
+#   istio_tcp_connections_opened_total{job="istio-sidecar",namespace="<namespace>",pod="<pod>"}
+# Expected: the same series, with values not older than one scrape (60s).
+```
+
+Prometheus scraped 15090 from 2026-12-29 17:34 UTC until this section was added.
+Do not use the sidecar metrics of that time, in Prometheus or in Thanos. Their
+`instance` label ends in `:15090`. Correct data has `:15020`.
 
 ## Diagnosis
 

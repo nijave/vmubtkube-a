@@ -21,7 +21,8 @@
 #   - Omitted IstioLowTotalRequestRate: upstream's < 100 req/s floor would fire
 #     permanently in this homelab.
 #   - Added IstioPodWithoutSidecar, IstioSidecarPolicyDenials,
-#     IstioProxyConfigRejected, IstioProxyVersionSkew and IstioNodeStillTainted.
+#     IstioProxyConfigRejected, IstioProxyVersionSkew, IstioNodeStillTainted
+#     and IstioSidecarMetricsFromPrometheus.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -215,3 +216,24 @@ spec:
               the taint. Remove it with: kubectl taint node {{ $labels.node }}
               cni.istio.io/not-ready:NoSchedule- . Then remove
               --register-with-taints from the node setup script.
+        # A scrape that Prometheus's own sidecar answers looks up, but the target
+        # returns the stats of Prometheus. With reporter="source" a sidecar names
+        # only its own workload as the source, so one such pod is already wrong.
+        - alert: IstioSidecarMetricsFromPrometheus
+          expr: >-
+            count(
+              count by (namespace, pod) (
+                istio_tcp_connections_opened_total{job="istio-sidecar",reporter="source",source_workload="prometheus-prom-kp-prometheus",pod!~"prometheus-prom-kp-prometheus-.+"}
+              )
+            ) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $value }} sidecar target(s) return the metrics of Prometheus itself."
+            description: >-
+              The sidecar of Prometheus answers scrapes that are meant for other
+              pods. The targets are up, but their metrics, and the alerts that
+              use them, are wrong. Check the port in the PodMonitor
+              istio-system/istio-sidecars: it must be 15020. See
+              docs/istio-sidecar-runbook.md.

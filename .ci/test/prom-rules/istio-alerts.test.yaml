@@ -378,3 +378,51 @@ tests:
         values: '1x1600'
     alert_rule_test:
       - {eval_time: 25h, alertname: IstioProxyVersionSkew, exp_alerts: []}
+
+  # Prometheus scraped port 15090 and its own sidecar answered for every pod. The
+  # two Prometheus pods are right to report themselves. The fault ends at 30m.
+  - name: sidecar targets that return the stats of Prometheus fire
+    interval: 1m
+    input_series:
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="monitoring",pod="prometheus-prom-kp-prometheus-0",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus"}'
+        values: '0+5x60'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="monitoring",pod="prometheus-prom-kp-prometheus-1",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus"}'
+        values: '0+5x60'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="monitoring",pod="prometheus-ext-0",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus"}'
+        values: '0+5x30 stale'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="nats",pod="nats-0",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus",destination_service="a"}'
+        values: '0+5x30 stale'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="nats",pod="nats-0",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus",destination_service="b"}'
+        values: '0+5x30 stale'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: IstioSidecarMetricsFromPrometheus, exp_alerts: []}
+      - eval_time: 16m
+        alertname: IstioSidecarMetricsFromPrometheus
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "2 sidecar target(s) return the metrics of Prometheus itself."
+              description: "The sidecar of Prometheus answers scrapes that are meant for other pods. The targets are up, but their metrics, and the alerts that use them, are wrong. Check the port in the PodMonitor istio-system/istio-sidecars: it must be 15020. See docs/istio-sidecar-runbook.md."
+      - {eval_time: 32m, alertname: IstioSidecarMetricsFromPrometheus, exp_alerts: []}
+
+  # Both Prometheus replicas and prometheus-ext report themselves, and one replica
+  # restarts with a new IP address. nats-0 names Prometheus as its client.
+  - name: sidecar targets that return their own stats are quiet
+    interval: 1m
+    input_series:
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="monitoring",pod="prometheus-prom-kp-prometheus-0",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus"}'
+        values: '0+5x60'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="monitoring",pod="prometheus-prom-kp-prometheus-1",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus",instance="10.0.0.1:15020"}'
+        values: '0+5x20 stale'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="monitoring",pod="prometheus-prom-kp-prometheus-1",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus",instance="10.0.0.9:15020"}'
+        values: '_x22 0+5x40'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="monitoring",pod="prometheus-ext-0",reporter="source",source_workload_namespace="monitoring",source_workload="prometheus-ext"}'
+        values: '0+5x60'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="nats",pod="nats-0",reporter="source",source_workload_namespace="nats",source_workload="nats"}'
+        values: '0+5x60'
+      - series: 'istio_tcp_connections_opened_total{job="istio-sidecar",namespace="nats",pod="nats-0",reporter="destination",source_workload_namespace="monitoring",source_workload="prometheus-prom-kp-prometheus"}'
+        values: '0+5x60'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: IstioSidecarMetricsFromPrometheus, exp_alerts: []}
+      - {eval_time: 40m, alertname: IstioSidecarMetricsFromPrometheus, exp_alerts: []}
+      - {eval_time: 60m, alertname: IstioSidecarMetricsFromPrometheus, exp_alerts: []}
