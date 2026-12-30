@@ -170,6 +170,16 @@ spec:
               secure: false
             secureJsonData:
               password: $__env{CLICKHOUSE_GRAFANA_PASSWORD}
+        # Scraped over HTTPS through kube-rbac-proxy (kube-proxy-metrics-proxy.yaml,
+        # which also has the ServiceMonitor).
+        kubeProxy:
+          service:
+            port: 9103
+            targetPort: 9103
+            selector:
+              app.kubernetes.io/name: kube-proxy-metrics-proxy
+          serviceMonitor:
+            enabled: false
         prometheusOperator:
           verticalPodAutoscaler:
             enabled: true
