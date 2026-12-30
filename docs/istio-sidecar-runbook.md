@@ -47,6 +47,7 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    Thanos, NATS), add the port to `mesh-direct` in `istio-mesh-direct.yaml`.
    Without it, the client's sidecar passes the connection on without a mesh
    identity, and a policy with principals rejects it.
+   If its DestinationRule has `subjectAltNames`, add the new ServiceAccount.
 6. If a policy names a client in another namespace, add the Service to the scope
    of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
    Do this in both directions if the new workload is also a client. CI fails if an
