@@ -254,6 +254,14 @@ spec:
                   regex: 'kube_(?:[^s].*|s[^t].*|st[^a].*|sta[^t].*|stat[^e].*|state[^_].*|state_[^m].*|state_m[^e].*|state_me[^t].*|state_met[^r].*|state_metr[^i].*|state_metri[^c].*|state_metric[^s].*|state_metrics[^_].*)'
                   targetLabel: instance
                   replacement: kube-state-metrics
+        # Scraped over HTTPS through kube-rbac-proxy (coredns-metrics-proxy.yaml,
+        # which also has the ServiceMonitor).
+        coreDns:
+          service:
+            port: 9154
+            targetPort: 9154
+          serviceMonitor:
+            enabled: false
         additionalPrometheusRulesMap:
           blackbox-exporter-alerts:
             groups:

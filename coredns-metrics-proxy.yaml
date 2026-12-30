@@ -1,0 +1,214 @@
+# HTTPS and authorization for the CoreDNS metrics.
+#
+# CoreDNS serves its metrics as plain HTTP on 9153. It cannot have an Istio
+# sidecar, because the sidecar needs DNS. This file adds a kube-rbac-proxy
+# container to the CoreDNS pods. Prometheus sends its token only over TLS to
+# <pod IP>:9154, and the proxy forwards /metrics to 127.0.0.1:9153.
+#
+# kubeadm owns the Deployment and the Corefile. The Deployment below is a partial
+# one: server-side apply makes Argo CD own only the fields in this file.
+#
+#   - `kubeadm upgrade` replaces the complete Deployment and drops the proxy.
+#     Argo CD adds it again within seconds, so an upgrade rolls CoreDNS twice.
+#   - Argo CD must never delete the Deployment: keep Prune=false and Delete=false.
+#     Removing this file therefore leaves the proxy container in place. To remove
+#     it, first merge a version of the Deployment without the container and the
+#     volumes. Then delete the file.
+#   - kubeadm reads the CoreDNS version from the first container. Server-side
+#     apply appends the proxy, so `coredns` stays first.
+#   - Never give another Deployment the label k8s-app=kube-dns. kubeadm stops
+#     when it finds two.
+#
+# The Service comes from the chart (coreDns.service in
+# application.kube-prometheus.yaml). The ServiceMonitor is here because the one of
+# the chart cannot use TLS.
+---
+# Create TokenReviews and SubjectAccessReviews, nothing else. The proxy runs in the
+# CoreDNS pod, so it has the CoreDNS service account.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: coredns-metrics-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: coredns
+    namespace: kube-system
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: coredns-metrics-proxy-tls
+  namespace: kube-system
+spec:
+  secretName: coredns-metrics-proxy-tls
+  dnsNames:
+    # serverName of the ServiceMonitor.
+    - prom-kp-coredns.kube-system.svc
+  usages:
+    - server auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: k8s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coredns
+  namespace: kube-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false,ServerSideApply=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+spec:
+  # Required by the schema, the same as in kubeadm.
+  selector:
+    matchLabels:
+      k8s-app: kube-dns
+  template:
+    metadata:
+      labels:
+        k8s-app: kube-dns
+    spec:
+      containers:
+        - name: kube-rbac-proxy
+          # A pod is Ready only if all its containers run, and only Ready pods
+          # answer DNS. So this container must not stop when the proxy does: a
+          # shell starts the proxy again. There is no probe for the same reason.
+          # Keep the reference equal to iscsi-host-config.yaml: that DaemonSet keeps
+          # the image on every node, so a new DNS pod does not wait for a pull. For
+          # the same reason Renovate does not bump it here.
+          image: registry.apps.nickv.me/library/busybox:1.38.0
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'kill "$pid" 2>/dev/null; exit 0' TERM INT
+              while :; do
+                # CRI-O mounts the image volume noexec, so run a copy.
+                { cp /image/usr/local/bin/kube-rbac-proxy /run/proxy/ &&
+                  exec /run/proxy/kube-rbac-proxy "$@"; } &
+                pid=$!
+                wait "$pid"
+                echo "kube-rbac-proxy stopped with status $?, next start in 10 s"
+                sleep 10 &
+                pid=$!
+                wait "$pid"
+              done
+            - kube-rbac-proxy
+          args:
+            - --secure-listen-address=:9154
+            - --upstream=http://127.0.0.1:9153/
+            # Without --config-file the caller needs `get` on the URL /metrics.
+            # The chart's ClusterRole prom-kp-prometheus grants it.
+            - --allow-paths=/metrics
+            # Read again every minute, so a renewal needs no restart.
+            - --tls-cert-file=/etc/tls/tls.crt
+            - --tls-private-key-file=/etc/tls/tls.key
+          env:
+            # A soft limit. There is no memory limit on purpose: an OOM kill would
+            # stop the container and make the pod unready.
+            - name: GOMEMLIMIT
+              value: 64MiB
+          ports:
+            - name: https-metrics
+              containerPort: 9154
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: kube-rbac-proxy-image
+              mountPath: /image
+              readOnly: true
+            - name: kube-rbac-proxy-run
+              mountPath: /run/proxy
+            - name: kube-rbac-proxy-tls
+              mountPath: /etc/tls
+              readOnly: true
+      volumes:
+        - name: kube-rbac-proxy-image
+          image:
+            # renovate: datasource=docker depName=quay.io/brancz/kube-rbac-proxy
+            reference: quay.io/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
+            pullPolicy: IfNotPresent
+        - name: kube-rbac-proxy-run
+          emptyDir: {}
+        - name: kube-rbac-proxy-tls
+          secret:
+            secretName: coredns-metrics-proxy-tls
+            # Without the Secret the pod starts and the proxy retries.
+            optional: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: coredns-metrics-proxy
+  namespace: kube-system
+  labels:
+    release: prom
+spec:
+  jobLabel: jobLabel
+  selector:
+    matchLabels:
+      app: kp-coredns
+      release: prom
+  endpoints:
+    - port: http-metrics
+      scheme: https
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        ca:
+          secret:
+            name: coredns-metrics-proxy-tls
+            key: ca.crt
+        serverName: prom-kp-coredns.kube-system.svc
+      relabelings:
+        # The labels of the direct scrape, so that the series stay the same.
+        - sourceLabels: [__meta_kubernetes_pod_ip]
+          targetLabel: instance
+          replacement: "$1:9153"
+        - targetLabel: container
+          replacement: coredns
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: coredns-metrics-proxy-alerts
+  namespace: kube-system
+  labels:
+    release: prom
+spec:
+  groups:
+    - name: coredns-metrics-proxy
+      rules:
+        - alert: CoreDNSMetricsMissing
+          annotations:
+            summary: "Prometheus cannot scrape any CoreDNS pod."
+            description: >-
+              This says nothing about DNS itself. Check that the CoreDNS pods
+              still have the container kube-rbac-proxy (kubeadm upgrade removes
+              it, Argo CD adds it again), the logs of that container, and the
+              Secret coredns-metrics-proxy-tls in kube-system.
+          expr: absent(up{job="coredns"} == 1)
+          for: 15m
+          labels:
+            severity: warning
