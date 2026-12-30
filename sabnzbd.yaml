@@ -118,7 +118,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: sabnzbd
-        image: lscr.io/linuxserver/sabnzbd:latest@sha256:361b58afad0cd626c467b70ee96380e8d06b7770146d5013271245fa3cc9590a
+        image: lscr.io/linuxserver/sabnzbd:latest@sha256:4d4ed164011a0f0ba287604e01cd0fb17115060b0c29824c025bcdac0292a11c
         # command: [sleep, infinity]
         env:
         - name: TZ
