@@ -8,7 +8,8 @@
 # connection through as plain TCP, without the mesh identity of the caller. So:
 #
 #   - A policy with `principals` denies it. A missing entry closes access and
-#     never opens it.
+#     never opens it, except where a rule has `notPrincipals: ["*"]` (the web UIs
+#     in `media`): the caller then counts as a client without an identity.
 #   - It works for a destination that lets everybody in or is not in the mesh.
 #     Such destinations need no entry.
 #

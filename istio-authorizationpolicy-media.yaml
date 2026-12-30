@@ -8,8 +8,10 @@
 # Each web UI has two rules. The first names the applications that may call it. The
 # second lets in clients without a mesh identity (`notPrincipals: ["*"]`): browsers
 # and apps on the LAN use the *.k8s.somemissing.info names on the same port. Another
-# application of the mesh in this namespace is denied. A pod without a sidecar is
-# not: to the policy it looks like a LAN client.
+# application of the mesh in this namespace is denied, also on the pod IP, because
+# mesh-direct (istio-mesh-direct.yaml) has these ports. Two kinds of pods are not
+# denied, because to the policy they look like a LAN client: a pod without a
+# sidecar, and a mesh pod of another namespace without these Services in its scope.
 #
 # Access control for clients without an identity stays with the application. Sonarr,
 # Radarr and Prowlarr have a login. SABnzbd has only its API key: without a user

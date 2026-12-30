@@ -84,7 +84,9 @@ other destinations works, but the sidecar passes it on unchanged to the address
 that the client used (`PassthroughCluster`). What it loses:
 
 - **The mesh identity.** A policy with principals denies the connection. A
-  missing entry never opens access.
+  missing entry never opens access, except where a rule has
+  `notPrincipals: ["*"]` (the web UIs in `media`): the caller then counts as a
+  client without an identity and gets in.
 - **mTLS.** Services in other namespaces that let everybody in (RustFS, NATS,
   the OTLP receivers, `weknora-frontend`) have their own TLS. A new one with
   plain HTTP needs an entry to stay encrypted, as `thanos-query` has.

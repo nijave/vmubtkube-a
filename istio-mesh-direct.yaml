@@ -164,6 +164,23 @@ spec:
   - name: tcp-exportarr
     port: 9707
     targetPort: 9707
+  # Web UIs. Their policies let in clients without an identity, so a mesh pod that
+  # connects to the pod IP must keep its own, or it gets in as a LAN client.
+  - name: tcp-radarr
+    port: 7878
+    targetPort: 7878
+  - name: tcp-sabnzbd
+    port: 8080
+    targetPort: 8080
+  - name: tcp-sonarr
+    port: 8989
+    targetPort: 8989
+  - name: tcp-prowlarr
+    port: 9696
+    targetPort: 9696
+  - name: tcp-sonarr-https
+    port: 9898
+    targetPort: 9898
 ---
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
