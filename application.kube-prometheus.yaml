@@ -384,6 +384,19 @@ spec:
               type: DirectoryOrCreate
               mountPath: /host/textfile
               readOnly: true
+          # RAPL powercap files are root:root 0400 since the CVE-2020-8694
+          # kernel mitigation. The opt-in init container makes energy_uj
+          # group-readable by the exporter GID (65534), so the rapl collector
+          # works without running node-exporter as root. No-op on nodes with
+          # no /sys/devices/virtual/powercap (the control-plane VMs).
+          permissionInitContainer:
+            image:
+              registry: registry.apps.nickv.me
+              # renovate: datasource=docker registryUrl=https://quay.io depName=prometheus/busybox
+              repository: prometheus/busybox
+              tag: latest@sha256:a3618cb2702020e4b692e9fd8df32e1bb1aceb3dbd2d2035fa9a99d337e92aa5
+            fixes:
+              rapl: true
         # HTTPS and authorization on 9100. node-exporter itself listens only on
           # 127.0.0.1:8100. The certificate is in node-exporter-tls.yaml. The
           # chart gives Prometheus the permission that the proxy checks.
