@@ -10,7 +10,27 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-30-immich-pg19-upgrade-design.md`. Read it first; this plan implements its decisions.
 
-**Status:** implementation pending in the draft PR branch `feat/immich-pg19-upgrade`.
+**Status:** implementation complete on branch `feat/immich-pg19-upgrade`; draft PR opening is tracked in Task 4 Step 4.
+
+## Execution record
+
+- **Branch/worktree:** `feat/immich-pg19-upgrade` in `.worktrees/immich-pg19-upgrade` (based on `origin/main` `5cd51f7`).
+- **Commits:**
+  - `767d5bd` — `feat(immich): prepare CNPG PostgreSQL 19 upgrade` (Task 1).
+  - `7d48d04` — `ci(immich): run PG19 extension drift guard` (Task 2).
+  - `9c3b130` — `chore(ci): track pgsty vchord and guard Immich CNPG upgrades` (Task 3).
+  - Runbook + this plan record — `docs(immich): add PG19 upgrade runbook` (Task 4).
+- **Implementation correction:** the guard also requires the `Database` `vchord` entry to have `ensure: present` (per the design spec); the plan's sample script below has been updated to match. No other command/assertion corrections were needed.
+- **Verification (orchestrator re-run):**
+  - `sh .ci/test/immich-extension-versions.sh` — exit 0; all five `ok:` lines (PG major 19, vchord 1.5.0 for PG19, preload, Database vchord, barman serverName `immich-pg19`).
+  - `sh .ci/test/immich-extension-versions-test.sh` — exit 0; real manifest passes and all four negative fixtures rejected for the expected reasons.
+  - `jq empty renovate.json` and `yq -e '.' .mergify.yml >/dev/null` — exit 0; Task 3 jq policy assertion printed `true`; `vchord-update`/`postgres-major` labels present; no `tensorchord/cloudnative-vectorchord` refs in `renovate.json`/`.mergify.yml`.
+  - `yq -e '.steps.immich-static-checks.commands | length == 2' .woodpecker.yaml` — printed `true`; pre-commit `immich-extension-versions` hook query exited 0.
+  - `sh .ci/validate.sh` (repo cache/schema mirror paths) — `All manifests valid.` (hand-written: 743 resources in 274 files, 742 valid, 0 invalid, 0 errors, 1 skipped; all kustomize overlays and vendored bases valid).
+  - `sh .ci/validate-pluto.sh` (repo cache/schema mirror paths) — `No removed APIs for target version.`
+  - `sh .ci/test/weknora-extension-versions.sh` — unchanged and passes.
+  - `git diff --check` — exit 0.
+- **Live migration:** intentionally not executed. No kubectl mutations, manifest applies, merges, or pushes to `main` were performed. Task 4 Step 4 opens the single draft PR.
 
 ## Global Constraints
 
@@ -63,7 +83,7 @@
 - Consumes: existing CNPG `Cluster/immich` and `Database/postgres-immich` documents in `immich/cluster.immich.yaml`; repo `yq` (mikefarah v4 syntax) and POSIX `sh`.
 - Produces: `.ci/test/immich-extension-versions.sh [cluster-file]`, exit 0 on matching PG19 configuration and non-zero with `FAIL:` lines on mismatch; `.ci/test/immich-extension-versions-test.sh`, exit 0 only if the real file passes and the four negative fixtures fail.
 
-- [ ] **Step 1: Write the guard script and failing self-test**
+- [x] **Step 1: Write the guard script and failing self-test**
 
 Create executable `.ci/test/immich-extension-versions.sh` with this behavior:
 
@@ -108,8 +128,9 @@ case " $preload " in
 esac
 
 db_ext=$(yq ea 'select(.kind == "Database") | .spec.extensions[] | select(.name == "vchord") | .name' "$f")
-if [ "$db_ext" != "vchord" ]; then
-  echo "FAIL: Database does not declare the vchord extension" >&2
+db_ensure=$(yq ea 'select(.kind == "Database") | .spec.extensions[] | select(.name == "vchord") | .ensure' "$f")
+if [ "$db_ext" != "vchord" ] || [ "$db_ensure" != "present" ]; then
+  echo "FAIL: Database does not declare the vchord extension with ensure: present" >&2
   rc=1
 else
   echo "ok: Database vchord extension declared"
@@ -139,12 +160,12 @@ Create executable `.ci/test/immich-extension-versions-test.sh` that:
    - `sed 's|serverName: immich-pg19|serverName: immich-pg18|'` → guard reports serverName does not end in `-pg19`.
 5. Exits 0 only when the real file passes and all four fixtures fail for the expected reason.
 
-- [ ] **Step 2: Run the self-test and confirm it fails on the current manifest**
+- [x] **Step 2: Run the self-test and confirm it fails on the current manifest**
 
 Run: `sh .ci/test/immich-extension-versions-test.sh`
 Expected before the manifest change: FAIL because `immich/cluster.immich.yaml` still points at `tensorchord/cloudnative-vectorchord:18-1.1.1`, has no `postgresql.extensions` vchord entry, and still has `serverName: immich-pg18`.
 
-- [ ] **Step 3: Update `immich/cluster.immich.yaml`**
+- [x] **Step 3: Update `immich/cluster.immich.yaml`**
 
 Modify only the `Cluster` document in `immich/cluster.immich.yaml`:
 
@@ -169,7 +190,7 @@ Modify only the `Cluster` document in `immich/cluster.immich.yaml`:
 
 Leave `shared_preload_libraries: ["vchord.so"]`, `Database` extensions, `ObjectStore`, `ScheduledBackup`, instances, storage, resources, and all other documents unchanged.
 
-- [ ] **Step 4: Run the guard and self-test until green**
+- [x] **Step 4: Run the guard and self-test until green**
 
 Run:
 
@@ -180,7 +201,7 @@ sh .ci/test/immich-extension-versions-test.sh
 
 Expected: guard prints `ok: imageName PostgreSQL major 19`, `ok: vchord 1.5.0 for PostgreSQL 19`, `ok: vchord is in shared_preload_libraries`, `ok: Database vchord extension declared`, `ok: barman serverName immich-pg19` and exits 0; self-test exits 0.
 
-- [ ] **Step 5: Validate the manifest and commit Task 1**
+- [x] **Step 5: Validate the manifest and commit Task 1**
 
 Run with the repo cache/schema paths:
 
@@ -210,7 +231,7 @@ git commit -m "feat(immich): prepare CNPG PostgreSQL 19 upgrade"
 - Consumes: `.ci/test/immich-extension-versions.sh` and `.ci/test/immich-extension-versions-test.sh` from Task 1.
 - Produces: local pre-commit hook `immich-extension-versions` and CI step `immich-static-checks` that run both scripts.
 
-- [ ] **Step 1: Add the pre-commit hook**
+- [x] **Step 1: Add the pre-commit hook**
 
 In `.pre-commit-config.yaml`, after the existing `weknora-extension-versions` hook, add a local hook:
 
@@ -225,7 +246,7 @@ In `.pre-commit-config.yaml`, after the existing `weknora-extension-versions` ho
 
 The hook runs the self-test (which runs the real guard plus negative fixtures) and is fast/no-network.
 
-- [ ] **Step 2: Add the Woodpecker step**
+- [x] **Step 2: Add the Woodpecker step**
 
 In `.woodpecker.yaml`, add an `immich-static-checks` step after the existing `weknora-static-checks` step (keeping all existing steps unchanged):
 
@@ -238,7 +259,7 @@ In `.woodpecker.yaml`, add an `immich-static-checks` step after the existing `we
       - sh .ci/test/immich-extension-versions-test.sh
 ```
 
-- [ ] **Step 3: Verify hook/CI wiring**
+- [x] **Step 3: Verify hook/CI wiring**
 
 Run:
 
@@ -268,7 +289,7 @@ git commit -m "ci(immich): run PG19 extension drift guard"
 - Consumes: Task 1 image references (`ghcr.io/cloudnative-pg/postgresql:19.0-standard-bookworm` and `ghcr.io/pgsty/cnpg/vchord:1.5.0-19`) and annotations.
 - Produces: JSON/YAML rules that group Immich CNPG updates, apply `vchord-update` to every vchord bump, apply `postgres-major` to PG-major bumps of either image, and keep both labels blocked in Mergify.
 
-- [ ] **Step 1: Replace the old VectorChord rule and add Immich grouping**
+- [x] **Step 1: Replace the old VectorChord rule and add Immich grouping**
 
 In `renovate.json`:
 
@@ -310,7 +331,7 @@ In `renovate.json`:
 
 - Check for any lingering `tensorchord`/`cloudnative-vectorchord` references in `renovate.json` (should be none except optionally unchanged historical docs; comments that describe old rule must be updated).
 
-- [ ] **Step 2: Update `.mergify.yml` exclusions**
+- [x] **Step 2: Update `.mergify.yml` exclusions**
 
 Replace the old tensorchord title-regex block with a label-based block:
 
@@ -328,7 +349,7 @@ Replace the old tensorchord title-regex block with a label-based block:
 
 Keep the queue rule and all other conditions unchanged.
 
-- [ ] **Step 3: Validate JSON/YAML and policy assertions**
+- [x] **Step 3: Validate JSON/YAML and policy assertions**
 
 Run:
 
@@ -364,7 +385,7 @@ git commit -m "chore(ci): track pgsty vchord and guard Immich CNPG upgrades"
 - Consumes: Task 1 manifest, Task 2 guard, Task 3 Renovate/Mergify rules, and existing PG18 runbook `docs/immich-pg18-major-upgrade-2026-08-15.md`.
 - Produces: operator runbook with pre-merge, post-merge, verification, rollback, and cleanup steps; checked plan and final validation evidence.
 
-- [ ] **Step 1: Write `docs/immich-pg19-major-upgrade-runbook.md`**
+- [x] **Step 1: Write `docs/immich-pg19-major-upgrade-runbook.md`**
 
 Document these sections with exact commands and expected observations:
 
@@ -384,11 +405,11 @@ Document these sections with exact commands and expected observations:
 5. **Post-upgrade backups/verification:** create immediate base backup `immich-post-pg19-base`; confirm `kubectl -n immich get backups` completes and WAL archiving succeeds under `serverName: immich-pg19`; verify ArgoCD Synced/Healthy, pods Running/Ready, `immich-admin schema-check` clean, Immich startup logs, smart/face search smoke; note pg_upgrade OID-collision false positive possibility and check for actual new drift.
 6. **Rollback and cleanup:** if PG19 cannot be recovered, restore `immich-pre-pg19` backup into a fresh PG18 cluster/PVC and revert manifest; do not attempt to restore the old PVC in place after `pg_upgrade`; keep `s3://cnpg-immich/immich-pg18/` untouched until PG19 is proven, then delete manually; note VolSync `immich-1` replica snapshot discontinuity.
 
-- [ ] **Step 2: Check off plan steps and record verification**
+- [x] **Step 2: Check off plan steps and record verification**
 
 Update this plan's checkboxes to `[x]` after each task passes; add a short execution record at the top noting the draft PR branch, commit(s), scripts run, and that the live migration was intentionally not executed. Do not claim live upgrade completion.
 
-- [ ] **Step 3: Run final branch verification**
+- [x] **Step 3: Run final branch verification**
 
 Run:
 
