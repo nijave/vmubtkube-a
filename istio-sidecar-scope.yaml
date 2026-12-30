@@ -45,6 +45,9 @@ spec:
     # Grafana. Port 9090 is open to everybody, but it is plain HTTP: the entry
     # keeps mTLS on it.
     - "thanos/thanos-query.thanos.svc.cluster.local"
+    # sleep-analyzer: s3.k8s.somemissing.info resolves to this Service. The port
+    # is open to everybody and RustFS has TLS of its own: the entry adds mTLS.
+    - "rustfs/s3.rustfs.svc.cluster.local"
 ---
 # The CNPG operator. It reads the status of each instance at <pod IP>:8000. Add
 # the namespace of every new CNPG cluster that has sidecars.
