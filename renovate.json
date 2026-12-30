@@ -128,8 +128,17 @@
       "groupName": "weknora-postgres"
     },
     {
-      "description": "PostgreSQL major bumps on any CNPG cluster are offline pg_upgrades, not rolling restarts: extension images must match the new major, the barman serverName must change in the same PR, and the cluster needs a fresh base backup afterwards (see the cloudnative-vectorchord rule). The postgres-major label keeps Mergify from auto-queueing them.",
-      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql"],
+      "description": "Immich CNPG: bump the PostgreSQL operand and pgsty vchord extension images together; the extension guard and runbook require the image, extension major, and barman serverName to stay aligned.",
+      "matchFileNames": ["immich/cluster.immich.yaml"],
+      "matchPackageNames": [
+        "ghcr.io/cloudnative-pg/postgresql",
+        "ghcr.io/pgsty/cnpg/vchord"
+      ],
+      "groupName": "immich-postgres"
+    },
+    {
+      "description": "PostgreSQL major bumps on any CNPG cluster are offline pg_upgrades, not rolling restarts: extension images must match the new major, the barman serverName must change in the same PR, and the cluster needs a fresh base backup afterwards. The postgres-major label keeps Mergify from auto-queueing them.",
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql", "ghcr.io/pgsty/cnpg/vchord"],
       "matchUpdateTypes": ["major"],
       "labels": ["postgres-major"]
     },
@@ -305,9 +314,10 @@
       "versioning": "regex:^(?<major>\\d{4})\\.(?<minor>\\d+)\\.(?<patch>\\d+)-[a-f0-9]+$"
     },
     {
-      "description": "cloudnative-vectorchord tags are PGMAJOR-VCMAJOR.VCMINOR.VCPATCH (e.g. 17-0.4.3); docker versioning treats the VectorChord semver as a compatibility suffix and filters out every other tag, so map all four numeric components (regex versioning parses the build group as a 4th release component). Immich accepts VectorChord >=0.3,<2.0. VectorChord-major bumps (17-1.x) roll the cluster, then need ALTER EXTENSION vchord UPDATE; REINDEX INDEX face_index; REINDEX INDEX clip_index; (per Immich docs). PG-major bumps (18-x) are offline in-place pg_upgrades, not rolling restarts: CNPG stops every pod, runs pg_upgrade --link on the primary PVC, then re-clones the replicas — source and target images must share a distro (upstream builds every tag on -system-bookworm), the barman plugin serverName must change in the same PR (the plugin never splits archives across majors, and the post-upgrade timeline-1 WAL would overwrite the old archive), and the cluster needs a fresh base backup and ANALYZE right after. Never automerge VC-major or PG-major bumps.",
-      "matchPackageNames": ["ghcr.io/tensorchord/cloudnative-vectorchord"],
-      "versioning": "regex:^(?<major>\\d+)-(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$"
+      "description": "pgsty/cnpg/vchord tags are VCMAJOR.VCMINOR.VCPATCH-PGMAJOR (e.g. 1.5.0-19); default docker versioning treats the PG-major suffix as a compatibility suffix, so map all four components with the PG major in the Renovate `major` slot (consistent with the old PGMAJOR-VCMAJOR.VCMINOR.VCPATCH mapping). Every vchord bump needs manual ALTER EXTENSION vchord UPDATE + REINDEX, so label all of them `vchord-update`; PG-major bumps are also labeled `postgres-major`.",
+      "matchPackageNames": ["ghcr.io/pgsty/cnpg/vchord"],
+      "versioning": "regex:^(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-(?<major>\\d+)$",
+      "labels": ["vchord-update"]
     },
     {
       "description": "hyperdx MongoDBCommunity spec.version — the community-operator combines spec.version with its own '-ubi8' suffix to build the mongod image tag, so the file must carry the bare semver; extractVersion rewrites releases like 8.0.29-ubi8 to 8.0.29 before comparison/replacement (non-ubi8 tags are dropped). Track the 8.0.x LTS line at >=8.0.37: mongod 8.0.21-8.0.29 refuse to start on Linux kernel >=6.19 (SERVER-121912 fatal check; first present in 8.0.21, verified 2026-12-26), and 8.0.30-8.0.36 also refuse on Ubuntu's 7.0.0 uname string even with the 7.0.14 rseq fix (SERVER-136848). 8.0.37+ exempt Ubuntu 7.0.14-based kernels; 8.0.40 was tested on the cluster workers' 7.0.0-44-generic (Ubuntu 7.0.0-44.44~24.04.1-generic, upstream 7.0.14) and starts cleanly. 8.2 reached EOL July 2026; 8.3/9.0 are a separate upgrade decision. Keep the docker.io/mongodb ubi8 repo pin while on 8.0.x.",
