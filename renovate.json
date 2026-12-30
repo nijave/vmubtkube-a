@@ -107,6 +107,12 @@
       "allowedVersions": "/^3\\.38\\./"
     },
     {
+      "description": "kube-rbac-proxy in the node-exporter chart values: tracked by the custom regex manager through quay.io. The helm-values manager would look it up on the LAN mirror, which Renovate cannot reach.",
+      "matchManagers": ["helm-values"],
+      "matchPackageNames": ["registry.apps.nickv.me/brancz/kube-rbac-proxy"],
+      "enabled": false
+    },
+    {
       "description": "Group WeKnora chart vendir ref and frontend image bumps together",
       "matchPackageNames": ["Tencent/WeKnora", "wechatopenai/weknora-ui"],
       "groupName": "weknora"

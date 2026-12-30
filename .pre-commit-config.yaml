@@ -55,6 +55,12 @@ repos:
         language: system
         files: ^(\.ci/verify-images\.sh|\.ci/lib/diff-base\.sh|\.ci/test/verify-images-test\.sh)$
         pass_filenames: false
+      - id: ci-mirror-images-tests
+        name: CI mirror-images tests (no network, stubbed regctl)
+        entry: sh .ci/test/mirror-images-test.sh
+        language: system
+        files: ^(\.ci/mirror-images\.sh|\.ci/lib/diff-base\.sh|\.ci/test/mirror-images-test\.sh)$
+        pass_filenames: false
       - id: weknora-frontend-template
         name: WeKnora frontend nginx template drift (no network)
         entry: sh .ci/test/weknora-frontend-template.sh
