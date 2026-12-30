@@ -171,6 +171,13 @@ spec:
     app.kubernetes.io/name: snappymail
     app.kubernetes.io/component: snappymail
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: snappymail
+  namespace: default
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -194,7 +201,9 @@ spec:
       labels:
         app.kubernetes.io/name: snappymail
         app.kubernetes.io/component: snappymail
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: snappymail
       automountServiceAccountToken: false
       securityContext:
         seccompProfile:

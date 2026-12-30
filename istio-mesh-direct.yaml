@@ -33,10 +33,16 @@
 # this Service in its scope (istio-sidecar-scope.yaml) and in `exportTo`. Without
 # them the caller is denied, not let through.
 #
+# `subjectAltNames` lists the ServiceAccounts behind a `mesh-direct` with several
+# of them. Without the list, istiod 1.32.2 derives it from the running pods, but
+# does not send the change to connected proxies when a new ServiceAccount
+# appears behind a headless Service. They then reject the certificate of the new
+# pod until they connect to istiod again.
+#
 # The DestinationRules with a wildcard host cover namespaces where every pod
-# has a sidecar: callers in the mesh never fall back to plaintext there. In
-# `default` and `monitoring` other pods have no sidecar, so the hosts are
-# listed one by one.
+# has a sidecar: callers in the mesh never fall back to plaintext there. In the
+# mixed namespaces other pods have no sidecar, so the hosts are listed one by
+# one.
 ---
 apiVersion: v1
 kind: Service
@@ -60,6 +66,14 @@ spec:
   - name: tcp-paseo
     port: 6767
     targetPort: 6767
+  # Contour
+  - name: tcp-selfoss
+    port: 8080
+    targetPort: 8080
+  # Contour
+  - name: tcp-snappymail
+    port: 8888
+    targetPort: 8888
   # CNPG operator, other instances
   - name: tcp-cnpg-status
     port: 8000
@@ -79,6 +93,12 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/default/sa/cnpg-default
+      - spiffe://cluster.local/ns/default/sa/paseo
+      - spiffe://cluster.local/ns/default/sa/selfoss
+      - spiffe://cluster.local/ns/default/sa/snappymail
+      - spiffe://cluster.local/ns/default/sa/vikunja
 ---
 apiVersion: v1
 kind: Service
@@ -125,6 +145,43 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct
+  namespace: media
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-exportarr
+    port: 9707
+    targetPort: 9707
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: mesh-direct
+  namespace: media
+spec:
+  host: mesh-direct.media.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/media/sa/cross-seed
+      - spiffe://cluster.local/ns/media/sa/prowlarr
+      - spiffe://cluster.local/ns/media/sa/radarr
+      - spiffe://cluster.local/ns/media/sa/sabnzbd
+      - spiffe://cluster.local/ns/media/sa/sonarr
+      - spiffe://cluster.local/ns/media/sa/unpackerr
 ---
 apiVersion: v1
 kind: Service

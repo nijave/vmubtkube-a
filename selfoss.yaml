@@ -101,6 +101,13 @@ spec:
     app.kubernetes.io/component: selfoss
     app.kubernetes.io/name: selfoss
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: selfoss
+  namespace: default
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -124,7 +131,9 @@ spec:
       labels:
         app.kubernetes.io/component: selfoss
         app.kubernetes.io/name: selfoss
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: selfoss
       securityContext:
         seccompProfile:
           type: RuntimeDefault

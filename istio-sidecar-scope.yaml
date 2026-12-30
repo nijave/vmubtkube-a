@@ -105,6 +105,7 @@ spec:
     - "./mesh-direct.monitoring.svc.cluster.local"
     - "default/mesh-direct.default.svc.cluster.local"
     - "immich/mesh-direct.immich.svc.cluster.local"
+    - "media/mesh-direct.media.svc.cluster.local"
     - "nats/mesh-direct.nats.svc.cluster.local"
     - "projectcontour/mesh-direct.projectcontour.svc.cluster.local"
     - "rustfs/mesh-direct.rustfs.svc.cluster.local"

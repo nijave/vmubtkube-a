@@ -36,7 +36,8 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    The mesh-wide default deny (`istio-system/allow-nothing`) closes a workload
    without one. A workload with no inbound port needs none.
 3. In a namespace with `istio-injection: enabled`, the pod gets a sidecar. In a
-   mixed namespace (`default`, `monitoring`), add the pod label
+   mixed namespace (one without that label, such as `default` or `media`), add
+   the pod label
    `sidecar.istio.io/inject: "true"`, and add the ServiceAccount to
    `meshServiceAccounts` in `istio-sidecar-admission.yaml`. Admission then rejects
    the pod if a chart change drops the label.
@@ -47,6 +48,7 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    Thanos, NATS), add the port to `mesh-direct` in `istio-mesh-direct.yaml`.
    Without it, the client's sidecar passes the connection on without a mesh
    identity, and a policy with principals rejects it.
+   If its DestinationRule has `subjectAltNames`, add the new ServiceAccount.
 6. If a policy names a client in another namespace, add the Service to the scope
    of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
    Do this in both directions if the new workload is also a client. CI fails if an

@@ -82,6 +82,13 @@ spec:
     app.kubernetes.io/component: cross-seed
     app.kubernetes.io/name: cross-seed
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cross-seed
+  namespace: media
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -105,7 +112,9 @@ spec:
       labels:
         app.kubernetes.io/component: cross-seed
         app.kubernetes.io/name: cross-seed
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: cross-seed
       securityContext:
         seccompProfile:
           type: RuntimeDefault
