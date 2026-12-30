@@ -442,6 +442,30 @@ and a yq expression for charts that split the image into `registry:`,
 - Extend `.ci/test/mirror-images-test.sh` first, and dry-run Renovate to confirm
   that updates still work.
 
+## 19. Move Jellyfin into the mesh
+
+Jellyfin has no sidecar yet, so calls from Sonarr, Radarr and Prometheus to it
+are plaintext and no `AuthorizationPolicy` applies. Two things to solve first:
+
+- **BBR**: `istio-require-sidecar` rejects the privileged init container
+  `enable-bbr`. Set the two sysctls in the pod's `securityContext.sysctls`
+  instead. The kubelet must allow them first (`allowedUnsafeSysctls` on the
+  workers: `net.ipv4.tcp_congestion_control`,
+  `net.ipv4.tcp_slow_start_after_idle`), or the pod does not start there. They
+  apply to the whole network namespace, so also to the sidecar, which then holds
+  the connections to the clients.
+- **Client address**: behind the sidecar, Jellyfin sees a loopback address for
+  every client. It then takes remote clients for local ones: "allow remote
+  connections" and the remote bitrate limits, global and per user, no longer
+  apply, and the activity log loses the addresses. Decide if that is acceptable.
+  Excluding 8096 from the sidecar keeps the address, but then the mesh does not
+  protect the port.
+
+The policy needs the same two rules as the arr apps
+(`istio-authorizationpolicy-media.yaml`): Sonarr and Radarr by name, and LAN
+clients without an identity. Measure throughput and CPU for a high-bitrate stream
+through the sidecar.
+
 ## Skipped (deliberately, 2026-07-05)
 
 - **Rendered-manifests pattern** (commit flat rendered YAML to a separate
