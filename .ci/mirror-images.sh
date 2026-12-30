@@ -148,7 +148,10 @@ grep -E '^\+[^+]' "$RAW_DIFF" \
 # changed YAML files (any nesting depth — e.g. Helm valuesObject blocks).
 # Compare old vs new file content and keep only refs that are new or changed,
 # mirroring the "added lines only" behavior of the regex extraction above.
-YQ_REGISTRY_TAG_REFS='[.. | select(tag == "!!map" and has("registry") and has("tag")) | select(.registry | test("^'"$MIRROR_REG"'(/|$)")) | (.registry + ":" + (.tag | tostring))] | .[]'
+# Two layouts: `registry:` holds the complete path, or `registry:` is the bare
+# host and `repository:` holds the path (e.g. the node-exporter chart). A digest
+# behind the tag is cut off, like the regex above does.
+YQ_REGISTRY_TAG_REFS='[.. | select(tag == "!!map" and has("registry") and has("tag")) | ((select(.registry | test("^'"$MIRROR_REG"'/")) | (.registry + ":" + (.tag | tostring))), (select(.registry == "'"$MIRROR_REG"'" and has("repository")) | (.registry + "/" + .repository + ":" + (.tag | tostring)))) | sub("@.*$", "")] | .[]'
 git diff --name-only --diff-filter=d "$BASE_REF"...HEAD -- '*.yaml' | while IFS= read -r f; do
   [ -n "$f" ] || continue
   OLD_YAML=$(mktemp)
