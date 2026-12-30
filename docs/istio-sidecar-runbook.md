@@ -140,6 +140,9 @@ reboot the pod gets a new namespace, and `istio-init` runs again.
 - **The sidecar's own ports**: 15020 (metrics and probes), 15021 (health) and
   15090 (Envoy's own metrics, which Prometheus cannot scrape, see
   [Sidecar metrics](#sidecar-metrics)).
+- **Privileged containers, capabilities such as `NET_ADMIN`, and `hostPath`
+  mounts.** They can change or avoid the iptables rules, and admission does not
+  check them. `istio-require-sidecar` finds mistakes, not hostile pods.
 - **A root process that changes its user to 1337.** The sidecar takes its traffic
   for its own and lets it out without a mesh identity, so a policy with
   principals rejects it. Admission sees only the user in the pod spec.
