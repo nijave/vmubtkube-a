@@ -64,7 +64,7 @@ spec:
           enabled: false
         mongodb:
           enabled: false
-        hyperdx:
+        clickstack:
           # On by default in the chart. It adds a remote-write exporter for a
           # ClickHouse /write handler that this cluster does not configure.
           promql:
