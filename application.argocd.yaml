@@ -23,7 +23,9 @@ spec:
         duration: 5s
         factor: 2
         maxDuration: 3m0s
-      limit: 2
+      # The HPA of argocd-server is Degraded until the metrics of a new pod
+      # arrive, and that fails the sync. Two retries can be too few.
+      limit: 5
   ignoreDifferences:
   - group: ""
     kind: Secret
@@ -40,6 +42,11 @@ spec:
     helm:
       releaseName: argocd
       valuesObject:
+        global:
+          # Istio AuthorizationPolicies replace the chart's NetworkPolicies
+          # (istio-authorizationpolicy-argocd.yaml).
+          networkPolicy:
+            create: false
         applicationSet:
           replicas: 0
         configs:
@@ -195,7 +202,12 @@ spec:
             otlp.insecure: "false"
             controller.resource.health.persist: "true"
             controller.sync.timeout.seconds: "3600"
+        # Sidecars per component, not through global.podLabels: the PreSync hook
+        # Job argocd-redis-secret-init must not need the mesh, so that Argo CD
+        # can still sync itself when the mesh is broken.
         controller:
+          podLabels:
+            sidecar.istio.io/inject: "true"
           metrics:
             enabled: true
             serviceMonitor:
@@ -205,7 +217,16 @@ spec:
           replicas: 1
         dex:
           enabled: false
+        notifications:
+          podLabels:
+            sidecar.istio.io/inject: "true"
         redis:
+          podLabels:
+            sidecar.istio.io/inject: "true"
+          # An identity of its own instead of the ServiceAccount `default`.
+          serviceAccount:
+            create: true
+            name: argocd-redis
           exporter:
             enabled: true
           metrics:
@@ -217,6 +238,8 @@ spec:
         redis-ha:
           enabled: false
         repoServer:
+          podLabels:
+            sidecar.istio.io/inject: "true"
           # Fixed replicas, no HPA. With the chart-default HPA (50% of a 100m
           # request) brief helm renders flapped it 1->5->1 ~12x/day with no
           # queued requests; new pods got almost no traffic (long-lived gRPC
@@ -240,9 +263,14 @@ spec:
                 release: prom
               enabled: true
         server:
+          podLabels:
+            sidecar.istio.io/inject: "true"
           autoscaling:
             enabled: true
             minReplicas: 1
+            # The sidecar uses more than its memory request. With the default of
+            # 50% the idle pod is close to the limit.
+            targetMemoryUtilizationPercentage: 80
           # requests are required for the HPA's memory/cpu utilization metric;
           # without them the HPA reports "missing request for memory" and the
           # argocd app shows Degraded. Sized from observed ~69Mi / <5m usage.
@@ -262,5 +290,8 @@ spec:
                 release: prom
               enabled: true
           service:
+            # Ports 80 and 443 share container port 8080, which serves TLS. With
+            # the default name `http` the sidecar would parse it as HTTP.
+            servicePortHttpName: tcp-http
             annotations:
               external-dns.kubernetes.io/hostname: argocd.k8s.somemissing.info

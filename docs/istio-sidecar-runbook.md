@@ -36,7 +36,8 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    The mesh-wide default deny (`istio-system/allow-nothing`) closes a workload
    without one. A workload with no inbound port needs none.
 3. In a namespace with `istio-injection: enabled`, the pod gets a sidecar. In a
-   mixed namespace (`default`, `monitoring`), add the pod label
+   mixed namespace (one without that label, such as `default` or `media`), add
+   the pod label
    `sidecar.istio.io/inject: "true"`, and add the ServiceAccount to
    `meshServiceAccounts` in `istio-sidecar-admission.yaml`. Admission then rejects
    the pod if a chart change drops the label.
@@ -47,6 +48,7 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    Thanos, NATS), add the port to `mesh-direct` in `istio-mesh-direct.yaml`.
    Without it, the client's sidecar passes the connection on without a mesh
    identity, and a policy with principals rejects it.
+   If its DestinationRule has `subjectAltNames`, add the new ServiceAccount.
 6. If a policy names a client in another namespace, add the Service to the scope
    of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
    Do this in both directions if the new workload is also a client. CI fails if an
@@ -129,6 +131,40 @@ node without other mesh pods.
 `NET_RAW`, but it depends on nothing on the node, and a failure stops the pod.
 The rules are in the pod's network namespace and disappear with it. After a node
 reboot the pod gets a new namespace, and `istio-init` runs again.
+
+### Argo CD cannot start
+
+Argo CD is in the mesh, and it also deploys istiod. If istiod or the injector is
+broken and the Argo CD pods restart, Argo CD cannot repair the mesh. Running pods
+are not affected. To run Argo CD without sidecars for the time of the repair:
+
+```sh
+# 1. Argo CD must not undo the next steps. The root app first.
+for app in vmubtkube-a argocd; do
+  kubectl -n argocd patch application "$app" --type merge \
+    -p '{"spec":{"syncPolicy":{"automated":null}}}'
+done
+# 2. Let the API server accept pods without a sidecar (whole cluster).
+kubectl delete validatingadmissionpolicybinding istio-require-sidecar
+# 3. Remove the sidecars from Argo CD. The injector webhook then ignores the pods.
+for w in deploy/argocd-redis deploy/argocd-repo-server deploy/argocd-server \
+    deploy/argocd-notifications-controller sts/argocd-application-controller; do
+  kubectl -n argocd patch "$w" --type merge -p \
+    '{"spec":{"template":{"metadata":{"labels":{"sidecar.istio.io/inject":null}}}}}'
+done
+# A StatefulSet does not replace a pod that never became ready.
+kubectl -n argocd delete pod argocd-application-controller-0 --ignore-not-found
+```
+
+The policies in `argocd` need no change, because nothing enforces them in a pod
+without a sidecar. Repair istiod in git and sync the `istiod` application. When
+istiod is ready, turn the root app on again. It restores the `argocd`
+application, the binding and the sidecars:
+
+```sh
+kubectl -n argocd patch application vmubtkube-a --type merge \
+  -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+```
 
 ## What the sidecar does not cover
 

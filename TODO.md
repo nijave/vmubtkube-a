@@ -141,8 +141,8 @@ Unscheduled but agreed-relevant; roughly by value:
   principals and destination ports and no Calico `NetworkPolicy`; keep
   `NetworkPolicy` only for unmeshed workloads and egress. To add a workload,
   follow "Add a workload" in `docs/istio-sidecar-runbook.md`.
-  Still-unmeshed namespaces with plaintext/no-auth services include `hyperdx`,
-  `woodpecker`, `monitoring`, and `argocd`; the namespace list and deferred
+  Still-unmeshed namespaces with plaintext/no-auth services include
+  `woodpecker` and `monitoring`; the namespace list and deferred
   follow-ups from the ambient rollout are in `docs/istio-ambient-runbook.md`
   section 10.
 - **Pod Security Standards**: no namespace has PSA labels. Start

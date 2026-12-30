@@ -33,10 +33,16 @@
 # this Service in its scope (istio-sidecar-scope.yaml) and in `exportTo`. Without
 # them the caller is denied, not let through.
 #
+# `subjectAltNames` lists the ServiceAccounts behind a `mesh-direct` with several
+# of them. Without the list, istiod 1.32.2 derives it from the running pods, but
+# does not send the change to connected proxies when a new ServiceAccount
+# appears behind a headless Service. They then reject the certificate of the new
+# pod until they connect to istiod again.
+#
 # The DestinationRules with a wildcard host cover namespaces where every pod
-# has a sidecar: callers in the mesh never fall back to plaintext there. In
-# `default` and `monitoring` other pods have no sidecar, so the hosts are
-# listed one by one.
+# has a sidecar: callers in the mesh never fall back to plaintext there. In the
+# mixed namespaces other pods have no sidecar, so the hosts are listed one by
+# one.
 ---
 apiVersion: v1
 kind: Service
@@ -185,6 +191,51 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct
+  namespace: argocd
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-ctrl-metrics
+    port: 8082
+    targetPort: 8082
+  - name: tcp-srv-metrics
+    port: 8083
+    targetPort: 8083
+  - name: tcp-repo-metrics
+    port: 8084
+    targetPort: 8084
+  - name: tcp-redis-metrics
+    port: 9121
+    targetPort: 9121
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: mesh-direct
+  namespace: argocd
+spec:
+  host: mesh-direct.argocd.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/argocd/sa/argocd-application-controller
+      - spiffe://cluster.local/ns/argocd/sa/argocd-notifications-controller
+      - spiffe://cluster.local/ns/argocd/sa/argocd-redis
+      - spiffe://cluster.local/ns/argocd/sa/argocd-repo-server
+      - spiffe://cluster.local/ns/argocd/sa/argocd-server
 ---
 apiVersion: v1
 kind: Service
