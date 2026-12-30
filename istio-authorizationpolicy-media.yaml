@@ -21,9 +21,8 @@
 # default deny closes them, also the API of cross-seed on 2468, which nothing uses.
 #
 # Without a sidecar: rtorrent and deluge (gluetun sets its own firewall and
-# routes and needs NET_ADMIN), and jellyfin (privileged init container).
-# istio-require-sidecar rejects such pods. Traffic to them is not encrypted by
-# the mesh, and they have no policy.
+# routes), and jellyfin (it would see every client as a loopback address).
+# Traffic to them is not encrypted by the mesh, and they have no policy.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
