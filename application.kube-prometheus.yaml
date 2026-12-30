@@ -384,6 +384,51 @@ spec:
               type: DirectoryOrCreate
               mountPath: /host/textfile
               readOnly: true
+        # HTTPS and authorization on 9100. node-exporter itself listens only on
+          # 127.0.0.1:8100. The certificate is in node-exporter-tls.yaml. The
+          # chart gives Prometheus the permission that the proxy checks.
+          kubeRBACProxy:
+            enabled: true
+            portName: http-metrics
+            image:
+              registry: quay.io
+              repository: brancz/kube-rbac-proxy
+              tag: v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
+            extraArgs:
+              - --allow-paths=/metrics
+            # Without this the proxy ignores tlsSecret and signs its own certificate.
+            tls:
+              enabled: true
+            containerSecurityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+              seccompProfile:
+                type: RuntimeDefault
+            resources:
+              requests:
+                cpu: 5m
+                memory: 32Mi
+              limits:
+                memory: 128Mi
+          tlsSecret:
+            enabled: true
+            secretName: node-exporter-tls
+          prometheus:
+            monitor:
+              scheme: https
+              bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+              tlsConfig:
+                ca:
+                  secret:
+                    name: node-exporter-tls
+                    key: ca.crt
+                serverName: prom-prometheus-node-exporter.monitoring.svc
+              relabelings:
+                # Port 9100 now belongs to the proxy container. Keep the label.
+                - targetLabel: container
+                  replacement: node-exporter
         prometheus:
           service:
             annotations:
