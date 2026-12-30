@@ -406,6 +406,42 @@ annotations/labels, which promtool does not check), `promql/vector_matching`,
   `# renovate:` annotation and add it to the pre-commit hook's tool list next
   to promtool.
 
+## 17. Create Helm chart for shared kube-rbac-proxy setup
+
+`etcd-metrics-proxy.yaml` and `kube-proxy-metrics-proxy.yaml` (PRs #2108 and
+#2109) are near copies: ServiceAccount, `system:auth-delegator` binding,
+Certificate, host-network DaemonSet and ServiceMonitor. Every fix or
+kube-rbac-proxy bump has to land in each file.
+
+- Put the common parts in one local chart. Values per target: name, upstream
+  URL, metrics and health ports, node selector, tolerations, `serverName` and
+  relabelings.
+- Keep the object names and the DaemonSet selectors, so that the switch does not
+  recreate anything. Compare the rendered output with the live manifests first.
+- Make the `EtcdMetricsMissing` alert optional: only etcd has one.
+- node-exporter stays out: its own chart already has `kubeRBACProxy`.
+- Check that Renovate still finds the image in the chart's values, and that the
+  CI mirror step still copies it (item 18).
+
+## 18. Switch OCI image mirror to use comments instead of complicated parsing
+
+`.ci/mirror-images.sh` works out what to copy from several places: the
+`registryAliases`, `packageRules[].registryUrls` and `ignoreDeps` in
+`renovate.json`, the `# renovate:` annotations, a regex over added diff lines,
+and a yq expression for charts that split the image into `registry:`,
+`repository:` and `tag:`. Each new chart layout needs another case.
+
+- Make a comment next to the image the only source: upstream registry, path and
+  tag. Reuse the `# renovate: datasource=docker registryUrl=... depName=...`
+  annotation if possible, so that Renovate and the mirror read the same line.
+- Annotate the mirrored images that have no comment today, then remove the
+  `renovate.json` lookups and the yq parsing.
+- Fail CI on a `registry.apps.nickv.me` image without a comment. Otherwise a
+  forgotten comment only shows up as a failed pull in the cluster.
+- Keep the skip for locally built images (`datasource=custom.*`).
+- Extend `.ci/test/mirror-images-test.sh` first, and dry-run Renovate to confirm
+  that updates still work.
+
 ## Skipped (deliberately, 2026-07-05)
 
 - **Rendered-manifests pattern** (commit flat rendered YAML to a separate
