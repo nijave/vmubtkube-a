@@ -44,6 +44,16 @@ spec:
           secret:
             annotations:
               k8s.somemissing.info/argocd-manage-secret-data: "true"
+        # Scraped over HTTPS through kube-rbac-proxy (etcd-metrics-proxy.yaml,
+        # which also has the ServiceMonitor).
+        kubeEtcd:
+          service:
+            port: 9979
+            targetPort: 9979
+            selector:
+              app.kubernetes.io/name: etcd-metrics-proxy
+          serviceMonitor:
+            enabled: false
         grafana:
           # The chart's built-in dashboard ConfigMaps are disabled; the kube
           # dashboards are committed in kube-prometheus-dashboards.yaml
