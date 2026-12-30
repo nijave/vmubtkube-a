@@ -19,7 +19,8 @@
   - `767d5bd` — `feat(immich): prepare CNPG PostgreSQL 19 upgrade` (Task 1).
   - `7d48d04` — `ci(immich): run PG19 extension drift guard` (Task 2).
   - `9c3b130` — `chore(ci): track pgsty vchord and guard Immich CNPG upgrades` (Task 3).
-  - Runbook + this plan record — `docs(immich): add PG19 upgrade runbook` (Task 4).
+  - `e0c7160` — `docs(immich): add PG19 upgrade runbook` (Task 4).
+- **Draft PR:** [#2137](https://github.com/nijave/vmubtkube-a/pull/2137) (`feat/immich-pg19-upgrade`, draft).
 - **Implementation correction:** the guard also requires the `Database` `vchord` entry to have `ensure: present` (per the design spec); the plan's sample script below has been updated to match. No other command/assertion corrections were needed.
 - **Verification (orchestrator re-run):**
   - `sh .ci/test/immich-extension-versions.sh` — exit 0; all five `ok:` lines (PG major 19, vchord 1.5.0 for PG19, preload, Database vchord, barman serverName `immich-pg19`).
@@ -435,7 +436,9 @@ git add docs/immich-pg19-major-upgrade-runbook.md docs/superpowers/plans/2026-12
 git commit -m "docs(immich): add PG19 upgrade runbook"
 ```
 
-- [ ] **Step 4: Open one draft PR (orchestrator only)**
+- [x] **Step 4: Open one draft PR (orchestrator only)**
+
+Opened as draft PR [#2137](https://github.com/nijave/vmubtkube-a/pull/2137).
 
 Push branch `feat/immich-pg19-upgrade` and open one **draft** PR via `gh pr create --draft`. The PR body must state:
 
