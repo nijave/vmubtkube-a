@@ -1,6 +1,11 @@
 # Rejects a mesh pod that would run outside the mesh. No exception for "just
 # this once": fix the injection instead (docs/istio-sidecar-runbook.md).
 #
+# This policy finds mistakes. It is no protection against a hostile pod: a
+# privileged container, a capability or a hostPath mount can all get around the
+# iptables rules, and nothing here checks them. That is the job of the Pod Security
+# Standards.
+#
 # The injector webhook has failurePolicy Fail, so a pod is not created when
 # istiod is down. This policy covers what the webhook cannot see: a pod that
 # the webhook skips (hostNetwork, `sidecar.istio.io/inject: "false"`, a changed
@@ -147,20 +152,6 @@ spec:
           && c.?securityContext.?runAsGroup.orValue(0) != 1337)
       )
     message: A mesh pod cannot run as UID or GID 1337, the sidecar does not capture that traffic.
-  # All containers share the pod's network namespace. These capabilities can
-  # change the iptables rules or send packets around them. The API server keeps
-  # the spelling, and the container runtime accepts a CAP_ prefix.
-  # Init containers may have them, because some need them for sysctls or a VPN.
-  # This check is for mistakes, not for hostile tenants. An init container must
-  # not change the rules of istio-init: they stay changed after it ends.
-  - expression: >-
-      !variables.inMesh || (object.spec.containers + object.spec.?ephemeralContainers.orValue([])).all(c,
-        !c.?securityContext.?privileged.orValue(false)
-        && !c.?securityContext.?capabilities.?add.orValue([]).exists(cap,
-          cap.upperAscii().replace('CAP_', '') in ['ALL', 'NET_ADMIN', 'NET_RAW', 'SYS_ADMIN']))
-    message: >-
-      An application or debug container in a mesh pod cannot be privileged or add
-      ALL, NET_ADMIN, NET_RAW or SYS_ADMIN: it could bypass the sidecar.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

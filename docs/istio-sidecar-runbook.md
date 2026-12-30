@@ -118,10 +118,6 @@ Without the scope, this was true for the HTTP ports of the whole cluster.
 | `istio-init` cannot set the iptables rules | The pod stays in `Init`, no application container starts |
 | The proxy gets no certificate or configuration | The pod stays in `Init` |
 
-Init containers may be privileged or add these capabilities, for example to set
-sysctls. They must not change the iptables rules of `istio-init`: the change
-stays after the init container ends, and no check reports it.
-
 `istio-require-sidecar` is the ValidatingAdmissionPolicy in
 `istio-sidecar-admission.yaml`. The API server evaluates it itself, so it works
 when istiod is down.
@@ -144,6 +140,9 @@ reboot the pod gets a new namespace, and `istio-init` runs again.
 - **The sidecar's own ports**: 15020 (metrics and probes), 15021 (health) and
   15090 (Envoy's own metrics, which Prometheus cannot scrape, see
   [Sidecar metrics](#sidecar-metrics)).
+- **Privileged containers, capabilities such as `NET_ADMIN`, and `hostPath`
+  mounts.** They can change or avoid the iptables rules, and admission does not
+  check them. `istio-require-sidecar` finds mistakes, not hostile pods.
 - **A root process that changes its user to 1337.** The sidecar takes its traffic
   for its own and lets it out without a mesh identity, so a policy with
   principals rejects it. Admission sees only the user in the pod spec.
