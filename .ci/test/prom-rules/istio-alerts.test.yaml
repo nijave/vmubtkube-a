@@ -292,11 +292,11 @@ tests:
           - exp_labels: {severity: warning, namespace: app, pod: web}
             exp_annotations:
               summary: "Mesh policy keeps denying clients of app/web."
-              description: "The sidecar of app/web denied about 3 requests or connections in 15m. Either an AuthorizationPolicy in app lacks a rule for the client and port, or the client should not connect. The client address and the port are in the log of the pod's istio-proxy container: search for rbac_access_denied. A client without a sidecar has no mesh identity, so a rule with principals cannot match it. See docs/istio-sidecar-runbook.md."
+              description: "The sidecar of app/web denied about 3 requests or connections in 15m. Either an AuthorizationPolicy in app lacks a rule for the client and port, or the client should not connect. The client address and the port are in the log of the pod's istio-proxy container: search for rbac_access_denied. A client without a sidecar, or whose scope in istio-sidecar-scope.yaml lacks the destination, connects without a mesh identity, so a rule with principals cannot match it. See docs/istio-sidecar-runbook.md."
           - exp_labels: {severity: warning, namespace: db, pod: pg}
             exp_annotations:
               summary: "Mesh policy keeps denying clients of db/pg."
-              description: "The sidecar of db/pg denied about 15 requests or connections in 15m. Either an AuthorizationPolicy in db lacks a rule for the client and port, or the client should not connect. The client address and the port are in the log of the pod's istio-proxy container: search for rbac_access_denied. A client without a sidecar has no mesh identity, so a rule with principals cannot match it. See docs/istio-sidecar-runbook.md."
+              description: "The sidecar of db/pg denied about 15 requests or connections in 15m. Either an AuthorizationPolicy in db lacks a rule for the client and port, or the client should not connect. The client address and the port are in the log of the pod's istio-proxy container: search for rbac_access_denied. A client without a sidecar, or whose scope in istio-sidecar-scope.yaml lacks the destination, connects without a mesh identity, so a rule with principals cannot match it. See docs/istio-sidecar-runbook.md."
 
   # A probe, a burst shorter than 5m, and requests that the policy allowed.
   - name: short sidecar denials and allowed requests are quiet

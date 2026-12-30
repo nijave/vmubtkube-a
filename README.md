@@ -49,8 +49,10 @@ CI runs on pull requests only, not on pushes to `main`. It runs
 Helm-source and local-chart Applications including `rustfs-config/`),
 `.ci/validate-pluto.sh` (deprecated-API check), `.ci/validate-prom-selectors.sh`
 and `.ci/validate-prom-rules.sh` (PrometheusRule selectors, promtool syntax and
-unit tests), `.ci/sync-kube-dashboards.sh --check`, the WeKnora drift checks,
-and `.ci/verify-images.sh`. `.ci/mirror-images.sh` copies new images to the
+unit tests), `.ci/validate-sidecar-scope.sh` (callers named in an
+`AuthorizationPolicy` against `istio-sidecar-scope.yaml`),
+`.ci/sync-kube-dashboards.sh --check`, the WeKnora drift checks, and
+`.ci/verify-images.sh`. `.ci/mirror-images.sh` copies new images to the
 private registry. To run the local hooks on each commit:
 
 ```

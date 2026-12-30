@@ -1,8 +1,8 @@
 # Mesh identity for callers that connect to a pod IP.
 #
 # A sidecar adds the caller's identity (mTLS) only to destinations it knows.
-# It knows Service addresses, not bare pod IPs: a connection to a pod IP goes
-# out as plaintext through PassthroughCluster, and every policy with
+# It knows the Services in its scope, not bare pod IPs: a connection to a pod IP
+# goes out as plaintext through PassthroughCluster, and every policy with
 # `principals` rejects it. These callers use pod IPs:
 #
 #   Contour's Envoy     HTTPProxy and ExtensionService upstreams
@@ -29,7 +29,9 @@
 #   - Nothing resolves the Service name. It only configures the proxies.
 #
 # When a policy with `principals` protects a new port and the caller uses the
-# pod IP, add the port here. Without it the caller is denied, not let through.
+# pod IP, add the port here. If the caller is in another namespace, it also needs
+# this Service in its scope (istio-sidecar-scope.yaml) and in `exportTo`. Without
+# them the caller is denied, not let through.
 #
 # The DestinationRules with a wildcard host cover namespaces where every pod
 # has a sidecar: callers in the mesh never fall back to plaintext there. In

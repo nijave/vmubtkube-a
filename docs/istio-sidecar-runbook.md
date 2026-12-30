@@ -47,6 +47,12 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    Thanos, NATS), add the port to `mesh-direct` in `istio-mesh-direct.yaml`.
    Without it, the client's sidecar passes the connection on without a mesh
    identity, and a policy with principals rejects it.
+6. If a policy names a client in another namespace, add the Service to the scope
+   of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
+   Do this in both directions if the new workload is also a client. CI fails if an
+   entry is missing.
+7. If a proxy in the pod forwards the `Host` header of its clients, read
+   [Wrong Host header](#wrong-host-header).
 
 ### Network policy
 
@@ -67,6 +73,38 @@ For traffic between services, use mesh identity and not application TLS or
 credentials, unless the vendor requires them. README.md ("DNS zones and TLS")
 has the rules for names, TLS and authentication of services that clients outside
 the cluster use.
+
+## Sidecar scope
+
+A sidecar knows the Services of its own namespace and the few others in
+`istio-sidecar-scope.yaml`. That file has the rules for an entry. Traffic to all
+other destinations works, but the sidecar passes it on unchanged to the address
+that the client used (`PassthroughCluster`). What it loses:
+
+- **The mesh identity.** A policy with principals denies the connection. A
+  missing entry never opens access.
+- **mTLS.** Services in other namespaces that let everybody in (RustFS, NATS,
+  the OTLP receivers, `weknora-frontend`) have their own TLS. A new one with
+  plain HTTP needs an entry to stay encrypted, as `thanos-query` has.
+- **HTTP retries, and balancing for each request.** The client's connection goes
+  to one pod that kube-proxy selects. Today this affects only the OTLP exports to
+  HyperDX, which has one collector pod.
+- **Metrics for each destination.** The client's sidecar reports
+  `destination_service_name="PassthroughCluster"`. The sidecar of the
+  destination still reports the traffic, but without the client's identity.
+- **`DestinationRules` of the destination.** They have no effect on this client.
+
+Two effects on a change of the scope:
+
+- Running sidecars use the new scope in seconds, without a restart. Open
+  connections to a Service that leaves the scope close once, after about 45
+  seconds. New connections do not fail.
+- The memory goes down only when the pod restarts. Envoy frees the
+  configuration, but the process keeps the pages.
+
+A server that speaks first (MySQL, SMTP, SSH) hangs on a port that a Service in
+the scope declares as HTTP, because the sidecar waits for the client's request.
+Without the scope, this was true for the HTTP ports of the whole cluster.
 
 ## What blocks a pod
 
@@ -191,8 +229,25 @@ kubectl -n <namespace> logs <pod> -c istio-proxy | grep rbac_access_denied
 ```
 
 If the client has a sidecar and the policy names it, the client connected without
-its identity. Check that the port is in `istio-mesh-direct.yaml` and that no
-`DestinationRule` turns mTLS off.
+its identity. A TCP log line shows it near the end: an identity comes with the SNI
+`outbound_.<port>_._.<service>`, and without one there is the application's own
+SNI or `-`. Look for the cause in this order:
+
+1. The destination is not in the client's scope. Then this prints only a header:
+
+   ```sh
+   istioctl proxy-config clusters <client-pod> -n <namespace> --fqdn <service>.<namespace>.svc.cluster.local
+   ```
+
+   Add it to `istio-sidecar-scope.yaml`. The change works without a restart. If
+   the CNPG operator is the client, the status of the `Cluster` is `Instance
+   Status Extraction Error: HTTP communication issue`.
+2. The client uses the pod IP, and the port is not in `istio-mesh-direct.yaml`.
+3. The client sends a wrong `Host` header ([below](#wrong-host-header)).
+4. A `DestinationRule` turns mTLS off.
+
+The alert does not see a client that connects less often than about every 7
+minutes, such as a login or a CronJob. Read the log after a change.
 
 **What a sidecar received from istiod:**
 
@@ -201,6 +256,28 @@ istioctl proxy-status
 istioctl proxy-config listeners <pod> -n <namespace>
 istioctl proxy-config clusters <pod> -n <namespace>
 ```
+
+A sidecar has only what is in its [scope](#sidecar-scope).
+
+### Wrong Host header
+
+On a port that is named `http` or `grpc`, the client's sidecar selects the
+destination by the `Host` header and not by the address. A reverse proxy that
+keeps the public `Host` matches no Service, so its request goes out without an
+identity. If `Host` names another Service on the same port number, the request
+goes to that Service.
+
+The sign is a 403 with a public name in the log of the destination:
+
+```
+"POST /mcp/... HTTP/1.1" 403 - rbac_access_denied_matched_policy[none] ... "weknora.k8s.somemissing.info" ... inbound|8080||
+```
+
+To repair it, either send the Service name as `Host`, or, if the application
+needs the public name, let the proxy use a second Service whose port name starts
+with `tcp-` (`app-mesh` in `weknora/frontend.yaml`). The sidecar then selects by
+address. The scope does not change this: the fault also occurs in one namespace.
+Contour is not affected, because it uses `mesh-direct`.
 
 ## Roll back to ambient
 
