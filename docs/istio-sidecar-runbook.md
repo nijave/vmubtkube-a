@@ -36,7 +36,8 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    The mesh-wide default deny (`istio-system/allow-nothing`) closes a workload
    without one. A workload with no inbound port needs none.
 3. In a namespace with `istio-injection: enabled`, the pod gets a sidecar. In a
-   mixed namespace (`default`, `monitoring`), add the pod label
+   mixed namespace (one without that label, such as `default` or `media`), add
+   the pod label
    `sidecar.istio.io/inject: "true"`, and add the ServiceAccount to
    `meshServiceAccounts` in `istio-sidecar-admission.yaml`. Admission then rejects
    the pod if a chart change drops the label.
@@ -47,6 +48,7 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
    Thanos, NATS), add the port to `mesh-direct` in `istio-mesh-direct.yaml`.
    Without it, the client's sidecar passes the connection on without a mesh
    identity, and a policy with principals rejects it.
+   If its DestinationRule has `subjectAltNames`, add the new ServiceAccount.
 6. If a policy names a client in another namespace, add the Service to the scope
    of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
    Do this in both directions if the new workload is also a client. CI fails if an
@@ -87,8 +89,7 @@ that the client used (`PassthroughCluster`). What it loses:
   the OTLP receivers, `weknora-frontend`) have their own TLS. A new one with
   plain HTTP needs an entry to stay encrypted, as `thanos-query` has.
 - **HTTP retries, and balancing for each request.** The client's connection goes
-  to one pod that kube-proxy selects. Today this affects only the OTLP exports to
-  HyperDX, which has one collector pod.
+  to one pod that kube-proxy selects.
 - **Metrics for each destination.** The client's sidecar reports
   `destination_service_name="PassthroughCluster"`. The sidecar of the
   destination still reports the traffic, but without the client's identity.
@@ -154,6 +155,11 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 - An application sees `127.0.0.6` as the client address, except on excluded
   ports. HTTP requests have the header `x-forwarded-client-cert` with the
   client's identity.
+- Because of that, a source address check in an application does not work, and
+  it can fail open. ClickHouse takes every `127.x.x.x` for localhost, so a user
+  that is limited to localhost accepts every client that the policy lets in. Give
+  each such user a password (`default` in `hyperdx-clickhouse.yaml`). Look for
+  "no login for local addresses" and similar settings before you add a sidecar.
 - Do not set `interceptionMode: TPROXY` to give the application the client's
   address. In Istio 1.32.2 the sidecar can then reuse the source port of a live
   client connection, and requests fail or hang for about 30 seconds

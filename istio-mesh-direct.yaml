@@ -33,10 +33,16 @@
 # this Service in its scope (istio-sidecar-scope.yaml) and in `exportTo`. Without
 # them the caller is denied, not let through.
 #
+# `subjectAltNames` lists the ServiceAccounts behind a `mesh-direct` with several
+# of them. Without the list, istiod 1.32.2 derives it from the running pods, but
+# does not send the change to connected proxies when a new ServiceAccount
+# appears behind a headless Service. They then reject the certificate of the new
+# pod until they connect to istiod again.
+#
 # The DestinationRules with a wildcard host cover namespaces where every pod
-# has a sidecar: callers in the mesh never fall back to plaintext there. In
-# `default` and `monitoring` other pods have no sidecar, so the hosts are
-# listed one by one.
+# has a sidecar: callers in the mesh never fall back to plaintext there. In the
+# mixed namespaces other pods have no sidecar, so the hosts are listed one by
+# one.
 ---
 apiVersion: v1
 kind: Service
@@ -79,6 +85,99 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct
+  namespace: hyperdx
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring,operators"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-keeper-metrics
+    port: 7000
+    targetPort: 7000
+  # Grafana, ClickHouse operator. Both use headless Services, so the pod IP.
+  - name: tcp-clickhouse-http
+    port: 8123
+    targetPort: 8123
+  # Prometheus
+  - name: tcp-otel-metrics
+    port: 8888
+    targetPort: 8888
+  # Prometheus
+  - name: tcp-mongo-metrics
+    port: 9216
+    targetPort: 9216
+  # Prometheus
+  - name: tcp-ch-metrics
+    port: 9363
+    targetPort: 9363
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: mesh-direct
+  namespace: hyperdx
+spec:
+  host: mesh-direct.hyperdx.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse
+      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse-keeper
+      - spiffe://cluster.local/ns/hyperdx/sa/hyperdx-clickstack-app
+      - spiffe://cluster.local/ns/hyperdx/sa/hyperdx-otel-collector
+      - spiffe://cluster.local/ns/hyperdx/sa/mongodb-database
+---
+# The headless Services that the ClickHouse operator creates. Their pods
+# change their ServiceAccount when they get the sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: clickhouse-hyperdx
+  namespace: hyperdx
+spec:
+  host: clickhouse-hyperdx.hyperdx.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: chi-hyperdx-replicated-0-0
+  namespace: hyperdx
+spec:
+  host: chi-hyperdx-replicated-0-0.hyperdx.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: chi-hyperdx-replicated-0-1
+  namespace: hyperdx
+spec:
+  host: chi-hyperdx-replicated-0-1.hyperdx.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse
 ---
 apiVersion: v1
 kind: Service
@@ -222,6 +321,36 @@ spec:
         number: 4222
       tls:
         mode: DISABLE
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct
+  namespace: operators
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-chop-metrics
+    port: 9999
+    targetPort: 9999
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: mesh-direct
+  namespace: operators
+spec:
+  host: mesh-direct.operators.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
 ---
 apiVersion: v1
 kind: Service

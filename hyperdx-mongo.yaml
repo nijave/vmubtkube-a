@@ -74,6 +74,9 @@ spec:
   statefulSet:
     spec:
       template:
+        metadata:
+          labels:
+            sidecar.istio.io/inject: "true"
         spec:
           # MCK renames the operator-generated database service account to
           # `mongodb-kubernetes-appdb` (its chart only creates it in the

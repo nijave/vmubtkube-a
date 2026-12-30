@@ -26,18 +26,13 @@ git in three places on purpose:
 
 ## Why it isn't a meaningful security boundary
 
-The receiver at `hyperdx-otel-collector.hyperdx:4317` is an OTLP receiver
-with no authentication plugin configured. The `authorization:` header is
-sent by clients (the cluster-wide OTel collector and the per-node logs
-daemonset) but nothing on the receiver enforces it. Any pod on the cluster
-network can ship OTLP directly to that endpoint and bypass the key entirely.
+The receiver at `hyperdx-otel-collector.hyperdx:4317` has no authentication
+plugin configured. The `authorization:` header is sent by clients (the
+cluster-wide OTel collector and the per-node logs daemonset) but nothing on the
+receiver enforces it.
 
-So treating the key as a secret would be theater: the real trust boundary
-is the cluster network itself, not the key. If telemetry ingress ever needs
-to be a real boundary, the preferred fix is an OTLP auth extension or
-giving the receiver an Istio sidecar and an `AuthorizationPolicy`
-that limits 4317/4318 to the intended source principals; use a Calico
-`NetworkPolicy` only as a legacy/unmeshed fallback limiting the ports to
-specific source namespaces — at which point the key would become worth
-rotating and pulling out of git. See "Add a workload" in
-`docs/istio-sidecar-runbook.md`.
+The boundary is the Istio sidecar of the receiver.
+`istio-authorizationpolicy-hyperdx.yaml` lets only these two collectors connect
+to 4317, and only the HyperDX app to 4318. A new shipper needs an entry there
+and one in `istio-sidecar-scope.yaml` (see "Add a workload" in
+`docs/istio-sidecar-runbook.md`), not the key.

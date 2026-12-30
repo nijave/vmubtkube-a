@@ -52,7 +52,8 @@ spec:
         'monitoring/prom-grafana',
         'monitoring/prom-kp-alertmanager',
         'monitoring/prom-kp-prometheus',
-        'monitoring/prometheus-ext'
+        'monitoring/prometheus-ext',
+        'operators/clickhouse-operator-altinity-clickhouse-operator'
       ]
   - name: inMesh
     expression: >-

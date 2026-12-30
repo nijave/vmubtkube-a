@@ -36,6 +36,8 @@ spec:
     helm:
       releaseName: clickhouse-operator
       valuesObject:
+        podLabels:
+          sidecar.istio.io/inject: "true"
         crdHook:
           enabled: false
         configs:
