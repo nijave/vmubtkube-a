@@ -147,8 +147,8 @@ spec:
       volumes:
         - name: kube-rbac-proxy-image
           image:
-            # renovate: datasource=docker depName=quay.io/brancz/kube-rbac-proxy
-            reference: quay.io/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
+            # renovate: datasource=docker registryUrl=https://quay.io depName=brancz/kube-rbac-proxy
+            reference: registry.apps.nickv.me/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
             pullPolicy: IfNotPresent
         - name: kube-rbac-proxy-run
           emptyDir: {}
