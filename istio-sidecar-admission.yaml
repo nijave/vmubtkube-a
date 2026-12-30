@@ -49,6 +49,8 @@ spec:
         'cnpg-system/cnpg-manager',
         'default/cnpg-default',
         'default/paseo',
+        'default/selfoss',
+        'default/snappymail',
         'default/vikunja',
         'monitoring/otel-agent-gateway',
         'monitoring/otel-agent-trace-connector',
