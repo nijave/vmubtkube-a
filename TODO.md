@@ -462,6 +462,20 @@ The policy needs the same two rules as the arr apps
 clients without an identity. Measure throughput and CPU for a high-bitrate stream
 through the sidecar.
 
+## 20. Enable unpackerr metrics and scraping once it's on the mesh
+
+PR #2130 turned off unpackerr's HTTP server (`UN_WEBSERVER_LISTEN_ADDR: ""`),
+which also serves `/metrics`. Do this after PR #2111 gives it a sidecar.
+
+- Set the listen address again (`0.0.0.0:5656`) and `UN_WEBSERVER_METRICS`. The
+  same port serves the web UI and the API, so set `UN_WEBSERVER_UI_PASSWORD`
+  from Bitwarden: without it, unpackerr writes a temporary password to its log.
+- A scrape needs an API key with the permission `system:metrics:read`. Create a
+  key with only that role in Bitwarden and give it to unpackerr and Prometheus.
+- Add an `AuthorizationPolicy` that lets only `prom-kp-prometheus` reach 5656, and
+  add the port to `mesh-direct` in `media`, because Prometheus scrapes the pod IP.
+- Add a Service and a ServiceMonitor, then an alert for failed extractions.
+
 ## Skipped (deliberately, 2026-07-05)
 
 - **Rendered-manifests pattern** (commit flat rendered YAML to a separate
