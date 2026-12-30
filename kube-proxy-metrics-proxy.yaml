@@ -93,8 +93,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: kube-rbac-proxy
-          # renovate: datasource=docker depName=quay.io/brancz/kube-rbac-proxy
-          image: quay.io/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
+          # renovate: datasource=docker registryUrl=https://quay.io depName=brancz/kube-rbac-proxy
+          image: registry.apps.nickv.me/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
           args:
             - --secure-listen-address=$(HOST_IP):9103
             - --proxy-endpoints-port=9104
