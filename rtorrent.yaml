@@ -544,7 +544,7 @@ spec:
             memory: 4Gi
             cpu: 2000m
       - name: rtorrent-exporter
-        image: docker.io/aauren/rtorrent-exporter:v1.11.0@sha256:399817340a9be5e7592b79b1f5fb92450c05e9bcb057a00dc3270ca10ac92134
+        image: docker.io/aauren/rtorrent-exporter:v1.12.0@sha256:638ea26bcf63a303c5703a975d7ec005bcacb350cfd730854f9fa8bafcf37f67
         command: ["/rtorrent-exporter"]
         args:
         - --rtorrent.addr=http://127.0.0.1:5000/RPC2
