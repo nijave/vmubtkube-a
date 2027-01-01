@@ -442,6 +442,40 @@ and a yq expression for charts that split the image into `registry:`,
 - Extend `.ci/test/mirror-images-test.sh` first, and dry-run Renovate to confirm
   that updates still work.
 
+## 19. Move Jellyfin into the mesh
+
+Jellyfin has no sidecar yet, so calls from Sonarr, Radarr and Prometheus to it
+are plaintext and no `AuthorizationPolicy` applies. The privileged init container
+`enable-bbr` is no obstacle: `istio-require-sidecar` does not check privileges.
+Its sysctls apply to the whole network namespace, so also to the sidecar, which
+then holds the connections to the clients. One thing to solve first:
+
+- **Client address**: behind the sidecar, Jellyfin sees a loopback address for
+  every client. It then takes remote clients for local ones: "allow remote
+  connections" and the remote bitrate limits, global and per user, no longer
+  apply, and the activity log loses the addresses. Decide if that is acceptable.
+  Excluding 8096 from the sidecar keeps the address, but then the mesh does not
+  protect the port.
+
+The policy needs the same two rules as the arr apps
+(`istio-authorizationpolicy-media.yaml`): Sonarr and Radarr by name, and LAN
+clients without an identity. Measure throughput and CPU for a high-bitrate stream
+through the sidecar.
+
+## 20. Enable unpackerr metrics and scraping once it's on the mesh
+
+PR #2130 turned off unpackerr's HTTP server (`UN_WEBSERVER_LISTEN_ADDR: ""`),
+which also serves `/metrics`. Do this after PR #2111 gives it a sidecar.
+
+- Set the listen address again (`0.0.0.0:5656`) and `UN_WEBSERVER_METRICS`. The
+  same port serves the web UI and the API, so set `UN_WEBSERVER_UI_PASSWORD`
+  from Bitwarden: without it, unpackerr writes a temporary password to its log.
+- A scrape needs an API key with the permission `system:metrics:read`. Create a
+  key with only that role in Bitwarden and give it to unpackerr and Prometheus.
+- Add an `AuthorizationPolicy` that lets only `prom-kp-prometheus` reach 5656, and
+  add the port to `mesh-direct` in `media`, because Prometheus scrapes the pod IP.
+- Add a Service and a ServiceMonitor, then an alert for failed extractions.
+
 ## Skipped (deliberately, 2026-07-05)
 
 - **Rendered-manifests pattern** (commit flat rendered YAML to a separate
