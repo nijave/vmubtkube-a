@@ -12,3 +12,8 @@ When a mesh workload starts to call a mesh workload in another namespace whose
 `AuthorizationPolicy` names principals, add the destination to
 `istio-sidecar-scope.yaml`. Without the entry the call is denied. See
 "Sidecar scope" in `docs/istio-sidecar-runbook.md`.
+
+Always do implementation and docs work in a separate git worktree created off
+`main` (for example under `.worktrees/<branch>`), not in the main checkout.
+Concurrent writing sub-agents need separate worktrees; read-only ones can share
+a tree.
