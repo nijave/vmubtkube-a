@@ -476,6 +476,43 @@ which also serves `/metrics`. Do this after PR #2111 gives it a sidecar.
   add the port to `mesh-direct` in `media`, because Prometheus scrapes the pod IP.
 - Add a Service and a ServiceMonitor, then an alert for failed extractions.
 
+## 21. Unpin `aminueza/minio` from 3.38.x once the RustFS fix ships (from the 2026-12-24 sleep-store backup work)
+
+The OpenTofu `aminueza/minio` provider is pinned to `~> 3.38.6` (madmin-go v3)
+in `rustfs-config/tofu/main.tf` and `rustfs-config/tofu-vmubthh01/main.tf`
+(PR #1974, `abcb135`), and `renovate.json` holds it there with
+`allowedVersions: "/^3\.38\./"` on `aminueza/minio`, so Renovate proposes no
+bump until that rule is gone. 3.39+ (madmin-go v4) serializes an `insecureTLS`
+bool on replication remote targets; RustFS 1.1.0's `RemoteTargetRequest` has
+`#[serde(deny_unknown_fields)]` and only knows `skipTlsVerify`, so
+`set-remote-target` fails with `unknown field 'insecureTLS'`
+(rustfs/rustfs#10932). The pin is described in `rustfs-config/README.md`
+(`## The bucket list`, entry `minio_s3_bucket.managed`) and in the comment on
+`main.tf`.
+
+rustfs/rustfs#10948 (merged 2026-12-30) accepts `insecureTLS` as an alias for
+`skipTlsVerify`, emits it on `list-remote-targets` readback, and handles
+madmin-go v4's `?update=true&tls=true` flag. No tag contains it yet: the latest
+release is 1.1.0 (2026-12-18), which is what `application.rustfs.yaml`
+(`targetRevision`) and all four pods run. `vmubthh01` runs `rustfs:latest`
+under podman auto-update, so it picks the fix up on its own.
+
+When a RustFS release after 1.1.0 lands:
+
+- Bump `targetRevision` in `application.rustfs.yaml` (and the
+  `rustfs/rustfs:1.1.0` pin in `woodpecker/rustfs.woodpecker.yaml`), let the
+  replication targets round-trip against the new version, and confirm the
+  `rustfs-config-reconcile` and `rustfs-vmubthh01-config-reconcile` Jobs still
+  run `Complete`.
+- Remove the `aminueza/minio` `allowedVersions` rule in `renovate.json`, the
+  `~> 3.38.6` pins with their comments in both `tofu/main.tf` files, and the
+  pin paragraph in `rustfs-config/README.md`.
+- Re-run `tofu init -upgrade` in `rustfs-config/tofu/` and
+  `rustfs-config/tofu-vmubthh01/` to move the lockfiles off 3.38.x, then check
+  that `tofu plan` is a no-op against both stores.
+- `docs/superpowers/specs/2026-12-04-rustfs-vmubthh01-config-design.md` still
+  names `~> 3.48.0`; it predates the pin and is stale either way.
+
 ## Skipped (deliberately, 2026-07-05)
 
 - **Rendered-manifests pattern** (commit flat rendered YAML to a separate
