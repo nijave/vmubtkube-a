@@ -55,7 +55,7 @@ spec:
               type: RuntimeDefault
           # Istio sidecar; the dedicated SA is the mesh identity that the
           # AuthorizationPolicies name. The chart's SA creation
-          # is disabled because the SA is defined in vikunja.yaml. Token
+          # is disabled because the SA is in additionalObjects below. Token
           # projection is off: nothing in the container calls the API. The
           # bootstrap hook Job in additionalObjects below also has a sidecar
           # (same SA `vikunja`, labelled
@@ -168,15 +168,60 @@ spec:
                 secretKeyRef:
                   name: vikunja-federation
                   key: service-secret
-        # One-time (idempotent) bootstrap of the initial user, rendered through
-        # the chart's additionalObjects hook so it stays inside this Application.
-        # The official vikunja image is FROM scratch (no shell), so an
-        # initContainer copies a static (uclibc) busybox into a shared volume and
-        # the main container runs the vikunja CLI under it to check-then-create.
-        # The CLI talks to Postgres directly, so this needs neither the running
-        # server nor the API. Admin is intentionally not set: instance-admin is a
-        # no-op without a Vikunja Pro license (and the set-admin CLI refuses).
+        # Extra objects that stay inside this Application.
         additionalObjects:
+          # Dedicated ServiceAccount for the Vikunja Deployment and bootstrap hook
+          # Job so the mesh gives them a distinct workload identity
+          # (spiffe://cluster.local/ns/default/sa/vikunja) that the
+          # AuthorizationPolicies allowlist.
+          - apiVersion: v1
+            kind: ServiceAccount
+            metadata:
+              name: vikunja
+              namespace: default
+          # Vikunja's ClusterIP is LAN-routable (Calico advertises the Service
+          # CIDR) and serves plain HTTP, which bypasses Contour's mTLS and the
+          # python-envoy-authz check. Only Contour's Envoy (the HTTPProxy
+          # upstream) and python-envoy-authz (federation and refresh calls to
+          # vikunja.default.svc) need to reach it. Vikunja has no NetworkPolicy
+          # on purpose: this AuthorizationPolicy is the only ingress policy for
+          # the workload, and its sidecar rejects clients without a mesh
+          # identity and any principal not listed in the rules below.
+          - apiVersion: security.istio.io/v1
+            kind: AuthorizationPolicy
+            metadata:
+              name: vikunja-allow
+              namespace: default
+            spec:
+              selector:
+                matchLabels:
+                  app.kubernetes.io/name: vikunja
+                  app.kubernetes.io/instance: vikunja
+              action: ALLOW
+              rules:
+              - from:
+                - source:
+                    principals:
+                    - cluster.local/ns/projectcontour/sa/envoy
+                to:
+                - operation:
+                    ports: ["3456"]
+              - from:
+                - source:
+                    principals:
+                    - cluster.local/ns/projectcontour/sa/python-envoy-authz
+                to:
+                - operation:
+                    ports: ["3456"]
+          # One-time (idempotent) bootstrap of the initial user, rendered through
+          # the chart's additionalObjects hook so it stays inside this Application.
+          # The official vikunja image is FROM scratch (no shell), so an
+          # initContainer copies a static (uclibc) busybox into a shared volume and
+          # the main container runs the vikunja CLI under it to check-then-create.
+          # The CLI talks to Postgres directly, so this needs neither the running
+          # server nor the API. Admin is intentionally not set: instance-admin is a
+          # no-op without a Vikunja Pro license (and the set-admin CLI refuses).
+          #
           # Random password for the bootstrap user. mittwald secret-generator
           # fills data.password once and never rotates it. Retrieve with:
           #   kubectl -n default get secret vikunja-bootstrap-nick \

@@ -414,7 +414,7 @@ principal-only / design-rule-2 rules; the complete rule matrix is in section
 | `AuthorizationPolicy/vikunja-allow` | `default` | `app.kubernetes.io/name: vikunja`, `app.kubernetes.io/instance: vikunja` | `ALLOW` | Port `3456` only: principals `cluster.local/ns/projectcontour/sa/envoy` and `cluster.local/ns/projectcontour/sa/python-envoy-authz` |
 | `AuthorizationPolicy/python-envoy-authz-allow` | `projectcontour` | `app: python-envoy-authz` | `ALLOW` | Port `5000`: principal `cluster.local/ns/projectcontour/sa/envoy`; port `5001`: principal `cluster.local/ns/default/sa/vikunja` |
 
-Files: `istio-authorizationpolicy-vikunja.yaml` (PR 6) and
+Files: `application.vikunja.yaml` (PR 6, `additionalObjects`) and
 `istio-authorizationpolicy-python-envoy-authz.yaml` (PR 4, inert until PR 5
 enrolled authz).
 
