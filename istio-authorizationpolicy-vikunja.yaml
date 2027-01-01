@@ -10,6 +10,11 @@ kind: AuthorizationPolicy
 metadata:
   name: vikunja-allow
   namespace: default
+  annotations:
+    # This object moves to the Argo CD app `vikunja`. Without this option, the
+    # root app can prune it before that app adopts it, and the mesh-wide default
+    # deny then closes Vikunja. Argo CD reads the option from the live object.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   selector:
     matchLabels:

@@ -146,3 +146,8 @@ kind: ServiceAccount
 metadata:
   name: vikunja
   namespace: default
+  annotations:
+    # This object moves to the Argo CD app `vikunja`. The root app must not prune
+    # it before that app adopts it: without the ServiceAccount, no Vikunja pod
+    # can start.
+    argocd.argoproj.io/sync-options: Prune=false
