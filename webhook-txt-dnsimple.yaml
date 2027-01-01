@@ -79,20 +79,12 @@ metadata:
     app.kubernetes.io/name: webhook-txt-dnsimple
 data:
   gunicorn.conf.py: |
-    import logging
-
     bind = ":8443"
     certfile = "/tls/tls.crt"
     keyfile = "/tls/tls.key"
     accesslog = "-"
     # Its socket needs a writable home directory, and nothing uses it.
     control_socket_disable = True
-
-
-    def post_worker_init(worker):
-        # At INFO the application logs the first characters of the password of
-        # each request. The access log has the user, the name and the status.
-        logging.getLogger("webhook-txt-dnsimple").setLevel(logging.WARNING)
 ---
 apiVersion: v1
 kind: Service
