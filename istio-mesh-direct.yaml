@@ -74,6 +74,11 @@ spec:
   - name: tcp-snappymail
     port: 8888
     targetPort: 8888
+  # No caller. A mesh pod that connects here gets an identity, and the policy of
+  # webhook-txt-dnsimple denies it.
+  - name: tcp-webhook-txt
+    port: 8443
+    targetPort: 8443
   # CNPG operator, other instances
   - name: tcp-cnpg-status
     port: 8000
@@ -99,6 +104,7 @@ spec:
       - spiffe://cluster.local/ns/default/sa/selfoss
       - spiffe://cluster.local/ns/default/sa/snappymail
       - spiffe://cluster.local/ns/default/sa/vikunja
+      - spiffe://cluster.local/ns/default/sa/webhook-txt-dnsimple
 ---
 apiVersion: v1
 kind: Service
