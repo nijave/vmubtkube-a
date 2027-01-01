@@ -115,7 +115,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
       - name: mumble
-        image: mumblevoip/mumble-server:v1.6.1001
+        image: mumblevoip/mumble-server:v1.6.1069
         command:
         - /entrypoint.sh
         args:
