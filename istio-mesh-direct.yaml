@@ -40,9 +40,9 @@
 # pod until they connect to istiod again.
 #
 # The DestinationRules with a wildcard host cover namespaces where every pod
-# has a sidecar: callers in the mesh never fall back to plaintext there. In
-# `default` and `monitoring` other pods have no sidecar, so the hosts are
-# listed one by one.
+# has a sidecar: callers in the mesh never fall back to plaintext there. In the
+# mixed namespaces other pods have no sidecar, so the hosts are listed one by
+# one.
 ---
 apiVersion: v1
 kind: Service
@@ -145,6 +145,62 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct
+  namespace: media
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-exportarr
+    port: 9707
+    targetPort: 9707
+  # Web UIs. Their policies let in clients without an identity, so a mesh pod that
+  # connects to the pod IP must keep its own, or it gets in as a LAN client.
+  - name: tcp-radarr
+    port: 7878
+    targetPort: 7878
+  - name: tcp-sabnzbd
+    port: 8080
+    targetPort: 8080
+  - name: tcp-sonarr
+    port: 8989
+    targetPort: 8989
+  - name: tcp-prowlarr
+    port: 9696
+    targetPort: 9696
+  - name: tcp-sonarr-https
+    port: 9898
+    targetPort: 9898
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: mesh-direct
+  namespace: media
+spec:
+  host: mesh-direct.media.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/media/sa/bgutil-provider
+      - spiffe://cluster.local/ns/media/sa/cross-seed
+      - spiffe://cluster.local/ns/media/sa/prowlarr
+      - spiffe://cluster.local/ns/media/sa/radarr
+      - spiffe://cluster.local/ns/media/sa/sabnzbd
+      - spiffe://cluster.local/ns/media/sa/sonarr
+      - spiffe://cluster.local/ns/media/sa/unpackerr
+      - spiffe://cluster.local/ns/media/sa/yt-dlp
 ---
 apiVersion: v1
 kind: Service

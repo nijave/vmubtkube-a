@@ -85,6 +85,13 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: unpackerr
+  namespace: media
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -108,7 +115,9 @@ spec:
       labels:
         app.kubernetes.io/component: unpackerr
         app.kubernetes.io/name: arr
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: unpackerr
       securityContext:
         seccompProfile:
           type: RuntimeDefault
