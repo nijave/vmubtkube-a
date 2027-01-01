@@ -2,11 +2,10 @@
 # imap.somemissing.info). Each credential can change one TXT name, so mail01
 # needs no DNSimple API token, which could change every zone of the account.
 #
-#   POST/DELETE https://webhook-txt-dnsimple.k8s.somemissing.info/txt/<name>
+#   POST/DELETE https://webhooks.apps.somemissing.info/<prefix>/txt/<name>
 #   HTTP basic auth: the user is the TXT name, the password is its token.
 #
-# LAN only. The Service IP is routed to the LAN and the VPNs, and the name exists
-# only in the internal k8s.somemissing.info zone. Do not add an HTTPProxy for it.
+# proxy_webhooks.yaml has the route with its prefix, and limits it to the LAN.
 #
 # The application reads the zone name from public DNS and then uses the DNSimple
 # API. It stops working when somemissing.info moves to Route53.
@@ -52,23 +51,6 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
 ---
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: webhook-txt-dnsimple-k8s-somemissing-info-cert
-  namespace: default
-  labels:
-    app.kubernetes.io/component: webhook-txt-dnsimple
-    app.kubernetes.io/name: webhook-txt-dnsimple
-spec:
-  secretName: webhook-txt-dnsimple-k8s-somemissing-info-tls
-  issuerRef:
-    name: cert-manager-webhook-dnsimple-production
-    kind: ClusterIssuer
-  commonName: &cn webhook-txt-dnsimple.k8s.somemissing.info
-  dnsNames:
-    - *cn
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -79,9 +61,7 @@ metadata:
     app.kubernetes.io/name: webhook-txt-dnsimple
 data:
   gunicorn.conf.py: |
-    bind = ":8443"
-    certfile = "/tls/tls.crt"
-    keyfile = "/tls/tls.key"
+    bind = ":8080"
     accesslog = "-"
     # Its socket needs a writable home directory, and nothing uses it.
     control_socket_disable = True
@@ -91,17 +71,15 @@ kind: Service
 metadata:
   name: webhook-txt-dnsimple
   namespace: default
-  annotations:
-    external-dns.kubernetes.io/hostname: webhook-txt-dnsimple.k8s.somemissing.info
   labels:
     app.kubernetes.io/component: webhook-txt-dnsimple
     app.kubernetes.io/name: webhook-txt-dnsimple
 spec:
   type: ClusterIP
   ports:
-  - name: https
-    port: 443
-    targetPort: https
+  - name: http
+    port: 80
+    targetPort: http
     protocol: TCP
   selector:
     app.kubernetes.io/component: webhook-txt-dnsimple
@@ -117,9 +95,6 @@ metadata:
     app.kubernetes.io/name: webhook-txt-dnsimple
 automountServiceAccountToken: false
 ---
-# Only clients without a mesh identity: mail01 has none, and no mesh workload
-# needs this. A mesh pod of a namespace without this Service in its scope also
-# looks like a LAN client here; the tokens keep it out.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -137,10 +112,11 @@ spec:
   rules:
   - from:
     - source:
-        notPrincipals: ["*"]
+        principals:
+        - cluster.local/ns/projectcontour/sa/envoy
     to:
     - operation:
-        ports: ["8443"]
+        ports: ["8080"]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -151,7 +127,6 @@ metadata:
     app.kubernetes.io/component: webhook-txt-dnsimple
     app.kubernetes.io/name: webhook-txt-dnsimple
   annotations:
-    # Also restarts the pod for a renewed certificate.
     reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
@@ -190,8 +165,8 @@ spec:
             drop:
             - ALL
         ports:
-        - name: https
-          containerPort: 8443
+        - name: http
+          containerPort: 8080
           protocol: TCP
         envFrom:
         - secretRef:
@@ -219,13 +194,13 @@ spec:
         # The application has no health endpoint.
         readinessProbe:
           tcpSocket:
-            port: https
+            port: http
           initialDelaySeconds: 2
           periodSeconds: 5
           failureThreshold: 3
         livenessProbe:
           tcpSocket:
-            port: https
+            port: http
           initialDelaySeconds: 5
           periodSeconds: 20
           failureThreshold: 3
@@ -240,18 +215,11 @@ spec:
         - name: config
           mountPath: /config
           readOnly: true
-        - name: tls
-          mountPath: /tls
-          readOnly: true
         - name: tmp
           mountPath: /tmp
       volumes:
       - name: config
         configMap:
           name: webhook-txt-dnsimple-gunicorn
-      - name: tls
-        secret:
-          secretName: webhook-txt-dnsimple-k8s-somemissing-info-tls
-          defaultMode: 0440
       - name: tmp
         emptyDir: {}
