@@ -343,7 +343,7 @@ spec:
             defaultMode: 0444
             sources:
               - configMap:
-                  name: authz-standard-v1
+                  name: authz-standard
                   optional: false
                   items:
                     - key: standard.yaml

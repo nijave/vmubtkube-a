@@ -283,27 +283,27 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: mail-apps-somemissing-info-cert
+  name: webmail-apps-somemissing-info-cert
   namespace: default
 spec:
-  secretName: mail-apps-somemissing-info-tls
+  secretName: webmail-apps-somemissing-info-tls
   issuerRef:
     name: cert-manager-webhook-dnsimple-production
     kind: ClusterIssuer
-  commonName: &cn mail.apps.somemissing.info
+  commonName: &cn webmail.apps.somemissing.info
   dnsNames:
     - *cn
 ---
 apiVersion: projectcontour.io/v1
 kind: HTTPProxy
 metadata:
-  name: mail-apps-somemissing-info
+  name: webmail-apps-somemissing-info
   namespace: default
 spec:
   virtualhost:
-    fqdn: mail.apps.somemissing.info
+    fqdn: webmail.apps.somemissing.info
     tls:
-      secretName: mail-apps-somemissing-info-tls
+      secretName: webmail-apps-somemissing-info-tls
       clientValidation:
         caSecret: ca-ha-homelab-somemissing-info-tls
         crlSecret: projectcontour/pki-crl
