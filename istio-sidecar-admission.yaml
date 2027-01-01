@@ -52,6 +52,7 @@ spec:
         'default/selfoss',
         'default/snappymail',
         'default/vikunja',
+        'default/webhook-txt-dnsimple',
         'media/bgutil-provider',
         'media/cross-seed',
         'media/prowlarr',

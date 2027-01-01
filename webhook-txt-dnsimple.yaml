@@ -1,0 +1,225 @@
+# DNS-01 webhook for the certbot on mail01 (smtp.somemissing.info and
+# imap.somemissing.info). Each credential can change one TXT name, so mail01
+# needs no DNSimple API token, which could change every zone of the account.
+#
+#   POST/DELETE https://webhooks.apps.somemissing.info/<prefix>/txt/<name>
+#   HTTP basic auth: the user is the TXT name, the password is its token.
+#
+# proxy_webhooks.yaml has the route with its prefix, and limits it to the LAN.
+#
+# The application reads the zone name from public DNS and then uses the DNSimple
+# API. It stops working when somemissing.info moves to Route53.
+---
+# One token for each TXT name. mail01 has copies: after a new token, run the
+# mail01 playbook again. Hex, because the values go into JSON below.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: webhook-txt-dnsimple-tokens
+  namespace: default
+  labels:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+  annotations:
+    secret-generator.v1.mittwald.de/autogenerate: smtp,imap
+    secret-generator.v1.mittwald.de/encoding: hex
+    secret-generator.v1.mittwald.de/length: "48"
+type: Opaque
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: webhook-txt-dnsimple-api-key
+  namespace: default
+  labels:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+spec:
+  refreshInterval: 300s
+  secretStoreRef:
+    name: default
+    kind: ClusterSecretStore
+  target:
+    name: webhook-txt-dnsimple-api-key
+  data:
+  - secretKey: DNSIMPLE_API_KEY
+    remoteRef:
+      # The same DNSimple token as webhook-dyn-dnsimple. For a token of its own,
+      # create another Bitwarden item and change this key.
+      key: webhook-dyn-dnsimple-api-key
+      conversionStrategy: Default
+      decodingStrategy: None
+      metadataPolicy: None
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: webhook-txt-dnsimple-gunicorn
+  namespace: default
+  labels:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+data:
+  gunicorn.conf.py: |
+    bind = ":8080"
+    accesslog = "-"
+    # Its socket needs a writable home directory, and nothing uses it.
+    control_socket_disable = True
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webhook-txt-dnsimple
+  namespace: default
+  labels:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    protocol: TCP
+  selector:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: webhook-txt-dnsimple
+  namespace: default
+  labels:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+automountServiceAccountToken: false
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: webhook-txt-dnsimple-allow
+  namespace: default
+  labels:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: webhook-txt-dnsimple
+      app.kubernetes.io/name: webhook-txt-dnsimple
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/projectcontour/sa/envoy
+    to:
+    - operation:
+        ports: ["8080"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webhook-txt-dnsimple
+  namespace: default
+  labels:
+    app.kubernetes.io/component: webhook-txt-dnsimple
+    app.kubernetes.io/name: webhook-txt-dnsimple
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: webhook-txt-dnsimple
+      app.kubernetes.io/name: webhook-txt-dnsimple
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: webhook-txt-dnsimple
+        app.kubernetes.io/name: webhook-txt-dnsimple
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: webhook-txt-dnsimple
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+      - name: webhook-txt-dnsimple
+        # renovate: datasource=docker registryUrl=https://ghcr.io depName=nijave/webhook-txt-dnsimple
+        image: registry.apps.nickv.me/nijave/webhook-txt-dnsimple:latest@sha256:bd3442091971ce9a8ff380e0cdd6b396dbf683aa407b1981c8512c70b8b0f366
+        imagePullPolicy: IfNotPresent
+        # Not the run.sh of the image: its shell does not pass on SIGTERM.
+        command: ["gunicorn", "--config=/config/gunicorn.conf.py", "app:app"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        - name: http
+          containerPort: 8080
+          protocol: TCP
+        envFrom:
+        - secretRef:
+            name: webhook-txt-dnsimple-api-key
+        env:
+        # Before AUTHENTICATION, which uses them.
+        - name: TOKEN_SMTP
+          valueFrom:
+            secretKeyRef:
+              name: webhook-txt-dnsimple-tokens
+              key: smtp
+        - name: TOKEN_IMAP
+          valueFrom:
+            secretKeyRef:
+              name: webhook-txt-dnsimple-tokens
+              key: imap
+        - name: AUTHENTICATION
+          value: >-
+            {"_acme-challenge.smtp.somemissing.info": "$(TOKEN_SMTP)",
+            "_acme-challenge.imap.somemissing.info": "$(TOKEN_IMAP)"}
+        - name: DNSIMPLE_ACCOUNT_ID
+          value: "70692"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        # The application has no health endpoint.
+        readinessProbe:
+          tcpSocket:
+            port: http
+          initialDelaySeconds: 2
+          periodSeconds: 5
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 20
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: config
+        configMap:
+          name: webhook-txt-dnsimple-gunicorn
+      - name: tmp
+        emptyDir: {}
