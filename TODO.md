@@ -513,6 +513,51 @@ When a RustFS release after 1.1.0 lands:
 - `docs/superpowers/specs/2026-12-04-rustfs-vmubthh01-config-design.md` still
   names `~> 3.48.0`; it predates the pin and is stale either way.
 
+## 22. SABnzbd login/password using mittwald to generate, if possible
+
+The SABnzbd web UI has no login, so everybody on the LAN can use it. The API key
+protects only the API.
+
+- Generate the password in a Secret with the annotation
+  `secret-generator.v1.mittwald.de/autogenerate: password`, as `rtorrent.yaml`
+  and `searxng.yaml` do.
+- SABnzbd reads `username` and `password` from `sabnzbd.ini` on the
+  `sabnzbd-data` volume and rewrites that file itself. Check if the image can take
+  them from the environment. If not, write them into the file with an init
+  container before SABnzbd starts, and leave the other settings alone.
+- Mittwald generates the password once. To rotate it, regenerate the Secret and
+  restart the pod, so that the init container writes the new value.
+- Sonarr, Radarr and Prowlarr use the API key. Confirm that they still work after
+  the change.
+- The liveness and readiness probes request `/`. Check what it returns with a login.
+- Update the comment in `istio-authorizationpolicy-media.yaml` that says the UI is
+  open.
+
+## 23. Combine per-type manifests into per-application files
+
+Resources of one application are spread over files by type, such as
+`istio-authorizationpolicy-<app>.yaml`. Put AuthorizationPolicies, HTTPProxies,
+Certificates, ExternalSecrets, backups and similar resources next to the
+application that they belong to, and in the same Argo CD app. PRs #2162 and #2163
+do this for the mesh objects of SnappyMail and Vikunja.
+
+- **Plain manifests:** one multi-document file per application. An application that
+  the root app deploys stays in the root app, so only the file changes.
+- **Helm or Kustomize:** put the supporting manifests in the same chart or
+  kustomization (`additionalObjects`, `extraObjects`, or a `resources` entry), so
+  that the application's own Argo CD app deploys them.
+- **Moving an object to another Argo CD app takes two merges.** First add
+  `argocd.argoproj.io/sync-options: Prune=false` to the live object, then move it.
+  Otherwise the root app can delete it before the other app adopts it. Without
+  its AuthorizationPolicy, the default deny closes the application.
+- Split `istio-authorizationpolicy-media.yaml` into the files of the applications.
+  Keep the overview of who calls whom in one place.
+- Resources that cover several applications stay shared: the mesh-wide default
+  deny, `istio-sidecar-admission.yaml`, `istio-sidecar-scope.yaml` and
+  `istio-mesh-direct.yaml`.
+- Compare the rendered objects before and after each move. Only the Argo CD
+  tracking metadata may change.
+
 ## Skipped (deliberately, 2026-07-05)
 
 - **Rendered-manifests pattern** (commit flat rendered YAML to a separate
