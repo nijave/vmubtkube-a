@@ -60,7 +60,7 @@ data:
             "y": 1
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "showLegend": false
@@ -109,7 +109,7 @@ data:
             "y": 1
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "showLegend": false
@@ -180,7 +180,7 @@ data:
             "y": 9
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "showLegend": false
@@ -239,7 +239,7 @@ data:
             "y": 9
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "showLegend": false
@@ -503,7 +503,7 @@ data:
             "y": 2
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -539,7 +539,7 @@ data:
             "y": 2
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -583,7 +583,7 @@ data:
             "y": 9
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -671,7 +671,7 @@ data:
             "y": 9
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -715,7 +715,7 @@ data:
             "y": 9
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -758,7 +758,7 @@ data:
             "y": 9
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -802,7 +802,7 @@ data:
             "y": 16
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -890,7 +890,7 @@ data:
             "y": 16
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -934,7 +934,7 @@ data:
             "y": 16
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -977,7 +977,7 @@ data:
             "y": 16
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1020,7 +1020,7 @@ data:
             "y": 23
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1063,7 +1063,7 @@ data:
             "y": 23
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1106,7 +1106,7 @@ data:
             "y": 30
           },
           "id": 14,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1151,7 +1151,7 @@ data:
             "y": 37
           },
           "id": 15,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1194,7 +1194,7 @@ data:
             "y": 37
           },
           "id": 16,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1236,7 +1236,7 @@ data:
             "y": 37
           },
           "id": 17,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1433,7 +1433,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1479,7 +1479,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1715,7 +1715,7 @@ data:
             "y": 18
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1761,7 +1761,7 @@ data:
             "y": 18
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1807,7 +1807,7 @@ data:
             "y": 27
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1853,7 +1853,7 @@ data:
             "y": 27
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1899,7 +1899,7 @@ data:
             "y": 36
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1945,7 +1945,7 @@ data:
             "y": 36
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -1991,7 +1991,7 @@ data:
             "y": 45
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2037,7 +2037,7 @@ data:
             "y": 45
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2083,7 +2083,7 @@ data:
             "y": 54
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2129,7 +2129,7 @@ data:
             "y": 54
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2311,7 +2311,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -2351,7 +2351,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2402,7 +2402,7 @@ data:
             "y": 7
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2453,7 +2453,7 @@ data:
             "y": 14
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2504,7 +2504,7 @@ data:
             "y": 21
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2579,7 +2579,7 @@ data:
             "y": 21
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2630,7 +2630,7 @@ data:
             "y": 28
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2681,7 +2681,7 @@ data:
             "y": 35
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2732,7 +2732,7 @@ data:
             "y": 35
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2783,7 +2783,7 @@ data:
             "y": 35
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -2981,7 +2981,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "sum(etcd_server_has_leader{job=~\".*etcd.*\", job=\"$cluster\"})",
+              "expr": "sum(etcd_server_has_leader{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"})",
               "legendFormat": "{{cluster}} - {{namespace}}\n"
             }
           ],
@@ -3018,7 +3018,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(grpc_server_started_total{job=~\".*etcd.*\", job=\"$cluster\",grpc_type=\"unary\"}[$__rate_interval]))",
+              "expr": "sum(rate(grpc_server_started_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\",grpc_type=\"unary\"}[$__rate_interval]))",
               "legendFormat": "RPC rate"
             },
             {
@@ -3026,7 +3026,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(grpc_server_handled_total{job=~\".*etcd.*\", job=\"$cluster\",grpc_type=\"unary\",grpc_code=~\"Unknown|FailedPrecondition|ResourceExhausted|Internal|Unavailable|DataLoss|DeadlineExceeded\"}[$__rate_interval]))",
+              "expr": "sum(rate(grpc_server_handled_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\",grpc_type=\"unary\",grpc_code=~\"Unknown|FailedPrecondition|ResourceExhausted|Internal|Unavailable|DataLoss|DeadlineExceeded\"}[$__rate_interval]))",
               "legendFormat": "RPC failed rate"
             }
           ],
@@ -3062,7 +3062,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "sum(grpc_server_started_total{job=~\".*etcd.*\",job=\"$cluster\",grpc_service=\"etcdserverpb.Watch\",grpc_type=\"bidi_stream\"}) - sum(grpc_server_handled_total{job=\"$cluster\",grpc_service=\"etcdserverpb.Watch\",grpc_type=\"bidi_stream\"})",
+              "expr": "sum(grpc_server_started_total{job=~\".*etcd.*\",cluster=\"$cluster\",job=\"$job\",grpc_service=\"etcdserverpb.Watch\",grpc_type=\"bidi_stream\"}) - sum(grpc_server_handled_total{cluster=\"$cluster\",job=\"$job\",grpc_service=\"etcdserverpb.Watch\",grpc_type=\"bidi_stream\"})",
               "legendFormat": "Watch streams"
             },
             {
@@ -3070,7 +3070,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "sum(grpc_server_started_total{job=~\".*etcd.*\",job=\"$cluster\",grpc_service=\"etcdserverpb.Lease\",grpc_type=\"bidi_stream\"}) - sum(grpc_server_handled_total{job=\"$cluster\",grpc_service=\"etcdserverpb.Lease\",grpc_type=\"bidi_stream\"})",
+              "expr": "sum(grpc_server_started_total{job=~\".*etcd.*\",cluster=\"$cluster\",job=\"$job\",grpc_service=\"etcdserverpb.Lease\",grpc_type=\"bidi_stream\"}) - sum(grpc_server_handled_total{cluster=\"$cluster\",job=\"$job\",grpc_service=\"etcdserverpb.Lease\",grpc_type=\"bidi_stream\"})",
               "legendFormat": "Lease streams"
             }
           ],
@@ -3107,7 +3107,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "etcd_mvcc_db_total_size_in_bytes{job=~\".*etcd.*\", job=\"$cluster\"}",
+              "expr": "etcd_mvcc_db_total_size_in_bytes{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}",
               "legendFormat": "{{instance}} DB size"
             }
           ],
@@ -3144,7 +3144,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, sum(rate(etcd_disk_wal_fsync_duration_seconds_bucket{job=~\".*etcd.*\", job=\"$cluster\"}[$__rate_interval])) by (instance, le))",
+              "expr": "histogram_quantile(0.99, sum(rate(etcd_disk_wal_fsync_duration_seconds_bucket{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[$__rate_interval])) by (instance, le))",
               "legendFormat": "{{instance}} WAL fsync"
             },
             {
@@ -3152,7 +3152,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, sum(rate(etcd_disk_backend_commit_duration_seconds_bucket{job=~\".*etcd.*\", job=\"$cluster\"}[$__rate_interval])) by (instance, le))",
+              "expr": "histogram_quantile(0.99, sum(rate(etcd_disk_backend_commit_duration_seconds_bucket{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[$__rate_interval])) by (instance, le))",
               "legendFormat": "{{instance}} DB fsync"
             }
           ],
@@ -3189,7 +3189,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "process_resident_memory_bytes{job=~\".*etcd.*\", job=\"$cluster\"}",
+              "expr": "process_resident_memory_bytes{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}",
               "legendFormat": "{{instance}} resident memory"
             }
           ],
@@ -3226,7 +3226,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "rate(etcd_network_client_grpc_received_bytes_total{job=~\".*etcd.*\", job=\"$cluster\"}[$__rate_interval])",
+              "expr": "rate(etcd_network_client_grpc_received_bytes_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[$__rate_interval])",
               "legendFormat": "{{instance}} client traffic in"
             }
           ],
@@ -3263,7 +3263,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "rate(etcd_network_client_grpc_sent_bytes_total{job=~\".*etcd.*\", job=\"$cluster\"}[$__rate_interval])",
+              "expr": "rate(etcd_network_client_grpc_sent_bytes_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[$__rate_interval])",
               "legendFormat": "{{instance}} client traffic out"
             }
           ],
@@ -3300,7 +3300,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(etcd_network_peer_received_bytes_total{job=~\".*etcd.*\", job=\"$cluster\"}[$__rate_interval])) by (instance)",
+              "expr": "sum(rate(etcd_network_peer_received_bytes_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[$__rate_interval])) by (instance)",
               "legendFormat": "{{instance}} peer traffic in"
             }
           ],
@@ -3337,7 +3337,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(etcd_network_peer_sent_bytes_total{job=~\".*etcd.*\", job=\"$cluster\"}[$__rate_interval])) by (instance)",
+              "expr": "sum(rate(etcd_network_peer_sent_bytes_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[$__rate_interval])) by (instance)",
               "legendFormat": "{{instance}} peer traffic out"
             }
           ],
@@ -3373,7 +3373,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "changes(etcd_server_leader_changes_seen_total{job=~\".*etcd.*\", job=\"$cluster\"}[1d])",
+              "expr": "changes(etcd_server_leader_changes_seen_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[1d])",
               "legendFormat": "{{instance}} total leader elections per day"
             }
           ],
@@ -3409,7 +3409,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "changes(etcd_server_leader_changes_seen_total{job=~\".*etcd.*\", job=\"$cluster\"}[1d])",
+              "expr": "changes(etcd_server_leader_changes_seen_total{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[1d])",
               "legendFormat": "{{instance}} total leader elections per day"
             }
           ],
@@ -3446,7 +3446,7 @@ data:
                 "type": "prometheus",
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, sum by (instance, le) (rate(etcd_network_peer_round_trip_time_seconds_bucket{job=~\".*etcd.*\", job=\"$cluster\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(0.99, sum by (instance, le) (rate(etcd_network_peer_round_trip_time_seconds_bucket{job=~\".*etcd.*\", cluster=\"$cluster\",job=\"$job\"}[$__rate_interval])))",
               "legendFormat": "{{instance}} peer round trip time"
             }
           ],
@@ -3474,11 +3474,23 @@ data:
             },
             "label": "cluster",
             "name": "cluster",
-            "query": "label_values(etcd_server_has_leader{job=~\".*etcd.*\"}, job)",
+            "query": "label_values(etcd_server_has_leader{job=~\".*etcd.*\"}, cluster)",
             "refresh": 2,
             "type": "query",
             "allValue": ".*",
             "hide": 2
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "label": "job",
+            "name": "job",
+            "query": "label_values(etcd_server_has_leader{job=~\".*etcd.*\",cluster=\"$cluster\"}, job)",
+            "refresh": 2,
+            "type": "query",
+            "hide": 0
           }
         ]
       },
@@ -4175,6 +4187,7 @@ data:
             "y": 0
           },
           "id": 2,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4194,10 +4207,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_dns_request_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (proto) or\nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (proto)",
+              "expr": "sum(rate(coredns_dns_request_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (proto) or\nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (proto)",
               "format": "time_series",
-              "interval": "1m",
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}",
               "refId": "A",
               "step": 60
@@ -4275,6 +4286,7 @@ data:
             "y": 0
           },
           "id": 4,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4294,9 +4306,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_dns_request_type_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (type) or \nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (type)",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "sum(rate(coredns_dns_request_type_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (type) or \nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (type)",
               "legendFormat": "{{ type }}",
               "refId": "A",
               "step": 60
@@ -4374,6 +4384,7 @@ data:
             "y": 0
           },
           "id": 6,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4393,9 +4404,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_dns_request_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (zone) or\nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (zone)",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "sum(rate(coredns_dns_request_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (zone) or\nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (zone)",
               "legendFormat": "{{ zone }}",
               "refId": "A",
               "step": 60
@@ -4473,6 +4482,7 @@ data:
             "y": 7
           },
           "id": 8,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4492,9 +4502,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_dns_request_do_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) or\nsum(rate(coredns_dns_do_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m]))",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "sum(rate(coredns_dns_request_do_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) or\nsum(rate(coredns_dns_do_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval]))",
               "legendFormat": "DO",
               "refId": "A",
               "step": 40
@@ -4503,9 +4511,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_dns_request_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) or\nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m]))",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "sum(rate(coredns_dns_request_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) or\nsum(rate(coredns_dns_requests_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval]))",
               "legendFormat": "total",
               "refId": "B",
               "step": 40
@@ -4620,6 +4626,7 @@ data:
             "y": 7
           },
           "id": 10,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4639,9 +4646,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (le,proto)))",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (le,proto)))",
               "legendFormat": "{{ proto }}:99 ",
               "refId": "A",
               "step": 60
@@ -4650,8 +4655,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (le,proto)))",
-              "intervalFactor": 2,
+              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (le,proto)))",
               "legendFormat": "{{ proto }}:90",
               "refId": "B",
               "step": 60
@@ -4660,8 +4664,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (le,proto)))",
-              "intervalFactor": 2,
+              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (le,proto)))",
               "legendFormat": "{{ proto }}:50",
               "refId": "C",
               "step": 60
@@ -4739,6 +4742,7 @@ data:
             "y": 7
           },
           "id": 12,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4758,10 +4762,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (le,proto)))",
+              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (le,proto)))",
               "format": "time_series",
-              "interval": "1m",
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}:99 ",
               "refId": "A",
               "step": 60
@@ -4770,10 +4772,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (le,proto)))",
+              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (le,proto)))",
               "format": "time_series",
-              "interval": "1m",
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}:90",
               "refId": "B",
               "step": 60
@@ -4782,10 +4782,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (le,proto)))",
+              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_request_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_request_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (le,proto)))",
               "format": "time_series",
-              "interval": "1m",
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}:50",
               "refId": "C",
               "step": 60
@@ -4863,6 +4861,7 @@ data:
             "y": 14
           },
           "id": 14,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4882,9 +4881,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_dns_response_rcode_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (rcode) or\nsum(rate(coredns_dns_responses_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (rcode)",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "sum(rate(coredns_dns_response_rcode_count_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (rcode) or\nsum(rate(coredns_dns_responses_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (rcode)",
               "legendFormat": "{{ rcode }}",
               "refId": "A",
               "step": 40
@@ -4962,6 +4959,7 @@ data:
             "y": 14
           },
           "id": 32,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -4981,9 +4979,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_request_duration_seconds{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (job)) or (sum(rate(coredns_dns_request_duration_seconds_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (le, job)))",
+              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_request_duration_seconds{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (job)) or (sum(rate(coredns_dns_request_duration_seconds_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (le, job)))",
               "format": "time_series",
-              "intervalFactor": 2,
               "legendFormat": "99%",
               "refId": "A",
               "step": 40
@@ -4992,9 +4989,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_request_duration_seconds{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by ()) or (sum(rate(coredns_dns_request_duration_seconds_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (le)))",
+              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_request_duration_seconds{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by ()) or (sum(rate(coredns_dns_request_duration_seconds_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (le)))",
               "format": "time_series",
-              "intervalFactor": 2,
               "legendFormat": "90%",
               "refId": "B",
               "step": 40
@@ -5003,9 +4999,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_request_duration_seconds{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by ()) or (sum(rate(coredns_dns_request_duration_seconds_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (le)))",
+              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_request_duration_seconds{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by ()) or (sum(rate(coredns_dns_request_duration_seconds_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (le)))",
               "format": "time_series",
-              "intervalFactor": 2,
               "legendFormat": "50%",
               "refId": "C",
               "step": 40
@@ -5120,6 +5115,7 @@ data:
             "y": 21
           },
           "id": 18,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -5139,9 +5135,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (le,proto))) ",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (le,proto))) ",
               "legendFormat": "{{ proto }}:99%",
               "refId": "A",
               "step": 40
@@ -5150,9 +5144,7 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (le,proto))) ",
-              "interval": "1m",
-              "intervalFactor": 2,
+              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (le,proto))) ",
               "legendFormat": "{{ proto }}:90%",
               "refId": "B",
               "step": 40
@@ -5161,9 +5153,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[5m])) by (le,proto))) ",
+              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"udp\"}[$__rate_interval])) by (le,proto))) ",
               "hide": false,
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}:50%",
               "metric": "",
               "refId": "C",
@@ -5242,6 +5233,7 @@ data:
             "y": 21
           },
           "id": 20,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -5261,9 +5253,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (le,proto))) ",
+              "expr": "histogram_quantile(0.99, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (le,proto))) ",
               "format": "time_series",
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}:99%",
               "refId": "A",
               "step": 40
@@ -5272,9 +5263,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (le,proto))) ",
+              "expr": "histogram_quantile(0.90, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (le,proto))) ",
               "format": "time_series",
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}:90%",
               "refId": "B",
               "step": 40
@@ -5283,9 +5273,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[5m])) by (le,proto))) ",
+              "expr": "histogram_quantile(0.50, (sum(rate(coredns_dns_response_size_bytes{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (proto)) or (sum(rate(coredns_dns_response_size_bytes_bucket{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\",proto=\"tcp\"}[$__rate_interval])) by (le,proto))) ",
               "format": "time_series",
-              "intervalFactor": 2,
               "legendFormat": "{{ proto }}:50%",
               "metric": "",
               "refId": "C",
@@ -5364,6 +5353,7 @@ data:
             "y": 28
           },
           "id": 22,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -5384,8 +5374,6 @@ data:
                 "uid": "$datasource"
               },
               "expr": "sum(coredns_cache_size{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}) by (type) or\nsum(coredns_cache_entries{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}) by (type)",
-              "interval": "1m",
-              "intervalFactor": 2,
               "legendFormat": "{{ type }}",
               "refId": "A",
               "step": 40
@@ -5463,6 +5451,7 @@ data:
             "y": 28
           },
           "id": 24,
+          "interval": "$interval",
           "links": [],
           "options": {
             "legend": {
@@ -5482,9 +5471,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_cache_hits_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (type)",
+              "expr": "sum(rate(coredns_cache_hits_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (type)",
               "hide": false,
-              "intervalFactor": 2,
               "legendFormat": "hits:{{ type }}",
               "refId": "A",
               "step": 40
@@ -5493,9 +5481,8 @@ data:
               "datasource": {
                 "uid": "$datasource"
               },
-              "expr": "sum(rate(coredns_cache_misses_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[5m])) by (type)",
+              "expr": "sum(rate(coredns_cache_misses_total{job=~\"$job\",cluster=~\"$cluster\",instance=~\"$instance\"}[$__rate_interval])) by (type)",
               "hide": false,
-              "intervalFactor": 2,
               "legendFormat": "misses",
               "refId": "B",
               "step": 40
@@ -5611,6 +5598,20 @@ data:
             "tagsQuery": "",
             "type": "query",
             "useTags": false
+          },
+          {
+            "auto": true,
+            "auto_count": 300,
+            "auto_min": "15s",
+            "current": {
+              "text": "auto",
+              "value": "$__auto_interval_interval"
+            },
+            "label": "Interval",
+            "name": "interval",
+            "options": [],
+            "query": "15s,30s,1m,5m,15m,30m,1h,6h,1d",
+            "type": "interval"
           }
         ]
       },
@@ -5682,7 +5683,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -5717,7 +5718,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -5752,7 +5753,7 @@ data:
             "y": 0
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -5787,7 +5788,7 @@ data:
             "y": 0
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -5822,7 +5823,7 @@ data:
             "y": 0
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -5857,7 +5858,7 @@ data:
             "y": 0
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -5896,7 +5897,7 @@ data:
             "y": 6
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6112,7 +6113,7 @@ data:
             "y": 18
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6528,7 +6529,7 @@ data:
             "y": 36
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6579,7 +6580,7 @@ data:
             "y": 42
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6630,7 +6631,7 @@ data:
             "y": 48
           },
           "id": 14,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6681,7 +6682,7 @@ data:
             "y": 54
           },
           "id": 15,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6732,7 +6733,7 @@ data:
             "y": 60
           },
           "id": 16,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6783,7 +6784,7 @@ data:
             "y": 66
           },
           "id": 17,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6834,7 +6835,7 @@ data:
             "y": 72
           },
           "id": 18,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6885,7 +6886,7 @@ data:
             "y": 78
           },
           "id": 19,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6936,7 +6937,7 @@ data:
             "y": 84
           },
           "id": 20,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -6987,7 +6988,7 @@ data:
             "y": 90
           },
           "id": 21,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -7336,7 +7337,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -7371,7 +7372,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -7406,7 +7407,7 @@ data:
             "y": 0
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -7441,7 +7442,7 @@ data:
             "y": 0
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -7476,7 +7477,7 @@ data:
             "y": 0
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -7511,7 +7512,7 @@ data:
             "y": 0
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -7548,7 +7549,7 @@ data:
             "y": 1
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -7733,7 +7734,7 @@ data:
             "y": 3
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -8043,7 +8044,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -8078,7 +8079,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -8113,7 +8114,7 @@ data:
             "y": 0
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -8148,7 +8149,7 @@ data:
             "y": 0
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -8239,7 +8240,7 @@ data:
             "y": 7
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -8497,7 +8498,7 @@ data:
             "y": 21
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -8909,7 +8910,7 @@ data:
             "y": 42
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -8960,7 +8961,7 @@ data:
             "y": 42
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9011,7 +9012,7 @@ data:
             "y": 49
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9062,7 +9063,7 @@ data:
             "y": 49
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9113,7 +9114,7 @@ data:
             "y": 56
           },
           "id": 14,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9164,7 +9165,7 @@ data:
             "y": 56
           },
           "id": 15,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9215,7 +9216,7 @@ data:
             "y": 63
           },
           "id": 16,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9266,7 +9267,7 @@ data:
             "y": 63
           },
           "id": 17,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9719,7 +9720,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -9999,7 +10000,7 @@ data:
             "y": 12
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10153,7 +10154,7 @@ data:
             "y": 18
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10432,7 +10433,7 @@ data:
             "y": 30
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10678,7 +10679,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10737,7 +10738,7 @@ data:
             "y": 8
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10804,7 +10805,7 @@ data:
             "y": 16
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10871,7 +10872,7 @@ data:
             "y": 24
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10922,7 +10923,7 @@ data:
             "y": 32
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -10973,7 +10974,7 @@ data:
             "y": 40
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -11238,7 +11239,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -11344,7 +11345,7 @@ data:
             "y": 7
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -11395,7 +11396,7 @@ data:
             "y": 14
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -11454,7 +11455,7 @@ data:
             "y": 21
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -11513,7 +11514,7 @@ data:
             "y": 28
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -11746,7 +11747,7 @@ data:
             "y": 42
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -11977,7 +11978,7 @@ data:
             "y": 56
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12028,7 +12029,7 @@ data:
             "y": 56
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12079,7 +12080,7 @@ data:
             "y": 63
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12130,7 +12131,7 @@ data:
             "y": 63
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12181,7 +12182,7 @@ data:
             "y": 70
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12232,7 +12233,7 @@ data:
             "y": 70
           },
           "id": 14,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12283,7 +12284,7 @@ data:
             "y": 77
           },
           "id": 15,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12342,7 +12343,7 @@ data:
             "y": 77
           },
           "id": 16,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12401,7 +12402,7 @@ data:
             "y": 84
           },
           "id": 17,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12452,7 +12453,7 @@ data:
             "y": 84
           },
           "id": 18,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -12815,7 +12816,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13005,7 +13006,7 @@ data:
             "y": 14
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13362,7 +13363,7 @@ data:
             "y": 35
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13413,7 +13414,7 @@ data:
             "y": 35
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13464,7 +13465,7 @@ data:
             "y": 42
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13515,7 +13516,7 @@ data:
             "y": 42
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13566,7 +13567,7 @@ data:
             "y": 49
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13617,7 +13618,7 @@ data:
             "y": 49
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13668,7 +13669,7 @@ data:
             "y": 56
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -13719,7 +13720,7 @@ data:
             "y": 56
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14001,7 +14002,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14296,7 +14297,7 @@ data:
             "y": 14
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14706,7 +14707,7 @@ data:
             "y": 35
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14757,7 +14758,7 @@ data:
             "y": 35
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14808,7 +14809,7 @@ data:
             "y": 42
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14859,7 +14860,7 @@ data:
             "y": 42
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14910,7 +14911,7 @@ data:
             "y": 49
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -14961,7 +14962,7 @@ data:
             "y": 49
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15012,7 +15013,7 @@ data:
             "y": 56
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15063,7 +15064,7 @@ data:
             "y": 56
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15275,7 +15276,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -15310,7 +15311,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -15345,7 +15346,7 @@ data:
             "y": 0
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -15380,7 +15381,7 @@ data:
             "y": 0
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -15415,7 +15416,7 @@ data:
             "y": 0
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -15450,7 +15451,7 @@ data:
             "y": 0
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -15490,7 +15491,7 @@ data:
             "y": 7
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15541,7 +15542,7 @@ data:
             "y": 7
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15592,7 +15593,7 @@ data:
             "y": 14
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15643,7 +15644,7 @@ data:
             "y": 21
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15702,7 +15703,7 @@ data:
             "y": 21
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15761,7 +15762,7 @@ data:
             "y": 28
           },
           "id": 12,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15812,7 +15813,7 @@ data:
             "y": 28
           },
           "id": 13,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15863,7 +15864,7 @@ data:
             "y": 35
           },
           "id": 14,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15914,7 +15915,7 @@ data:
             "y": 42
           },
           "id": 15,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -15965,7 +15966,7 @@ data:
             "y": 42
           },
           "id": 16,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16016,7 +16017,7 @@ data:
             "y": 49
           },
           "id": 17,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16067,7 +16068,7 @@ data:
             "y": 49
           },
           "id": 18,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16118,7 +16119,7 @@ data:
             "y": 56
           },
           "id": 19,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16169,7 +16170,7 @@ data:
             "y": 63
           },
           "id": 20,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16244,7 +16245,7 @@ data:
             "y": 70
           },
           "id": 21,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16295,7 +16296,7 @@ data:
             "y": 77
           },
           "id": 22,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16346,7 +16347,7 @@ data:
             "y": 77
           },
           "id": 23,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16397,7 +16398,7 @@ data:
             "y": 77
           },
           "id": 24,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16617,7 +16618,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -16671,7 +16672,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -16870,7 +16871,7 @@ data:
             "y": 18
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16916,7 +16917,7 @@ data:
             "y": 18
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -16962,7 +16963,7 @@ data:
             "y": 27
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17008,7 +17009,7 @@ data:
             "y": 27
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17054,7 +17055,7 @@ data:
             "y": 36
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17100,7 +17101,7 @@ data:
             "y": 36
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17306,7 +17307,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "displayMode": "basic",
             "showUnfilled": false
@@ -17346,7 +17347,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "displayMode": "basic",
             "showUnfilled": false
@@ -17593,7 +17594,7 @@ data:
             "y": 18
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17644,7 +17645,7 @@ data:
             "y": 18
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17695,7 +17696,7 @@ data:
             "y": 27
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17746,7 +17747,7 @@ data:
             "y": 27
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17797,7 +17798,7 @@ data:
             "y": 36
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17848,7 +17849,7 @@ data:
             "y": 36
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17899,7 +17900,7 @@ data:
             "y": 45
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -17950,7 +17951,7 @@ data:
             "y": 45
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -21523,7 +21524,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -21599,7 +21600,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -21635,7 +21636,7 @@ data:
             "y": 7
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -21711,7 +21712,7 @@ data:
             "y": 7
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -21930,7 +21931,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -21984,7 +21985,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "pluginVersion": "v13.0.0",
           "targets": [
             {
@@ -22019,7 +22020,7 @@ data:
             "y": 9
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -22065,7 +22066,7 @@ data:
             "y": 9
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -22111,7 +22112,7 @@ data:
             "y": 18
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -22157,7 +22158,7 @@ data:
             "y": 18
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -22203,7 +22204,7 @@ data:
             "y": 27
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -22249,7 +22250,7 @@ data:
             "y": 27
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23300,7 +23301,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -23340,7 +23341,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23391,7 +23392,7 @@ data:
             "y": 0
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23442,7 +23443,7 @@ data:
             "y": 7
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23493,7 +23494,7 @@ data:
             "y": 7
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23544,7 +23545,7 @@ data:
             "y": 14
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23619,7 +23620,7 @@ data:
             "y": 14
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23670,7 +23671,7 @@ data:
             "y": 21
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23721,7 +23722,7 @@ data:
             "y": 28
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23772,7 +23773,7 @@ data:
             "y": 28
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -23823,7 +23824,7 @@ data:
             "y": 28
           },
           "id": 11,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24022,7 +24023,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "colorMode": "none"
           },
@@ -24062,7 +24063,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24137,7 +24138,7 @@ data:
             "y": 0
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24212,7 +24213,7 @@ data:
             "y": 7
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24287,7 +24288,7 @@ data:
             "y": 7
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24338,7 +24339,7 @@ data:
             "y": 14
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24389,7 +24390,7 @@ data:
             "y": 21
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24440,7 +24441,7 @@ data:
             "y": 21
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24491,7 +24492,7 @@ data:
             "y": 21
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24694,7 +24695,7 @@ data:
             "y": 0
           },
           "id": 1,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "displayMode": "basic",
             "showUnfilled": false
@@ -24734,7 +24735,7 @@ data:
             "y": 0
           },
           "id": 2,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "displayMode": "basic",
             "showUnfilled": false
@@ -24774,7 +24775,7 @@ data:
             "y": 9
           },
           "id": 3,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "displayMode": "basic",
             "showUnfilled": false
@@ -24814,7 +24815,7 @@ data:
             "y": 9
           },
           "id": 4,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "displayMode": "basic",
             "showUnfilled": false
@@ -24855,7 +24856,7 @@ data:
             "y": 18
           },
           "id": 5,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24906,7 +24907,7 @@ data:
             "y": 18
           },
           "id": 6,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -24957,7 +24958,7 @@ data:
             "y": 27
           },
           "id": 7,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -25008,7 +25009,7 @@ data:
             "y": 27
           },
           "id": 8,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -25059,7 +25060,7 @@ data:
             "y": 36
           },
           "id": 9,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
@@ -25110,7 +25111,7 @@ data:
             "y": 36
           },
           "id": 10,
-          "interval": "1m",
+          "interval": "$interval",
           "options": {
             "legend": {
               "asTable": true,
