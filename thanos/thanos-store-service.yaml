@@ -11,10 +11,15 @@ metadata:
 spec:
   clusterIP: None
   ports:
+  # TCP for Istio: only then do callers have a mesh identity at the pod IP
+  # (docs/istio-sidecar-runbook.md). Keep the names: thanos-query finds the
+  # endpoints through the _grpc._tcp SRV record, the ServiceMonitor uses `http`.
   - name: grpc
+    appProtocol: tcp
     port: 10901
     targetPort: 10901
   - name: http
+    appProtocol: tcp
     port: 10902
     targetPort: 10902
   selector:

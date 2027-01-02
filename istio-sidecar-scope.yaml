@@ -116,4 +116,8 @@ spec:
     - "projectcontour/mesh-direct.projectcontour.svc.cluster.local"
     - "rustfs/mesh-direct.rustfs.svc.cluster.local"
     - "thanos/mesh-direct.thanos.svc.cluster.local"
+    - "thanos/thanos-compact.thanos.svc.cluster.local"
+    - "thanos/thanos-receive-controller-headless.thanos.svc.cluster.local"
+    - "thanos/thanos-receive-ingestor-default.thanos.svc.cluster.local"
+    - "thanos/thanos-store.thanos.svc.cluster.local"
     - "weknora/mesh-direct.weknora.svc.cluster.local"

@@ -11,7 +11,10 @@ metadata:
 spec:
   clusterIP: None
   ports:
+  # TCP for Istio: only then does Prometheus have a mesh identity at the pod IP
+  # (docs/istio-sidecar-runbook.md).
   - name: http
+    appProtocol: tcp
     port: 10902
     targetPort: 10902
   selector:
