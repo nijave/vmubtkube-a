@@ -137,46 +137,16 @@ spec:
       - spiffe://cluster.local/ns/hyperdx/sa/hyperdx-otel-collector
       - spiffe://cluster.local/ns/hyperdx/sa/mongodb-database
 ---
-# The headless Services that the ClickHouse operator creates. Their pods
-# change their ServiceAccount when they get the sidecar.
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
 metadata:
-  name: clickhouse-hyperdx
+  name: mesh-mtls
   namespace: hyperdx
 spec:
-  host: clickhouse-hyperdx.hyperdx.svc.cluster.local
+  host: "*.hyperdx.svc.cluster.local"
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
-      subjectAltNames:
-      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse
----
-apiVersion: networking.istio.io/v1
-kind: DestinationRule
-metadata:
-  name: chi-hyperdx-replicated-0-0
-  namespace: hyperdx
-spec:
-  host: chi-hyperdx-replicated-0-0.hyperdx.svc.cluster.local
-  trafficPolicy:
-    tls:
-      mode: ISTIO_MUTUAL
-      subjectAltNames:
-      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse
----
-apiVersion: networking.istio.io/v1
-kind: DestinationRule
-metadata:
-  name: chi-hyperdx-replicated-0-1
-  namespace: hyperdx
-spec:
-  host: chi-hyperdx-replicated-0-1.hyperdx.svc.cluster.local
-  trafficPolicy:
-    tls:
-      mode: ISTIO_MUTUAL
-      subjectAltNames:
-      - spiffe://cluster.local/ns/hyperdx/sa/clickhouse
 ---
 apiVersion: v1
 kind: Service
