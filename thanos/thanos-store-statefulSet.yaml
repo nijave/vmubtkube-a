@@ -52,7 +52,9 @@ spec:
         - --data-dir=/var/thanos/store
         - --grpc-address=0.0.0.0:10901
         - --http-address=0.0.0.0:10902
-        - --ignore-deletion-marks-delay=24h
+        # Half of the compactor's --delete-delay. The store must drop a block
+        # before the compactor deletes it, and it syncs only every 15 minutes.
+        - --ignore-deletion-marks-delay=30m
         - --enable-auto-gomemlimit
         - --auto-gomemlimit.ratio=0.9
         - --objstore.config=$(OBJSTORE_CONFIG)
