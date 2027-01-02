@@ -134,15 +134,3 @@ spec:
         conversionStrategy: Default
         decodingStrategy: None
         metadataPolicy: None
----
-# Dedicated ServiceAccount for the Vikunja Deployment and bootstrap hook Job
-# so the mesh gives them a distinct workload identity
-# (spiffe://cluster.local/ns/default/sa/vikunja) that the AuthorizationPolicy
-# allowlists. The chart's SA creation is disabled via
-# valuesObject.vikunja.serviceAccount.create: false; the bootstrap hook Job
-# uses this SA and has a sidecar too.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: vikunja
-  namespace: default

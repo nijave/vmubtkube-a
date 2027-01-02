@@ -17,22 +17,53 @@ spec:
   groups:
     - name: searxng
       rules:
+        # Failed requests since pod start. Each kind of error is rounded to 5% of
+        # the requests. All of them failed if the reliability series is missing.
+        - record: searxng:engine_failures:estimate
+          expr: >-
+            searxng_engines_request_count_total{engine_name=~"braveapi|marginalia"}
+            * (1 - searxng_engines_reliability_total / 100)
+            or
+            searxng_engines_request_count_total{engine_name=~"braveapi|marginalia"}
         # The keyed APIs normally sit at 100%, so a drop means a real fault
         # (braveapi answers HTTP 402 once the monthly credit is spent).
+        #
+        # (failures in 24h - rounding error) / requests in 24h. A value of 24
+        # hours ago counts only if it is from the same pod and is not higher than
+        # now, which would be a container restart. Otherwise the window starts at
+        # the start of the container.
         - alert: SearxngApiEngineFailing
           expr: >-
-            max by (engine_name) (searxng_engines_request_count_total{engine_name=~"braveapi|marginalia"}) > 10
-            unless on (engine_name)
-            max by (engine_name) (searxng_engines_reliability_total{engine_name=~"braveapi|marginalia"}) >= 80
+            (
+              searxng:engine_failures:estimate
+              - (
+                (
+                  searxng:engine_failures:estimate offset 1d
+                  and (searxng_engines_request_count_total offset 1d <= searxng_engines_request_count_total)
+                )
+                or searxng:engine_failures:estimate * 0
+              )
+              - 0.05 * searxng_engines_request_count_total
+            )
+            / (
+              (
+                searxng_engines_request_count_total
+                - (
+                  (searxng_engines_request_count_total offset 1d <= searxng_engines_request_count_total)
+                  or searxng_engines_request_count_total * 0
+                )
+              ) >= 5
+            )
+            > 0.2
           for: 30m
           labels:
             severity: warning
           annotations:
             summary: "SearXNG engine {{ $labels.engine_name }} is failing"
             description: >-
-              More than 20% of requests to {{ $labels.engine_name }} have failed
-              since the pod started ({{ $value }} requests sent). HTTP 402 from
-              braveapi means the credit or usage limit is spent. Check:
+              At least {{ $value | humanizePercentage }} of the requests to
+              {{ $labels.engine_name }} failed in the last 24 hours. HTTP 402
+              from braveapi means the credit or usage limit is spent. Check:
               kubectl -n default logs deploy/searxng -c searxng | grep
               {{ $labels.engine_name }}.
         # Upstream can mark an engine inactive, which drops it without a log

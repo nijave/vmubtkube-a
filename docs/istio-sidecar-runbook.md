@@ -44,17 +44,56 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
 4. Name each Service port for its protocol: `http-`, `grpc-`, `tcp-`, or
    `https-`/`tls-` if the application has its own TLS. A port named `http` that
    carries TLS does not work.
-5. If a client connects to the **pod IP** (Prometheus, the CloudNativePG operator,
-   Thanos, NATS), add the port to `mesh-direct` in `istio-mesh-direct.yaml`.
-   Without it, the client's sidecar passes the connection on without a mesh
-   identity, and a policy with principals rejects it.
-   If its DestinationRule has `subjectAltNames`, add the new ServiceAccount.
+5. If a client connects to the **pod IP** (Contour, Prometheus, the CloudNativePG
+   operator, Thanos, NATS), make the Service headless
+   ([Callers that use the pod IP](#callers-that-use-the-pod-ip)). Without it, the
+   client's sidecar passes the connection on without a mesh identity, and a
+   policy with principals rejects it.
 6. If a policy names a client in another namespace, add the Service to the scope
    of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
    Do this in both directions if the new workload is also a client. CI fails if an
    entry is missing.
 7. If a proxy in the pod forwards the `Host` header of its clients, read
    [Wrong Host header](#wrong-host-header).
+
+### Callers that use the pod IP
+
+A sidecar gives an identity only to connections to Services that it knows. For a
+headless Service with a TCP port, istiod gives it a listener for each pod IP, so
+a connection to a pod IP belongs to that Service too. Contour always connects to
+pod IPs, so a web application behind an `HTTPProxy` needs such a Service:
+
+- `clusterIP: None`, and the name `<application>-headless`. `clusterIP` is
+  immutable, so an existing Service needs a new name.
+- `port` is the container port. The sidecar matches the pod IP and this port.
+- The port is TCP for Istio, also if the application speaks HTTP: a name that
+  starts with `tcp-`, or `appProtocol: tcp` if a chart sets the name. A headless
+  Service with an HTTP port gets no listener for each pod IP. The cost is that
+  the sidecars report TCP metrics only for this port.
+- In a mixed namespace, add a `DestinationRule` with `ISTIO_MUTUAL` for the
+  Service, as in `paseo.yaml`. The other namespaces have one with a wildcard.
+- Add the Service to the scope of Contour's Envoy, and of Prometheus if it
+  scrapes the port, in `istio-sidecar-scope.yaml`.
+
+Use this Service for all callers, and do not add a second one for the same pods.
+Istio does not support a pod in several Services that [use one port number for
+different protocols](https://istio.io/latest/docs/ops/deployment/application-requirements/).
+Also, if a headless Service and another Service select the same pod, istiod
+1.32.2 does not tell connected callers about a new ServiceAccount of the pod.
+They reject its certificate until they connect to istiod again, which takes up to
+30 minutes. Tests with two Services showed this with equal and with different
+protocols and ports, and tests with one Service did not.
+
+`mesh-direct` in `istio-mesh-direct.yaml` is the older solution: one more
+headless Service for all mesh pods of a namespace. It stays where the
+application's own Service cannot be headless:
+
+- An operator makes the Service (CloudNativePG, Prometheus, Alertmanager).
+- The chart has no setting for it (Papra).
+- The Service needs a ClusterIP or HTTP balancing.
+
+There, add the port to `mesh-direct`, and the ServiceAccount to
+`subjectAltNames` if its DestinationRule has that list.
 
 ### Network policy
 
@@ -84,7 +123,9 @@ other destinations works, but the sidecar passes it on unchanged to the address
 that the client used (`PassthroughCluster`). What it loses:
 
 - **The mesh identity.** A policy with principals denies the connection. A
-  missing entry never opens access.
+  missing entry never opens access, except where a rule has
+  `notPrincipals: ["*"]` (the web UIs in `media`): the caller then counts as a
+  client without an identity and gets in.
 - **mTLS.** Services in other namespaces that let everybody in (RustFS, NATS,
   the OTLP receivers, `weknora-frontend`) have their own TLS. A new one with
   plain HTTP needs an entry to stay encrypted, as `thanos-query` has.
@@ -115,7 +156,6 @@ Without the scope, this was true for the HTTP ports of the whole cluster.
 | istiod or the injector webhook does not answer | The API server rejects the pod (`failurePolicy: Fail`) |
 | The webhook does not see the pod, or was deleted | `istio-require-sidecar` rejects the pod |
 | `hostNetwork`, `sidecar.istio.io/inject: "false"`, or an annotation that excludes traffic | `istio-require-sidecar` rejects the pod |
-| An application or debug container that is privileged or adds `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN` or `ALL` | `istio-require-sidecar` rejects the pod or the debug container |
 | An own `istio-init` or `istio-proxy` container | `istio-require-sidecar` rejects the pod |
 | `istio-init` cannot set the iptables rules | The pod stays in `Init`, no application container starts |
 | The proxy gets no certificate or configuration | The pod stays in `Init` |
@@ -172,10 +212,17 @@ kubectl -n argocd patch application vmubtkube-a --type merge \
   `weknora-frontend` 8443, and TCP 5140 (syslog) of the central collector. These
   ports are open to clients without a mesh identity. The clients' real addresses
   would be lost in the sidecar. `istio-require-sidecar` allows only these.
+- **rtorrent, except its metrics.** gluetun owns the network of that pod, so the
+  sidecar takes only inbound 9135 and no outbound traffic. RPC (5000) and Flood
+  (3000) have only their own logins and no mesh encryption. See
+  [Pods behind a VPN container](#pods-behind-a-vpn-container).
 - **UDP**: syslog, and gossip between the Alertmanagers.
 - **The sidecar's own ports**: 15020 (metrics and probes), 15021 (health) and
   15090 (Envoy's own metrics, which Prometheus cannot scrape, see
   [Sidecar metrics](#sidecar-metrics)).
+- **Privileged containers, capabilities such as `NET_ADMIN`, and `hostPath`
+  mounts.** They can change or avoid the iptables rules, and admission does not
+  check them. `istio-require-sidecar` finds mistakes, not hostile pods.
 - **A root process that changes its user to 1337.** The sidecar takes its traffic
   for its own and lets it out without a mesh identity, so a policy with
   principals rejects it. Admission sees only the user in the pod spec.
@@ -208,6 +255,25 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 - `monitoring` and `thanos` send no traces: each scrape and each export of spans
   would make more spans. `papra` sends none because its egress policy blocks the
   collector.
+
+## Pods behind a VPN container
+
+`rtorrent.yaml` is the example. gluetun starts after the sidecar, sets its own
+routes and drops all traffic that is not allowed. The sidecar must not capture the
+traffic of the tunnel. The pod needs all of these parts:
+
+| Part | Without it |
+|---|---|
+| `includeInboundPorts` with the ports for the mesh, `includeOutboundIPRanges: ""` | The sidecar captures the traffic of the tunnel. Admission rejects the pod |
+| The same ports in `inboundOnlyPorts` in `istio-sidecar-admission.yaml` | Admission rejects the pod |
+| `hostAliases` entry for `istiod.istio-system.svc` with its ClusterIP | The sidecar does not find istiod, and the pod stays in `Init` |
+| gluetun `FIREWALL_INPUT_PORTS` with 15006, 15020 and 15021, and without the ports for the mesh | 15006: no connection reaches the sidecar. 15020: the probes fail. With a mesh port in the list, a connection that the sidecar did not capture gets in |
+| gluetun `FIREWALL_OUTBOUND_SUBNETS` with the Service range | The sidecar loses istiod when the tunnel starts |
+| `DestinationRule` with `tls.mode: DISABLE` for each Service of a port that is not captured | Clients in the mesh send mTLS to an application that does not know it |
+| `Sidecar` with egress `~/*`, `ProxyConfig` with `CLOUD_PLATFORM: none` | DNS queries of the sidecar for internal names leave through the VPN, or at the start outside it |
+
+If the istiod Service is created again, its ClusterIP changes. Then change the
+`hostAliases` entry: a running pod loses istiod, and a new one does not start.
 
 ## Sidecar metrics
 
@@ -278,7 +344,8 @@ SNI or `-`. Look for the cause in this order:
    Add it to `istio-sidecar-scope.yaml`. The change works without a restart. If
    the CNPG operator is the client, the status of the `Cluster` is `Instance
    Status Extraction Error: HTTP communication issue`.
-2. The client uses the pod IP, and the port is not in `istio-mesh-direct.yaml`.
+2. The client uses the pod IP, and no headless Service in its scope has the port
+   ([Callers that use the pod IP](#callers-that-use-the-pod-ip)).
 3. The client sends a wrong `Host` header ([below](#wrong-host-header)).
 4. A `DestinationRule` turns mTLS off.
 
@@ -313,7 +380,7 @@ To repair it, either send the Service name as `Host`, or, if the application
 needs the public name, let the proxy use a second Service whose port name starts
 with `tcp-` (`app-mesh` in `weknora/frontend.yaml`). The sidecar then selects by
 address. The scope does not change this: the fault also occurs in one namespace.
-Contour is not affected, because it uses `mesh-direct`.
+Contour is not affected, because it connects to TCP ports of headless Services.
 
 ## Roll back to ambient
 

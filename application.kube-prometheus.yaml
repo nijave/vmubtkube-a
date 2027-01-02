@@ -28,7 +28,7 @@ spec:
   source:
     chart: kube-prometheus-stack
     repoURL: https://prometheus-community.github.io/helm-charts
-    targetRevision: 96.11.0
+    targetRevision: 96.14.2
     helm:
       releaseName: prom
       valuesObject:
@@ -44,6 +44,16 @@ spec:
           secret:
             annotations:
               k8s.somemissing.info/argocd-manage-secret-data: "true"
+        # Scraped over HTTPS through kube-rbac-proxy (etcd-metrics-proxy.yaml,
+        # which also has the ServiceMonitor).
+        kubeEtcd:
+          service:
+            port: 9979
+            targetPort: 9979
+            selector:
+              app.kubernetes.io/name: etcd-metrics-proxy
+          serviceMonitor:
+            enabled: false
         grafana:
           # The chart's built-in dashboard ConfigMaps are disabled; the kube
           # dashboards are committed in kube-prometheus-dashboards.yaml
@@ -170,6 +180,16 @@ spec:
               secure: false
             secureJsonData:
               password: $__env{CLICKHOUSE_GRAFANA_PASSWORD}
+        # Scraped over HTTPS through kube-rbac-proxy (kube-proxy-metrics-proxy.yaml,
+        # which also has the ServiceMonitor).
+        kubeProxy:
+          service:
+            port: 9103
+            targetPort: 9103
+            selector:
+              app.kubernetes.io/name: kube-proxy-metrics-proxy
+          serviceMonitor:
+            enabled: false
         prometheusOperator:
           verticalPodAutoscaler:
             enabled: true
@@ -384,6 +404,65 @@ spec:
               type: DirectoryOrCreate
               mountPath: /host/textfile
               readOnly: true
+          # RAPL powercap files are root:root 0400 since the CVE-2020-8694
+          # kernel mitigation. The opt-in init container makes energy_uj
+          # group-readable by the exporter GID (65534), so the rapl collector
+          # works without running node-exporter as root. No-op on nodes with
+          # no /sys/devices/virtual/powercap (the control-plane VMs).
+          permissionInitContainer:
+            image:
+              registry: registry.apps.nickv.me
+              # renovate: datasource=docker registryUrl=https://quay.io depName=prometheus/busybox
+              repository: prometheus/busybox
+              tag: latest@sha256:a3618cb2702020e4b692e9fd8df32e1bb1aceb3dbd2d2035fa9a99d337e92aa5
+            fixes:
+              rapl: true
+        # HTTPS and authorization on 9100. node-exporter itself listens only on
+          # 127.0.0.1:8100. The certificate is in node-exporter-tls.yaml. The
+          # chart gives Prometheus the permission that the proxy checks.
+          kubeRBACProxy:
+            enabled: true
+            portName: http-metrics
+            image:
+              registry: registry.apps.nickv.me
+              # renovate: datasource=docker registryUrl=https://quay.io depName=brancz/kube-rbac-proxy
+              repository: brancz/kube-rbac-proxy
+              tag: v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
+            extraArgs:
+              - --allow-paths=/metrics
+            # Without this the proxy ignores tlsSecret and signs its own certificate.
+            tls:
+              enabled: true
+            containerSecurityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+              seccompProfile:
+                type: RuntimeDefault
+            resources:
+              requests:
+                cpu: 5m
+                memory: 32Mi
+              limits:
+                memory: 128Mi
+          tlsSecret:
+            enabled: true
+            secretName: node-exporter-tls
+          prometheus:
+            monitor:
+              scheme: https
+              bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+              tlsConfig:
+                ca:
+                  secret:
+                    name: node-exporter-tls
+                    key: ca.crt
+                serverName: prom-prometheus-node-exporter.monitoring.svc
+              relabelings:
+                # Port 9100 now belongs to the proxy container. Keep the label.
+                - targetLabel: container
+                  replacement: node-exporter
         prometheus:
           service:
             annotations:

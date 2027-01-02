@@ -339,7 +339,7 @@ spec:
           # tracking is via the kubernetes manager + the searxng/searxng
           # packageRule (date-hash tags); an inline versioning= annotation
           # here never matched the custom regex manager
-          image: registry.apps.nickv.me/searxng/searxng:2026.12.26-b034a411c
+          image: registry.apps.nickv.me/searxng/searxng:2026.12.29-7ec38c4a1
           env:
             - name: SEARXNG_PORT
               value: "8080"

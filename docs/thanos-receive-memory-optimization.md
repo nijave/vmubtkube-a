@@ -23,8 +23,9 @@ pick this up without re-deriving the analysis.
   thanos_replica-vs-prometheus_replica memory note: `thanos_replica` labels
   ingestors, `prometheus_replica` labels senders.
 - Ingestor config is already lean: `--tsdb.retention=6h`,
-  `--enable-auto-gomemlimit`, `--tsdb.memory-snapshot-on-shutdown`,
-  `--tsdb.out-of-order.time-window=30m`, exemplars disabled.
+  `--enable-auto-gomemlimit`, `--tsdb.out-of-order.time-window=30m`, exemplars
+  disabled. Do not add `--tsdb.memory-snapshot-on-shutdown`: it caused a full disk
+  ([thanos-receive-snapshot-corruption.md](thanos-receive-snapshot-corruption.md)).
 - Remote-write filtering lives in `application.kube-prometheus.yaml` under
   `prometheusSpec.remoteWrite[0].writeRelabelConfigs`.
 

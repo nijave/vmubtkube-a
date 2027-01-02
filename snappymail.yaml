@@ -152,24 +152,68 @@ spec:
     storageClassName: zfs-generic-iscsi-csi-ephemeral
     cacheStorageClassName: zfs-generic-iscsi-csi-ephemeral
 ---
+# Headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: snappymail
+  name: snappymail-headless
   namespace: default
   labels:
     app.kubernetes.io/name: snappymail
     app.kubernetes.io/component: snappymail
 spec:
-  type: ClusterIP
+  clusterIP: None
   ports:
-    - name: http
-      port: 80
+    - name: tcp-http
+      port: 8888
       targetPort: http
       protocol: TCP
   selector:
     app.kubernetes.io/name: snappymail
     app.kubernetes.io/component: snappymail
+---
+# Without this, a caller can fall back to plaintext: the namespace also has pods
+# without a sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: snappymail-headless
+  namespace: default
+spec:
+  host: snappymail-headless.default.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: snappymail
+  namespace: default
+automountServiceAccountToken: false
+---
+# Only Contour's Envoy may reach SnappyMail. It serves plain HTTP, and another
+# client would bypass Contour's mTLS and python-envoy-authz.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: snappymail-allow
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snappymail
+      app.kubernetes.io/component: snappymail
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/projectcontour/sa/envoy
+    to:
+    - operation:
+        ports: ["8888"]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -194,7 +238,9 @@ spec:
       labels:
         app.kubernetes.io/name: snappymail
         app.kubernetes.io/component: snappymail
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: snappymail
       automountServiceAccountToken: false
       securityContext:
         seccompProfile:
@@ -274,27 +320,27 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: mail-apps-somemissing-info-cert
+  name: webmail-apps-somemissing-info-cert
   namespace: default
 spec:
-  secretName: mail-apps-somemissing-info-tls
+  secretName: webmail-apps-somemissing-info-tls
   issuerRef:
     name: cert-manager-webhook-dnsimple-production
     kind: ClusterIssuer
-  commonName: &cn mail.apps.somemissing.info
+  commonName: &cn webmail.apps.somemissing.info
   dnsNames:
     - *cn
 ---
 apiVersion: projectcontour.io/v1
 kind: HTTPProxy
 metadata:
-  name: mail-apps-somemissing-info
+  name: webmail-apps-somemissing-info
   namespace: default
 spec:
   virtualhost:
-    fqdn: mail.apps.somemissing.info
+    fqdn: webmail.apps.somemissing.info
     tls:
-      secretName: mail-apps-somemissing-info-tls
+      secretName: webmail-apps-somemissing-info-tls
       clientValidation:
         caSecret: ca-ha-homelab-somemissing-info-tls
         crlSecret: projectcontour/pki-crl
@@ -307,8 +353,8 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: snappymail
-          port: 80
+        - name: snappymail-headless
+          port: 8888
       timeoutPolicy:
         response: 5m
         idle: 300s

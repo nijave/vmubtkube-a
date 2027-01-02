@@ -83,23 +83,45 @@ spec:
     requests:
       storage: 10Gi
 ---
+# Headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: selfoss
+  name: selfoss-headless
   namespace: default
   labels:
     app.kubernetes.io/component: selfoss
     app.kubernetes.io/name: selfoss
 spec:
-  type: ClusterIP
+  clusterIP: None
   ports:
-  - name: http
-    port: 80
+  - name: tcp-http
+    port: 8080
     targetPort: http
   selector:
     app.kubernetes.io/component: selfoss
     app.kubernetes.io/name: selfoss
+---
+# Without this, a caller can fall back to plaintext: the namespace also has pods
+# without a sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: selfoss-headless
+  namespace: default
+spec:
+  host: selfoss-headless.default.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: selfoss
+  namespace: default
+automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -124,7 +146,9 @@ spec:
       labels:
         app.kubernetes.io/component: selfoss
         app.kubernetes.io/name: selfoss
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: selfoss
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -132,7 +156,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
       - name: selfoss
-        image: ghcr.io/nijave/selfoss:20261229-e02859f
+        image: ghcr.io/nijave/selfoss:20261231-ed3412a
         ports:
         - containerPort: 8080
           name: http
@@ -166,7 +190,7 @@ spec:
             memory: 512Mi
             cpu: 1000m
       - name: cliupdate
-        image: ghcr.io/nijave/selfoss:20261229-e02859f
+        image: ghcr.io/nijave/selfoss:20261231-ed3412a
         workingDir: /var/www/html
         command:
         - /bin/sh
@@ -233,5 +257,5 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: selfoss
-          port: 80
+        - name: selfoss-headless
+          port: 8080
