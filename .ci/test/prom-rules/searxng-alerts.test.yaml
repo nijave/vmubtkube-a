@@ -30,7 +30,47 @@ tests:
           - exp_labels: {severity: warning, engine_name: braveapi}
             exp_annotations:
               summary: "SearXNG engine braveapi is failing"
-              description: "More than 20% of requests to braveapi have failed since the pod started (90 requests sent). HTTP 402 from braveapi means the credit or usage limit is spent. Check: kubectl -n default logs deploy/searxng -c searxng | grep braveapi."
+              description: "At least 95% of the requests to braveapi failed in the last 24 hours. HTTP 402 from braveapi means the credit or usage limit is spent. Check: kubectl -n default logs deploy/searxng -c searxng | grep braveapi."
+
+  # 40 failures, then only good requests. Reliability since pod start is still
+  # below 80% at the end.
+  - name: an outage clears 24 hours after its last failure
+    interval: 1m
+    input_series:
+      - {series: 'searxng_engines_request_count_total{engine_name="braveapi"}', values: '40+0x120 60+0x1600'}
+      - {series: 'searxng_engines_reliability_total{engine_name="braveapi"}', values: '_x120 35+0x1600'}
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: SearxngApiEngineFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, engine_name: braveapi}
+            exp_annotations:
+              summary: "SearXNG engine braveapi is failing"
+              description: "At least 95% of the requests to braveapi failed in the last 24 hours. HTTP 402 from braveapi means the credit or usage limit is spent. Check: kubectl -n default logs deploy/searxng -c searxng | grep braveapi."
+      - {eval_time: 1600m, alertname: SearxngApiEngineFailing, exp_alerts: []}
+
+  # 500 requests, then 10 more. The step from 100% to 95% looks like 25 failures.
+  - name: a rounding step of the reliability does not fire
+    interval: 1m
+    input_series:
+      - {series: 'searxng_engines_request_count_total{engine_name="braveapi"}', values: '500+0x1500 510+0x100'}
+      - {series: 'searxng_engines_reliability_total{engine_name="braveapi"}', values: '100+0x1500 95+0x100'}
+    alert_rule_test:
+      - {eval_time: 1580m, alertname: SearxngApiEngineFailing, exp_alerts: []}
+
+  - name: an outage after a container restart fires
+    interval: 1m
+    input_series:
+      - {series: 'searxng_engines_request_count_total{engine_name="braveapi"}', values: '500+0x1500 20+0x100'}
+      - {series: 'searxng_engines_reliability_total{engine_name="braveapi"}', values: '100+0x1500 _x100'}
+    alert_rule_test:
+      - eval_time: 1580m
+        alertname: SearxngApiEngineFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, engine_name: braveapi}
+            exp_annotations:
+              summary: "SearXNG engine braveapi is failing"
+              description: "At least 95% of the requests to braveapi failed in the last 24 hours. HTTP 402 from braveapi means the credit or usage limit is spent. Check: kubectl -n default logs deploy/searxng -c searxng | grep braveapi."
 
   - name: engine that never loaded fires only once searches are running
     interval: 1m
