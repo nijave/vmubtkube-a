@@ -245,6 +245,51 @@ apiVersion: v1
 kind: Service
 metadata:
   name: mesh-direct
+  namespace: argocd
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-ctrl-metrics
+    port: 8082
+    targetPort: 8082
+  - name: tcp-srv-metrics
+    port: 8083
+    targetPort: 8083
+  - name: tcp-repo-metrics
+    port: 8084
+    targetPort: 8084
+  - name: tcp-redis-metrics
+    port: 9121
+    targetPort: 9121
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: mesh-direct
+  namespace: argocd
+spec:
+  host: mesh-direct.argocd.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/argocd/sa/argocd-application-controller
+      - spiffe://cluster.local/ns/argocd/sa/argocd-notifications-controller
+      - spiffe://cluster.local/ns/argocd/sa/argocd-redis
+      - spiffe://cluster.local/ns/argocd/sa/argocd-repo-server
+      - spiffe://cluster.local/ns/argocd/sa/argocd-server
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct
   namespace: nats
   annotations:
     # The other proxies do not need these listeners.

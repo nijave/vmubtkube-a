@@ -46,6 +46,11 @@ spec:
   - name: meshServiceAccounts
     expression: >-
       [
+        'argocd/argocd-application-controller',
+        'argocd/argocd-notifications-controller',
+        'argocd/argocd-redis',
+        'argocd/argocd-repo-server',
+        'argocd/argocd-server',
         'cnpg-system/cnpg-manager',
         'default/cnpg-default',
         'default/paseo',
