@@ -234,7 +234,7 @@ spec:
             value: vikunja.apps.somemissing.info
           # In-cluster base for federate/refresh calls (not the public mTLS host).
           - name: VIKUNJA_API_BASE
-            value: "http://vikunja.default.svc.cluster.local"
+            value: "http://vikunja-headless.default.svc.cluster.local:3456"
           # Must equal the redirect_uri Vikunja sends at token exchange, which
           # it derives from its own service.publicurl as
           # <publicurl>/auth/openid/<provider>. The browser-bootstrap flow mints

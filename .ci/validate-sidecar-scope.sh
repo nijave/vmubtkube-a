@@ -10,7 +10,7 @@ set -euo pipefail
 # Not covered, because no manifest says it: a caller that a policy allows
 # without a principal, a Service whose targetPort is a name (it counts as a
 # match), and whether the client uses the Service or the pod IP. The last one
-# needs mesh-direct (docs/istio-sidecar-runbook.md).
+# needs a headless Service (docs/istio-sidecar-runbook.md).
 #
 # Input: PROM_OBJECTS, every object that Argo CD applies, from
 # .ci/validate-prom-selectors.sh with PROM_OBJECTS_OUT.

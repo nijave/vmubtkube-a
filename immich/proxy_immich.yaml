@@ -26,7 +26,7 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: immich-server
+        - name: immich-server-headless
           port: 2283
       enableWebsockets: true
       timeoutPolicy:

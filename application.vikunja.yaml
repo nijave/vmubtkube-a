@@ -69,7 +69,7 @@ spec:
           # Exposed via the Contour HTTPProxy in
           # proxy_vikunja_apps_somemissing_info.yaml (mTLS client validation +
           # ext_authz via python-envoy-authz), which fronts the chart's
-          # ClusterIP Service (service.main below). The chart's nginx-oriented
+          # Service (service.main below). The chart's nginx-oriented
           # Ingress stays disabled, and no external-dns hostname is published
           # for the Service — the mTLS endpoint is Vikunja's only entrypoint.
           ingress:
@@ -77,14 +77,31 @@ spec:
               enabled: false
           service:
             main:
-              # Backend for the HTTPProxy above. Front the container's 3456
-              # with port 80 so the public URL needs no port suffix. No
-              # annotations: publishing a hostname here would expose a
-              # plain-HTTP LAN endpoint that bypasses the mTLS/ext_authz gate.
+              # Backend for the HTTPProxy above. Headless with a tcp port,
+              # because Contour connects to the pod IP
+              # (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
+              # The Service is named vikunja-headless.
+              nameOverride: headless
+              clusterIP: None
               ports:
-                http:
-                  port: 80
+                # The chart always adds a port `http`: `enabled: false` has no
+                # effect, because its merge overwrites false. It skips a port
+                # that is not a map, so a string removes it.
+                http: disabled
+                tcp-http:
+                  primary: true
+                  port: 3456
                   targetPort: 3456
+          # The chart's probes use the port name `http`, which is gone.
+          probes:
+            liveness:
+              spec:
+                httpGet:
+                  port: 3456
+            readiness:
+              spec:
+                httpGet:
+                  port: 3456
           persistence:
             # Holds task attachments, avatars, project backgrounds and data
             # exports — required even with an external database. Backed up via
@@ -179,12 +196,22 @@ spec:
             metadata:
               name: vikunja
               namespace: default
-          # Vikunja's ClusterIP is LAN-routable (Calico advertises the Service
-          # CIDR) and serves plain HTTP, which bypasses Contour's mTLS and the
-          # python-envoy-authz check. Only Contour's Envoy (the HTTPProxy
-          # upstream) and python-envoy-authz (federation and refresh calls to
-          # vikunja.default.svc) need to reach it. Vikunja has no NetworkPolicy
-          # on purpose: this AuthorizationPolicy is the only ingress policy for
+          # Without this, a caller can fall back to plaintext: the namespace also
+          # has pods without a sidecar.
+          - apiVersion: networking.istio.io/v1
+            kind: DestinationRule
+            metadata:
+              name: vikunja-headless
+              namespace: default
+            spec:
+              host: vikunja-headless.default.svc.cluster.local
+              trafficPolicy:
+                tls:
+                  mode: ISTIO_MUTUAL
+          # Vikunja serves plain HTTP. A direct connection would bypass Contour's
+          # mTLS and the python-envoy-authz check. Only Contour's Envoy (the HTTPProxy
+          # upstream) and python-envoy-authz (federation and refresh calls) need
+          # to reach it. Vikunja has no NetworkPolicy on purpose: this AuthorizationPolicy is the only ingress policy for
           # the workload, and its sidecar rejects clients without a mesh
           # identity and any principal not listed in the rules below.
           - apiVersion: security.istio.io/v1

@@ -35,7 +35,7 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: paseo
+        - name: paseo-headless
           port: 6767
       timeoutPolicy:
         response: 24h

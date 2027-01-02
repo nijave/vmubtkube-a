@@ -83,23 +83,38 @@ spec:
     requests:
       storage: 10Gi
 ---
+# Headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: selfoss
+  name: selfoss-headless
   namespace: default
   labels:
     app.kubernetes.io/component: selfoss
     app.kubernetes.io/name: selfoss
 spec:
-  type: ClusterIP
+  clusterIP: None
   ports:
-  - name: http
-    port: 80
+  - name: tcp-http
+    port: 8080
     targetPort: http
   selector:
     app.kubernetes.io/component: selfoss
     app.kubernetes.io/name: selfoss
+---
+# Without this, a caller can fall back to plaintext: the namespace also has pods
+# without a sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: selfoss-headless
+  namespace: default
+spec:
+  host: selfoss-headless.default.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -242,5 +257,5 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: selfoss
-          port: 80
+        - name: selfoss-headless
+          port: 8080

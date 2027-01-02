@@ -28,8 +28,11 @@
 #     connected to a pod that is not Ready.
 #   - Nothing resolves the Service name. It only configures the proxies.
 #
-# When a policy with `principals` protects a new port and the caller uses the
-# pod IP, add the port here. If the caller is in another namespace, it also needs
+# For a new application, prefer one headless Service of its own over a port here
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
+#
+# When a policy with `principals` protects a new port, the caller uses the pod IP
+# and the application's Service cannot be headless, add the port here. If the caller is in another namespace, it also needs
 # this Service in its scope (istio-sidecar-scope.yaml) and in `exportTo`. Without
 # them the caller is denied, not let through.
 #

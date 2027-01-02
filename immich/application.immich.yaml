@@ -93,8 +93,27 @@ spec:
             library:
               existingClaim: immich
         server:
+          service:
+            main:
+              # Headless with tcp ports, because Contour and Prometheus connect
+              # to the pod IP (docs/istio-sidecar-runbook.md, "Callers that use
+              # the pod IP"). The chart sets the port names, so appProtocol has
+              # the protocol.
+              forceRename: immich-server-headless
+              clusterIP: None
+              ports:
+                http:
+                  appProtocol: tcp
+                metrics-api:
+                  appProtocol: tcp
+                metrics-ms:
+                  appProtocol: tcp
+              labels:
+                # Prometheus takes the job name from this label.
+                app.kubernetes.io/service: immich-server
           serviceMonitor:
             main:
+              serviceName: immich-server
               labels:
                 release: prom
               # chart default (app.kubernetes.io/name) would rename the job
