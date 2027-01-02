@@ -117,7 +117,6 @@ Without the scope, this was true for the HTTP ports of the whole cluster.
 | istiod or the injector webhook does not answer | The API server rejects the pod (`failurePolicy: Fail`) |
 | The webhook does not see the pod, or was deleted | `istio-require-sidecar` rejects the pod |
 | `hostNetwork`, `sidecar.istio.io/inject: "false"`, or an annotation that excludes traffic | `istio-require-sidecar` rejects the pod |
-| An application or debug container that is privileged or adds `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN` or `ALL` | `istio-require-sidecar` rejects the pod or the debug container |
 | An own `istio-init` or `istio-proxy` container | `istio-require-sidecar` rejects the pod |
 | `istio-init` cannot set the iptables rules | The pod stays in `Init`, no application container starts |
 | The proxy gets no certificate or configuration | The pod stays in `Init` |
