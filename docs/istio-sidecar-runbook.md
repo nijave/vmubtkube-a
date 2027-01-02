@@ -210,6 +210,15 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
   0.5% of the HTTP requests failed, and none with `REDIRECT`.
 - Requests: 5m CPU and 64 MiB for each pod. Limits: 1 CPU and 1 GiB. `istio-init`
   has the same values and does not add to them.
+- Each sidecar uses about 4 inotify instances of user 1337, and the kernel counts
+  them for the whole node. With the Ubuntu default of 128, about 32 sidecars start,
+  and the next one stops with `assert failure: inotify_fd_ >= 0`. The nodes have
+  `fs.inotify.max_user_instances=8192` (`/etc/sysctl.d/99-inotify.conf`, from the
+  node setup in `infra/k8s`). A new node needs it too. A pod cannot set it.
+- After a pod gets another ServiceAccount, its callers can reject it
+  (`CERTIFICATE_VERIFY_FAILED`, HTTP 503) for up to 30 minutes if two Services select
+  the pod ([why](#callers-that-use-the-pod-ip)). Restart the callers to repair it
+  immediately.
 - The sidecar is a native sidecar. It starts before the application, stops after
   it, and does not keep a Job running.
 - When CloudNativePG creates an instance, its `istio-proxy` restarts once. The
