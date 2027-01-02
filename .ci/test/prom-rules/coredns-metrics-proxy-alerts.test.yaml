@@ -1,0 +1,39 @@
+# Unit tests for coredns-metrics-proxy.yaml's PrometheusRule.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files: [kube-system/coredns-metrics-proxy-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - name: one of two pods is enough, ScrapeFailed covers the other
+    interval: 1m
+    input_series:
+      - series: 'up{job="coredns",instance="a:9153"}'
+        values: '1+0x60'
+      - series: 'up{job="coredns",instance="b:9153"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: CoreDNSMetricsMissing, exp_alerts: []}
+
+  - name: the proxy container is gone from both pods
+    interval: 1m
+    input_series:
+      - series: 'up{job="coredns",instance="a:9153"}'
+        values: '0+0x60'
+      - series: 'up{job="coredns",instance="b:9153"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: CoreDNSMetricsMissing, exp_alerts: []}
+      - eval_time: 16m
+        alertname: CoreDNSMetricsMissing
+        exp_alerts: &missing
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Prometheus cannot scrape any CoreDNS pod."
+              description: "This says nothing about DNS itself. Check that the CoreDNS pods still have the container kube-rbac-proxy (kubeadm upgrade removes it, Argo CD adds it again), the logs of that container, and the Secret coredns-metrics-proxy-tls in kube-system."
+
+  - name: no targets at all
+    interval: 1m
+    input_series:
+      - series: 'up{job="kube-proxy",instance="n1:10249"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - {eval_time: 16m, alertname: CoreDNSMetricsMissing, exp_alerts: *missing}
