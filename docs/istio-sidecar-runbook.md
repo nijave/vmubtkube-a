@@ -156,7 +156,6 @@ Without the scope, this was true for the HTTP ports of the whole cluster.
 | istiod or the injector webhook does not answer | The API server rejects the pod (`failurePolicy: Fail`) |
 | The webhook does not see the pod, or was deleted | `istio-require-sidecar` rejects the pod |
 | `hostNetwork`, `sidecar.istio.io/inject: "false"`, or an annotation that excludes traffic | `istio-require-sidecar` rejects the pod |
-| An application or debug container that is privileged or adds `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN` or `ALL` | `istio-require-sidecar` rejects the pod or the debug container |
 | An own `istio-init` or `istio-proxy` container | `istio-require-sidecar` rejects the pod |
 | `istio-init` cannot set the iptables rules | The pod stays in `Init`, no application container starts |
 | The proxy gets no certificate or configuration | The pod stays in `Init` |
@@ -179,6 +178,10 @@ reboot the pod gets a new namespace, and `istio-init` runs again.
   `weknora-frontend` 8443, and TCP 5140 (syslog) of the central collector. These
   ports are open to clients without a mesh identity. The clients' real addresses
   would be lost in the sidecar. `istio-require-sidecar` allows only these.
+- **rtorrent, except its metrics.** gluetun owns the network of that pod, so the
+  sidecar takes only inbound 9135 and no outbound traffic. RPC (5000) and Flood
+  (3000) have only their own logins and no mesh encryption. See
+  [Pods behind a VPN container](#pods-behind-a-vpn-container).
 - **UDP**: syslog, and gossip between the Alertmanagers.
 - **The sidecar's own ports**: 15020 (metrics and probes), 15021 (health) and
   15090 (Envoy's own metrics, which Prometheus cannot scrape, see
@@ -218,6 +221,25 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 - `monitoring` and `thanos` send no traces: each scrape and each export of spans
   would make more spans. `papra` sends none because its egress policy blocks the
   collector.
+
+## Pods behind a VPN container
+
+`rtorrent.yaml` is the example. gluetun starts after the sidecar, sets its own
+routes and drops all traffic that is not allowed. The sidecar must not capture the
+traffic of the tunnel. The pod needs all of these parts:
+
+| Part | Without it |
+|---|---|
+| `includeInboundPorts` with the ports for the mesh, `includeOutboundIPRanges: ""` | The sidecar captures the traffic of the tunnel. Admission rejects the pod |
+| The same ports in `inboundOnlyPorts` in `istio-sidecar-admission.yaml` | Admission rejects the pod |
+| `hostAliases` entry for `istiod.istio-system.svc` with its ClusterIP | The sidecar does not find istiod, and the pod stays in `Init` |
+| gluetun `FIREWALL_INPUT_PORTS` with 15006, 15020 and 15021, and without the ports for the mesh | 15006: no connection reaches the sidecar. 15020: the probes fail. With a mesh port in the list, a connection that the sidecar did not capture gets in |
+| gluetun `FIREWALL_OUTBOUND_SUBNETS` with the Service range | The sidecar loses istiod when the tunnel starts |
+| `DestinationRule` with `tls.mode: DISABLE` for each Service of a port that is not captured | Clients in the mesh send mTLS to an application that does not know it |
+| `Sidecar` with egress `~/*`, `ProxyConfig` with `CLOUD_PLATFORM: none` | DNS queries of the sidecar for internal names leave through the VPN, or at the start outside it |
+
+If the istiod Service is created again, its ClusterIP changes. Then change the
+`hostAliases` entry: a running pod loses istiod, and a new one does not start.
 
 ## Sidecar metrics
 

@@ -57,6 +57,7 @@ spec:
         'media/cross-seed',
         'media/prowlarr',
         'media/radarr',
+        'media/rtorrent',
         'media/sabnzbd',
         'media/sonarr',
         'media/unpackerr',
@@ -95,6 +96,13 @@ spec:
         'projectcontour/envoy': '8080,8443',
         'weknora/weknora-frontend': '8443',
         'monitoring/otel-collector-opentelemetry-collector': '5140'
+      }[?variables.serviceAccount].orValue('')
+  # Pods whose network belongs to a VPN container with its own kill switch. The
+  # sidecar takes only the listed inbound ports and no outbound traffic.
+  - name: inboundOnlyPorts
+    expression: >-
+      {
+        'media/rtorrent': '9135'
       }[?variables.serviceAccount].orValue('')
   validations:
   - expression: "!variables.inMesh || !object.spec.?hostNetwork.orValue(false)"
@@ -141,12 +149,22 @@ spec:
         'traffic.sidecar.istio.io/excludeInterfaces',
         'traffic.sidecar.istio.io/excludeOutboundIPRanges',
         'traffic.sidecar.istio.io/excludeOutboundPorts',
-        'traffic.sidecar.istio.io/includeInboundPorts',
-        'traffic.sidecar.istio.io/includeOutboundIPRanges',
         'traffic.sidecar.istio.io/includeOutboundPorts',
         'traffic.sidecar.istio.io/kubevirtInterfaces'
       ])
     message: A mesh pod cannot opt traffic out of the sidecar with annotations.
+  - expression: >-
+      !variables.inMesh || (
+        variables.inboundOnlyPorts == ''
+        ? !('traffic.sidecar.istio.io/includeInboundPorts' in variables.annotations)
+          && !('traffic.sidecar.istio.io/includeOutboundIPRanges' in variables.annotations)
+        : variables.annotations[?'traffic.sidecar.istio.io/includeInboundPorts'].orValue('') == variables.inboundOnlyPorts
+          && variables.annotations[?'traffic.sidecar.istio.io/includeOutboundIPRanges'].orValue('*') == ''
+      )
+    message: >-
+      traffic.sidecar.istio.io/includeInboundPorts and includeOutboundIPRanges are
+      only allowed for the pods listed in this policy, which must have exactly the
+      listed ports and no outbound ranges.
   - expression: >-
       !variables.inMesh
       || variables.annotations[?'traffic.sidecar.istio.io/excludeInboundPorts'].orValue('') in ['', variables.allowedInboundExclusion]
