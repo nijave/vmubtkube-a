@@ -165,6 +165,10 @@ spec:
   - name: tcp-exportarr
     port: 9707
     targetPort: 9707
+  # Prometheus
+  - name: tcp-rtorrent-metrics
+    port: 9135
+    targetPort: 9135
   # Web UIs. Their policies let in clients without an identity, so a mesh pod that
   # connects to the pod IP must keep its own, or it gets in as a LAN client.
   - name: tcp-radarr
@@ -198,6 +202,7 @@ spec:
       - spiffe://cluster.local/ns/media/sa/cross-seed
       - spiffe://cluster.local/ns/media/sa/prowlarr
       - spiffe://cluster.local/ns/media/sa/radarr
+      - spiffe://cluster.local/ns/media/sa/rtorrent
       - spiffe://cluster.local/ns/media/sa/sabnzbd
       - spiffe://cluster.local/ns/media/sa/sonarr
       - spiffe://cluster.local/ns/media/sa/unpackerr
