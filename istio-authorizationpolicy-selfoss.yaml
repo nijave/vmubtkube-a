@@ -1,5 +1,5 @@
-# Only Contour's Envoy may reach selfoss. The ClusterIP is LAN-routable and
-# serves plain HTTP, which would bypass Contour's mTLS and python-envoy-authz.
+# Only Contour's Envoy may reach selfoss. It serves plain HTTP, and another
+# client would bypass Contour's mTLS and python-envoy-authz.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

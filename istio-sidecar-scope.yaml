@@ -38,7 +38,7 @@ spec:
     # Spans of the sidecars themselves (istio-tracing.yaml).
     - "istio-system/otel-collector-tracing.mesh.internal"
     # python-envoy-authz: federation and refresh calls.
-    - "default/vikunja.default.svc.cluster.local"
+    - "default/vikunja-headless.default.svc.cluster.local"
     # Vikunja: OpenID provider on 5001.
     - "projectcontour/python-envoy-authz.projectcontour.svc.cluster.local"
     # Remote write of otel-agent-trace-connector.
@@ -68,8 +68,8 @@ spec:
 ---
 # Contour's Envoy and Prometheus mostly connect to pod IPs, also of pods without
 # a sidecar. Their lists leave out "./*": every other connection must pass
-# through unparsed. A new namespace that they must reach with an identity needs
-# its mesh-direct Service here.
+# through unparsed. A new destination that they must reach with an identity needs
+# its headless Service here (or the mesh-direct of its namespace).
 apiVersion: networking.istio.io/v1
 kind: Sidecar
 metadata:
@@ -85,9 +85,16 @@ spec:
     - "./contour.projectcontour.svc.cluster.local"
     - "./mesh-direct.projectcontour.svc.cluster.local"
     - "default/mesh-direct.default.svc.cluster.local"
+    - "default/paseo-headless.default.svc.cluster.local"
+    - "default/selfoss-headless.default.svc.cluster.local"
+    - "default/snappymail-headless.default.svc.cluster.local"
+    - "default/vikunja-headless.default.svc.cluster.local"
+    - "default/webhook-txt-dnsimple-headless.default.svc.cluster.local"
     - "immich/mesh-direct.immich.svc.cluster.local"
+    - "immich/immich-server-headless.immich.svc.cluster.local"
     - "papra/mesh-direct.papra.svc.cluster.local"
     - "sleep-analyzer/mesh-direct.sleep-analyzer.svc.cluster.local"
+    - "sleep-analyzer/sleep-web-headless.sleep-analyzer.svc.cluster.local"
 ---
 apiVersion: networking.istio.io/v1
 kind: Sidecar
@@ -106,6 +113,7 @@ spec:
     - "./mesh-direct.monitoring.svc.cluster.local"
     - "default/mesh-direct.default.svc.cluster.local"
     - "immich/mesh-direct.immich.svc.cluster.local"
+    - "immich/immich-server-headless.immich.svc.cluster.local"
     - "media/mesh-direct.media.svc.cluster.local"
     - "nats/mesh-direct.nats.svc.cluster.local"
     - "projectcontour/mesh-direct.projectcontour.svc.cluster.local"

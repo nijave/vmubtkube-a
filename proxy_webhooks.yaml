@@ -1,4 +1,4 @@
-# One host for all webhooks, one path for each: /<UUID>/<Service name>, which the
+# One host for all webhooks, one path for each: /<UUID>/<application>, which the
 # route strips. For a new webhook, add a route here, not a hostname. `Remote` is
 # the address that connects to Envoy, so a client cannot fake it with a header.
 apiVersion: cert-manager.io/v1
@@ -48,6 +48,6 @@ spec:
         - cidr: 172.16.0.0/22
           source: Remote
       services:
-        - name: webhook-txt-dnsimple
-          port: 80
+        - name: webhook-txt-dnsimple-headless
+          port: 8080
 ---

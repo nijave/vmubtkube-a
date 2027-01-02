@@ -607,22 +607,37 @@ spec:
             medium: Memory
             sizeLimit: 512Mi
 ---
+# Headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: paseo
+  name: paseo-headless
   namespace: default
   labels:
     app.kubernetes.io/name: paseo
 spec:
-  type: ClusterIP
+  clusterIP: None
   selector:
     app.kubernetes.io/name: paseo
   ports:
-    - name: http
+    - name: tcp-http
       port: 6767
       targetPort: http
       protocol: TCP
+---
+# Without this, a caller can fall back to plaintext: the namespace also has pods
+# without a sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: paseo-headless
+  namespace: default
+spec:
+  host: paseo-headless.default.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
 ---
 apiVersion: v1
 kind: ServiceAccount

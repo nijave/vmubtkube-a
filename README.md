@@ -139,13 +139,14 @@ by the workload (`argocd-server-tls`), and `proxy_homeassistant.yaml` /
 hostname or certificate of their own. Each one is a route in
 `proxy_webhooks.yaml`:
 
-- The prefix is `/<UUID>/<Service name>`. All routes use the same UUID.
+- The prefix is `/<UUID>/<application>`. All routes use the same UUID.
 - `pathRewritePolicy` removes the prefix, so the application gets its own paths.
 - `ipAllowPolicy` with `source: Remote` and `172.16.0.0/22` limits a route to the
   LAN. The hostname also resolves on the internet, so without it the route is
   public.
-- The Service is a plain ClusterIP on HTTP port 80, without the external-dns
-  annotation. TLS ends in Contour.
+- The Service has no external-dns annotation and serves plain HTTP. TLS ends in
+  Contour. For a webhook in the mesh, the Service is headless
+  ([why](docs/istio-sidecar-runbook.md#callers-that-use-the-pod-ip)).
 
 The Argo CD webhook is an exception: `proxy_argocd_webhook.yaml`.
 

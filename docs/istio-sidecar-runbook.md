@@ -44,17 +44,56 @@ cannot schedule onto such a node. The alert `IstioNodeStillTainted` reports it.
 4. Name each Service port for its protocol: `http-`, `grpc-`, `tcp-`, or
    `https-`/`tls-` if the application has its own TLS. A port named `http` that
    carries TLS does not work.
-5. If a client connects to the **pod IP** (Prometheus, the CloudNativePG operator,
-   Thanos, NATS), add the port to `mesh-direct` in `istio-mesh-direct.yaml`.
-   Without it, the client's sidecar passes the connection on without a mesh
-   identity, and a policy with principals rejects it.
-   If its DestinationRule has `subjectAltNames`, add the new ServiceAccount.
+5. If a client connects to the **pod IP** (Contour, Prometheus, the CloudNativePG
+   operator, Thanos, NATS), make the Service headless
+   ([Callers that use the pod IP](#callers-that-use-the-pod-ip)). Without it, the
+   client's sidecar passes the connection on without a mesh identity, and a
+   policy with principals rejects it.
 6. If a policy names a client in another namespace, add the Service to the scope
    of that client in `istio-sidecar-scope.yaml` ([Sidecar scope](#sidecar-scope)).
    Do this in both directions if the new workload is also a client. CI fails if an
    entry is missing.
 7. If a proxy in the pod forwards the `Host` header of its clients, read
    [Wrong Host header](#wrong-host-header).
+
+### Callers that use the pod IP
+
+A sidecar gives an identity only to connections to Services that it knows. For a
+headless Service with a TCP port, istiod gives it a listener for each pod IP, so
+a connection to a pod IP belongs to that Service too. Contour always connects to
+pod IPs, so a web application behind an `HTTPProxy` needs such a Service:
+
+- `clusterIP: None`, and the name `<application>-headless`. `clusterIP` is
+  immutable, so an existing Service needs a new name.
+- `port` is the container port. The sidecar matches the pod IP and this port.
+- The port is TCP for Istio, also if the application speaks HTTP: a name that
+  starts with `tcp-`, or `appProtocol: tcp` if a chart sets the name. A headless
+  Service with an HTTP port gets no listener for each pod IP. The cost is that
+  the sidecars report TCP metrics only for this port.
+- In a mixed namespace, add a `DestinationRule` with `ISTIO_MUTUAL` for the
+  Service, as in `paseo.yaml`. The other namespaces have one with a wildcard.
+- Add the Service to the scope of Contour's Envoy, and of Prometheus if it
+  scrapes the port, in `istio-sidecar-scope.yaml`.
+
+Use this Service for all callers, and do not add a second one for the same pods.
+Istio does not support a pod in several Services that [use one port number for
+different protocols](https://istio.io/latest/docs/ops/deployment/application-requirements/).
+Also, if a headless Service and another Service select the same pod, istiod
+1.32.2 does not tell connected callers about a new ServiceAccount of the pod.
+They reject its certificate until they connect to istiod again, which takes up to
+30 minutes. Tests with two Services showed this with equal and with different
+protocols and ports, and tests with one Service did not.
+
+`mesh-direct` in `istio-mesh-direct.yaml` is the older solution: one more
+headless Service for all mesh pods of a namespace. It stays where the
+application's own Service cannot be headless:
+
+- An operator makes the Service (CloudNativePG, Prometheus, Alertmanager).
+- The chart has no setting for it (Papra).
+- The Service needs a ClusterIP or HTTP balancing.
+
+There, add the port to `mesh-direct`, and the ServiceAccount to
+`subjectAltNames` if its DestinationRule has that list.
 
 ### Network policy
 
@@ -249,7 +288,8 @@ SNI or `-`. Look for the cause in this order:
    Add it to `istio-sidecar-scope.yaml`. The change works without a restart. If
    the CNPG operator is the client, the status of the `Cluster` is `Instance
    Status Extraction Error: HTTP communication issue`.
-2. The client uses the pod IP, and the port is not in `istio-mesh-direct.yaml`.
+2. The client uses the pod IP, and no headless Service in its scope has the port
+   ([Callers that use the pod IP](#callers-that-use-the-pod-ip)).
 3. The client sends a wrong `Host` header ([below](#wrong-host-header)).
 4. A `DestinationRule` turns mTLS off.
 
@@ -284,7 +324,7 @@ To repair it, either send the Service name as `Host`, or, if the application
 needs the public name, let the proxy use a second Service whose port name starts
 with `tcp-` (`app-mesh` in `weknora/frontend.yaml`). The sidecar then selects by
 address. The scope does not change this: the fault also occurs in one namespace.
-Contour is not affected, because it uses `mesh-direct`.
+Contour is not affected, because it connects to TCP ports of headless Services.
 
 ## Roll back to ambient
 

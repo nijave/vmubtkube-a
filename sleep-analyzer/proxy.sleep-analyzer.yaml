@@ -3,18 +3,22 @@
 # certificate signed by ca-ha.apps.somemissing.info. python-envoy-authz
 # verifies the cert and records OTel spans, passing sleep.apps.somemissing.info
 # through untouched.
+#
+# The Service is headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: sleep-web
+  name: sleep-web-headless
   namespace: sleep-analyzer
   labels:
     app: sleep-web
 spec:
+  clusterIP: None
   selector:
     app: sleep-web
   ports:
-    - name: http
+    - name: tcp-http
       port: 8080
       targetPort: http
       protocol: TCP
@@ -73,7 +77,7 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: sleep-web
+        - name: sleep-web-headless
           port: 8080
       timeoutPolicy:
         response: 30s

@@ -66,24 +66,39 @@ data:
     # Its socket needs a writable home directory, and nothing uses it.
     control_socket_disable = True
 ---
+# Headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: webhook-txt-dnsimple
+  name: webhook-txt-dnsimple-headless
   namespace: default
   labels:
     app.kubernetes.io/component: webhook-txt-dnsimple
     app.kubernetes.io/name: webhook-txt-dnsimple
 spec:
-  type: ClusterIP
+  clusterIP: None
   ports:
-  - name: http
-    port: 80
+  - name: tcp-http
+    port: 8080
     targetPort: http
     protocol: TCP
   selector:
     app.kubernetes.io/component: webhook-txt-dnsimple
     app.kubernetes.io/name: webhook-txt-dnsimple
+---
+# Without this, a caller can fall back to plaintext: the namespace also has pods
+# without a sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: webhook-txt-dnsimple-headless
+  namespace: default
+spec:
+  host: webhook-txt-dnsimple-headless.default.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
 ---
 apiVersion: v1
 kind: ServiceAccount

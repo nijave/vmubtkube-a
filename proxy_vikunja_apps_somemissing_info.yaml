@@ -47,8 +47,8 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: vikunja
-          port: 80
+        - name: vikunja-headless
+          port: 3456
       timeoutPolicy:
         response: 1h
       enableWebsockets: true

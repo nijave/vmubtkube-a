@@ -152,24 +152,39 @@ spec:
     storageClassName: zfs-generic-iscsi-csi-ephemeral
     cacheStorageClassName: zfs-generic-iscsi-csi-ephemeral
 ---
+# Headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: snappymail
+  name: snappymail-headless
   namespace: default
   labels:
     app.kubernetes.io/name: snappymail
     app.kubernetes.io/component: snappymail
 spec:
-  type: ClusterIP
+  clusterIP: None
   ports:
-    - name: http
-      port: 80
+    - name: tcp-http
+      port: 8888
       targetPort: http
       protocol: TCP
   selector:
     app.kubernetes.io/name: snappymail
     app.kubernetes.io/component: snappymail
+---
+# Without this, a caller can fall back to plaintext: the namespace also has pods
+# without a sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: snappymail-headless
+  namespace: default
+spec:
+  host: snappymail-headless.default.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -178,8 +193,8 @@ metadata:
   namespace: default
 automountServiceAccountToken: false
 ---
-# Only Contour's Envoy may reach SnappyMail. The ClusterIP is LAN-routable and
-# serves plain HTTP, which would bypass Contour's mTLS and python-envoy-authz.
+# Only Contour's Envoy may reach SnappyMail. It serves plain HTTP, and another
+# client would bypass Contour's mTLS and python-envoy-authz.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -338,8 +353,8 @@ spec:
     - conditions:
         - prefix: /
       services:
-        - name: snappymail
-          port: 80
+        - name: snappymail-headless
+          port: 8888
       timeoutPolicy:
         response: 5m
         idle: 300s
