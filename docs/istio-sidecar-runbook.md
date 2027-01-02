@@ -84,9 +84,14 @@ They reject its certificate until they connect to istiod again, which takes up t
 30 minutes. Tests with two Services showed this with equal and with different
 protocols and ports, and tests with one Service did not.
 
+If only Prometheus uses the pod IP and the workload has one replica, scrape its
+ClusterIP Service instead. `rustfs-metrics` in `application.rustfs.yaml` does this
+with `relabelings`. With more replicas, each scrape would reach a random one.
+
 `mesh-direct` in `istio-mesh-direct.yaml` is the older solution: one more
-headless Service for all mesh pods of a namespace. It stays where the
-application's own Service cannot be headless:
+headless Service for the mesh pods of a namespace that need it. Its selector must
+leave out the other pods. It stays where the application's own Service cannot be
+headless:
 
 - An operator makes the Service (CloudNativePG, Prometheus, Alertmanager).
 - The chart has no setting for it (Papra).

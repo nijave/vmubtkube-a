@@ -377,6 +377,9 @@ spec:
                 - name: otlp-http
                   port: 4318
                   targetPort: otlp-http
+                - name: tcp-metrics
+                  port: 8889
+                  targetPort: metrics
           - apiVersion: monitoring.coreos.com/v1
             kind: PodMonitor
             metadata:
@@ -394,3 +397,11 @@ spec:
                 - port: metrics
                   path: /metrics
                   interval: 30s
+                  # Scrape the one replica through its Service, where the sidecar
+                  # of Prometheus adds the mesh identity. `instance` stays the
+                  # pod address.
+                  relabelings:
+                    - sourceLabels: [__address__]
+                      targetLabel: instance
+                    - targetLabel: __address__
+                      replacement: rustfs-metrics.rustfs.svc.cluster.local:8889
