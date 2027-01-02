@@ -202,7 +202,10 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 
 - An application sees `127.0.0.6` as the client address, except on excluded
   ports. HTTP requests have the header `x-forwarded-client-cert` with the
-  client's identity.
+  client's identity. If the application needs the real address, an `EnvoyFilter`
+  with `use_remote_address` puts it in `X-Forwarded-For`, and the application
+  must trust `127.0.0.6` as a proxy (`jellyfin.yaml`). Without the filter, clients
+  can send a false `X-Forwarded-For`. Examine this after each Istio update.
 - Do not set `interceptionMode: TPROXY` to give the application the client's
   address. In Istio 1.32.2 the sidecar can then reuse the source port of a live
   client connection, and requests fail or hang for about 30 seconds

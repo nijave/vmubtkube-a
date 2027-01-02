@@ -654,7 +654,10 @@ spec:
             additionalScrapeConfigs:
             - job_name: jellyfin
               static_configs:
-              - targets: ['jellyfin.apps.somemissing.info:80']
+              # The Service name, so that the sidecar sends Prometheus's identity.
+              - targets: ['jellyfin.media.svc.cluster.local:80']
+                labels:
+                  instance: jellyfin.apps.somemissing.info:80
             - job_name: 'opnsense'
               scrape_interval: 10s
               static_configs:

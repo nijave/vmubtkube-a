@@ -20,11 +20,11 @@
 # unpackerr, cross-seed and yt-dlp are only clients. They have no policy, so the
 # default deny closes them, also the API of cross-seed on 2468, which nothing uses.
 #
-# Without a sidecar: deluge (gluetun sets its own firewall and routes), and
-# jellyfin (it would see every client as a loopback address). Traffic to them is
-# not encrypted by the mesh, and they have no policy. The sidecar of rtorrent
-# takes only the exporter's port, for the same reason as deluge (rtorrent.yaml has
-# its policy): the RPC and Flood ports are also outside the mesh.
+# Without a sidecar: deluge (gluetun sets its own firewall and routes). Traffic to
+# it is not encrypted by the mesh, and it has no policy. The sidecar of rtorrent
+# takes only the exporter's port, for the same reason (rtorrent.yaml has its
+# policy): the RPC and Flood ports are also outside the mesh. The policy of
+# jellyfin is in jellyfin.yaml.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

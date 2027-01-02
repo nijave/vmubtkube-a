@@ -89,6 +89,10 @@ metadata:
   namespace: media
   annotations:
     external-dns.kubernetes.io/hostname: jellyfin.apps.somemissing.info
+    # istiod 1.32.2 can miss a new ServiceAccount of pods that are also in a
+    # headless Service (mesh-direct). Clients in the mesh then reject the
+    # certificate of the pod (docs/istio-sidecar-runbook.md).
+    alpha.istio.io/kubernetes-serviceaccounts: jellyfin
   labels:
     app.kubernetes.io/component: jellyfin-server
     app.kubernetes.io/name: jellyfin
@@ -104,6 +108,111 @@ spec:
   selector:
     app.kubernetes.io/component: jellyfin-server
     app.kubernetes.io/name: jellyfin
+---
+# The objects up to the Deployment must exist before the pod: a custom resource is
+# applied after a Deployment by default.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jellyfin
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+automountServiceAccountToken: false
+---
+# Gives Jellyfin the address of the client. It needs the address for "allow remote
+# connections", the bitrate limits for remote clients and the activity log.
+#
+# The sidecar connects to Jellyfin from 127.0.0.6. With use_remote_address it adds
+# the real address to X-Forwarded-For, and Jellyfin trusts the last entry because
+# the init container known-proxy makes 127.0.0.6 a known proxy. Istio has no
+# setting for it. Without this filter, a client can send a false address in
+# X-Forwarded-For. EnvoyFilter is not a stable API, so after an Istio update, make
+# sure that the dashboard shows real addresses.
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: jellyfin-client-address
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  workloadSelector:
+    labels:
+      app.kubernetes.io/component: jellyfin-server
+      app.kubernetes.io/name: jellyfin
+  configPatches:
+  - applyTo: NETWORK_FILTER
+    match:
+      context: SIDECAR_INBOUND
+      listener:
+        filterChain:
+          filter:
+            name: envoy.filters.network.http_connection_manager
+    patch:
+      operation: MERGE
+      value:
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          use_remote_address: true
+---
+# Same two rules as the other web UIs (istio-authorizationpolicy-media.yaml).
+# Jellyfin has its own login.
+#
+# A mesh pod that connects to the pod IP gets in through the second rule, as a LAN
+# client does, because mesh-direct does not have 8096. Do not add it there: if
+# Istio takes the TCP port of mesh-direct instead of the HTTP port of the Service,
+# the EnvoyFilter above has no effect.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: jellyfin-allow
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: jellyfin-server
+      app.kubernetes.io/name: jellyfin
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/radarr
+        - cluster.local/ns/media/sa/sonarr
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8096"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
+    - operation:
+        ports: ["8096"]
+---
+# Sonarr and Radarr have the LAN name of Jellyfin in their settings. A sidecar
+# selects an HTTP destination by this name, so without the route the request goes
+# out as plaintext and without an identity.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: jellyfin-lan-name
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  exportTo: ["."]
+  hosts:
+  - jellyfin.apps.somemissing.info
+  http:
+  - route:
+    - destination:
+        host: jellyfin.media.svc.cluster.local
+        port:
+          number: 80
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -126,7 +235,9 @@ spec:
       labels:
         app.kubernetes.io/component: jellyfin-server
         app.kubernetes.io/name: jellyfin
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: jellyfin
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -151,6 +262,43 @@ spec:
         securityContext:
           privileged: true
           runAsUser: 0
+        resources:
+          requests:
+            cpu: 5m
+            memory: 8Mi
+          limits:
+            cpu: 50m
+            memory: 32Mi
+      # Adds the sidecar's address to "Known proxies" and keeps all other network
+      # settings. Why: see the EnvoyFilter above. Jellyfin uses its defaults for the
+      # settings that are not in the file.
+      - name: known-proxy
+        # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/jellyfin
+        image: registry.apps.nickv.me/nijave/jellyfin:v12.4.0-fork
+        command:
+        - sh
+        - -c
+        - |
+          set -e
+          f=/var/lib/jellyfin/config/network.xml
+          if [ ! -s "$f" ]; then
+            mkdir -p "${f%/*}"
+            echo '<NetworkConfiguration><KnownProxies /></NetworkConfiguration>' > "$f"
+          fi
+          perl -0777 -i -pe '
+            my $p = "<string>127.0.0.6</string>";
+            unless (m{<KnownProxies>.*?\Q$p\E.*?</KnownProxies>}s) {
+              s{<KnownProxies\s*/>}{<KnownProxies>\n    $p\n  </KnownProxies>}
+                or s{<KnownProxies>}{<KnownProxies>\n    $p}
+                or s{</NetworkConfiguration>}{  <KnownProxies>\n    $p\n  </KnownProxies>\n</NetworkConfiguration>};
+            }' "$f"
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+        - name: config
+          mountPath: /var/lib/jellyfin
         resources:
           requests:
             cpu: 5m
