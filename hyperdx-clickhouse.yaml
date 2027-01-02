@@ -116,7 +116,7 @@ spec:
                     topologyKey: kubernetes.io/hostname
           containers:
             - name: clickhouse-keeper
-              image: clickhouse/clickhouse-keeper:26.12.10.4-alpine
+              image: clickhouse/clickhouse-keeper:26.12.14.7-alpine
               imagePullPolicy: IfNotPresent
               resources:
                 requests:
@@ -301,7 +301,7 @@ spec:
                     topologyKey: kubernetes.io/hostname
           containers:
             - name: clickhouse
-              image: clickhouse/clickhouse-server:26.12.10.4-alpine
+              image: clickhouse/clickhouse-server:26.12.14.7-alpine
               imagePullPolicy: IfNotPresent
               env:
                 # For clickhouse-client in this container (kubectl exec).
@@ -469,14 +469,14 @@ data:
     # Wait for every replica to be reachable so the Replicated DB engine
     # can propagate DDL to the full cluster on the first attempt.
     for host in $CH_REPLICAS; do
-      until clickhouse-client --host "$host" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null 2>&1; do
+      until clickhouse-client --host "$host" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null 2>&1; do
         echo "waiting for $host..."
         sleep 3
       done
       echo "$host ready"
     done
 
-    clickhouse-client --host "$CH_HOST" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
+    clickhouse-client --host "$CH_HOST" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
       --query "CREATE DATABASE IF NOT EXISTS $DATABASE ENGINE = Replicated('/clickhouse/databases/$DATABASE', '{shard}', '{replica}')"
 
     BASE_URL="https://raw.githubusercontent.com/hyperdxio/hyperdx/${SQL_REF}/docker/otel-collector/schema/seed"
@@ -486,13 +486,13 @@ data:
         | sed -e "s|\${DATABASE}|$DATABASE|g" \
               -e "s|\${TABLES_TTL}|$TABLES_TTL|g" \
               -e 's|ENGINE = MergeTree|ENGINE = ReplicatedMergeTree|g' \
-        | clickhouse-client --host "$CH_HOST" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery
+        | clickhouse-client --host "$CH_HOST" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery
     done
 
     # The OTel ClickHouse exporter creates these auxiliary trace lookup
     # objects on first write; pre-create them as Replicated so the
     # exporter's CREATE IF NOT EXISTS becomes a no-op.
-    clickhouse-client --host "$CH_HOST" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery <<SQL
+    clickhouse-client --host "$CH_HOST" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery <<SQL
     CREATE TABLE IF NOT EXISTS $DATABASE.otel_traces_trace_id_ts (
       TraceId String CODEC(ZSTD(1)),
       Start DateTime CODEC(Delta(4), ZSTD(1)),
@@ -539,7 +539,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: seed
-          image: clickhouse/clickhouse-server:26.12.10.4-alpine
+          image: clickhouse/clickhouse-server:26.12.14.7-alpine
           command: ["/bin/sh", "/seed/seed.sh"]
           env:
             - name: SQL_REF

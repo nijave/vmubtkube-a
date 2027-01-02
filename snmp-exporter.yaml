@@ -132,7 +132,27 @@ spec:
         - |
           ORIG=/config/snmp.yml
           NEW=/new/snmp.merge.yml
-          yq --inplace '. *n load("'"$NEW"'")' "$ORIG"
+          # Merge the repo-owned auths, then derive a scoped interface module from
+          # the image's if_mib. yq '*n' only adds missing keys, so if_mib itself
+          # cannot be overridden here: copy it to if_core and shrink if_core's walk
+          # to the columns worth scraping (labels + link state + HC octets + errors).
+          yq --inplace '
+            . *n load("'"$NEW"'")
+            | .modules.if_core = .modules.if_mib
+            | .modules.if_core.walk = [
+                "1.3.6.1.2.1.2.2.1.2",   # ifDescr (lookup label)
+                "1.3.6.1.2.1.2.2.1.8",   # ifOperStatus
+                "1.3.6.1.2.1.2.2.1.13",  # ifInDiscards
+                "1.3.6.1.2.1.2.2.1.14",  # ifInErrors
+                "1.3.6.1.2.1.2.2.1.19",  # ifOutDiscards
+                "1.3.6.1.2.1.2.2.1.20",  # ifOutErrors
+                "1.3.6.1.2.1.31.1.1.1.1",  # ifName (lookup label)
+                "1.3.6.1.2.1.31.1.1.1.6",  # ifHCInOctets
+                "1.3.6.1.2.1.31.1.1.1.10", # ifHCOutOctets
+                "1.3.6.1.2.1.31.1.1.1.15", # ifHighSpeed
+                "1.3.6.1.2.1.31.1.1.1.18"  # ifAlias (lookup label)
+              ]
+          ' "$ORIG"
         volumeMounts:
           - name: generated-config
             mountPath: /config
@@ -251,4 +271,4 @@ spec:
     params:
       auth: [parents-router]
       target: ["192.168.252.1"]
-      module: [if_mib,system,ucd_system_stats,ucd_memory,ucd_la_table,hrSystem,hrStorage,hrDevice]
+      module: [if_core,system,ucd_system_stats,ucd_memory,ucd_la_table,hrSystem,hrStorage,hrDevice]

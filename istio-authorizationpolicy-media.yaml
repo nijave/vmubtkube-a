@@ -1,0 +1,185 @@
+# Who calls whom (read from the settings of the applications, 2026-12-30):
+#   sonarr, radarr -> prowlarr, sabnzbd, rtorrent, jellyfin
+#   prowlarr       -> sonarr, radarr, sabnzbd
+#   cross-seed     -> prowlarr, rtorrent
+#   unpackerr      -> sonarr, radarr
+#   yt-dlp         -> bgutil-provider
+#
+# Each web UI has two rules. The first names the applications that may call it. The
+# second lets in clients without a mesh identity (`notPrincipals: ["*"]`): browsers
+# and apps on the LAN use the *.k8s.somemissing.info names on the same port. Another
+# application of the mesh in this namespace is denied, also on the pod IP, because
+# mesh-direct (istio-mesh-direct.yaml) has these ports. Two kinds of pods are not
+# denied, because to the policy they look like a LAN client: a pod without a
+# sidecar, and a mesh pod of another namespace without these Services in its scope.
+#
+# Access control for clients without an identity stays with the application. Sonarr,
+# Radarr and Prowlarr have a login. SABnzbd has only its API key: without a user
+# name in its settings, the web UI is open.
+#
+# unpackerr, cross-seed and yt-dlp are only clients. They have no policy, so the
+# default deny closes them, also the API of cross-seed on 2468, which nothing uses.
+#
+# Without a sidecar: deluge (gluetun sets its own firewall and routes), and
+# jellyfin (it would see every client as a loopback address). Traffic to them is
+# not encrypted by the mesh, and they have no policy. The sidecar of rtorrent
+# takes only the exporter's port, for the same reason as deluge (rtorrent.yaml has
+# its policy): the RPC and Flood ports are also outside the mesh.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: sonarr-allow
+  namespace: media
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: sonarr
+      app.kubernetes.io/name: arr
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/unpackerr
+    to:
+    - operation:
+        ports: ["8989"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/prowlarr
+    to:
+    - operation:
+        ports: ["9898"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
+    - operation:
+        ports: ["8989", "9898"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["9707"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: radarr-allow
+  namespace: media
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: radarr
+      app.kubernetes.io/name: arr
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/prowlarr
+        - cluster.local/ns/media/sa/unpackerr
+    to:
+    - operation:
+        ports: ["7878"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
+    - operation:
+        ports: ["7878"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["9707"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: prowlarr-allow
+  namespace: media
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: prowlarr
+      app.kubernetes.io/name: arr
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/cross-seed
+        - cluster.local/ns/media/sa/radarr
+        - cluster.local/ns/media/sa/sonarr
+    to:
+    - operation:
+        ports: ["9696"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
+    - operation:
+        ports: ["9696"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["9707"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: sabnzbd-allow
+  namespace: media
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: sabnzbd
+      app.kubernetes.io/name: arr
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/prowlarr
+        - cluster.local/ns/media/sa/radarr
+        - cluster.local/ns/media/sa/sonarr
+    to:
+    - operation:
+        ports: ["8080"]
+  - from:
+    - source:
+        notPrincipals: ["*"]
+    to:
+    - operation:
+        ports: ["8080"]
+---
+# Only the yt-dlp CronJob uses the PO token provider, so this port is not open to
+# the LAN.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: bgutil-provider-allow
+  namespace: media
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: bgutil-provider
+      app.kubernetes.io/name: yt-dlp
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/media/sa/yt-dlp
+    to:
+    - operation:
+        ports: ["4416"]

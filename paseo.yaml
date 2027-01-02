@@ -392,7 +392,7 @@ spec:
       initContainers:
         - name: paseo-bootstrap
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
-          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:2bdcb8434fe36c0204e49ad38643d19b933aa5ace2a220bbf38a0fb5b5562238
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:c7160fbecaac8bc94ffea406aaaf267e4e8d2ab504bc257adfdb252360284143
           command: ["/usr/local/bin/paseo-bootstrap"]
           securityContext:
             runAsNonRoot: true
@@ -427,7 +427,7 @@ spec:
       containers:
         - name: paseo
           # renovate: datasource=custom.private-registry depName=registry.apps.nickv.me/nijave/paseo-runner
-          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:2bdcb8434fe36c0204e49ad38643d19b933aa5ace2a220bbf38a0fb5b5562238
+          image: registry.apps.nickv.me/nijave/paseo-runner:latest@sha256:c7160fbecaac8bc94ffea406aaaf267e4e8d2ab504bc257adfdb252360284143
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -607,22 +607,37 @@ spec:
             medium: Memory
             sizeLimit: 512Mi
 ---
+# Headless with a tcp port, because Contour connects to the pod IP
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
 apiVersion: v1
 kind: Service
 metadata:
-  name: paseo
+  name: paseo-headless
   namespace: default
   labels:
     app.kubernetes.io/name: paseo
 spec:
-  type: ClusterIP
+  clusterIP: None
   selector:
     app.kubernetes.io/name: paseo
   ports:
-    - name: http
+    - name: tcp-http
       port: 6767
       targetPort: http
       protocol: TCP
+---
+# Without this, a caller can fall back to plaintext: the namespace also has pods
+# without a sidecar.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: paseo-headless
+  namespace: default
+spec:
+  host: paseo-headless.default.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
 ---
 apiVersion: v1
 kind: ServiceAccount
