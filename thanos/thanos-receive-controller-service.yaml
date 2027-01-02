@@ -1,0 +1,17 @@
+# Gives Prometheus a mesh identity at the pod IP (docs/istio-sidecar-runbook.md,
+# "Callers that use the pod IP"). The PodMonitor finds the pod, not this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: thanos-receive-controller
+  name: thanos-receive-controller-headless
+  namespace: thanos
+spec:
+  clusterIP: None
+  ports:
+  - name: tcp-internal
+    port: 8080
+    targetPort: 8080
+  selector:
+    app.kubernetes.io/name: thanos-receive-controller

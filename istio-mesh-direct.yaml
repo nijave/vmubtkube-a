@@ -17,9 +17,9 @@
 # there. No pod IP or CIDR is written in this file.
 #
 #   - The selector is a label that the sidecar injector sets. A pod without a
-#     sidecar is not selected. In `default` and `immich`, a second label limits
-#     it to the database: a pod that has its own headless Service must not be in
-#     `mesh-direct` too.
+#     sidecar is not selected. Add a second label where not every mesh pod of the
+#     namespace needs the ports: a pod that another Service already serves must
+#     not be in `mesh-direct` too.
 #   - Port names start with `tcp-` on purpose: only a TCP port gets listeners
 #     per pod IP. `port` must equal the container port.
 #   - The application's own Service must be older than `mesh-direct`. When two
@@ -290,6 +290,7 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
+    app.kubernetes.io/name: papra
     security.istio.io/tlsMode: istio
   ports:
   # Contour
@@ -475,6 +476,7 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
+    cnpg.io/podRole: instance
     security.istio.io/tlsMode: istio
   ports:
   # CNPG operator, other instances
