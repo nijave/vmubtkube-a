@@ -85,13 +85,14 @@ of 800 series from the index, or compaction failed again. Each ingestor must sta
 one time with an empty data directory:
 
 1. Remove the flag, and set `updateStrategy: OnDelete` so that the merge does not
-   restart the pods.
+   restart the pods. This also needs the Argo CD sync option `Replace=true` on the
+   StatefulSet, because server-side apply cannot remove the default `rollingUpdate`.
 2. For one ingestor at a time, make sure that its finished blocks are uploaded.
    Set the reclaim policy of its volume to `Retain`. Then delete the claim and the
    pod.
 3. Before the next one, make sure that the pod is ready, receives samples and has
    uploaded a block.
-4. Set `updateStrategy` back to `RollingUpdate`. Delete the old volumes when you do
+4. Set `updateStrategy` back to `RollingUpdate` and remove `Replace=true`. Delete the old volumes when you do
    not need them.
 
 Until this is complete, do not restart or evict a healthy ingestor.
