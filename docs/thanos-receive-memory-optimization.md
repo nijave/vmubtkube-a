@@ -26,6 +26,9 @@ pick this up without re-deriving the analysis.
   `--enable-auto-gomemlimit`, `--tsdb.out-of-order.time-window=30m`, exemplars
   disabled. Do not add `--tsdb.memory-snapshot-on-shutdown`: it caused a full disk
   ([thanos-receive-snapshot-corruption.md](thanos-receive-snapshot-corruption.md)).
+- Memory request 4 GiB (since 2027-01-02, 1 GiB before), limit 6 GiB. In December
+  2026 the working set of an ingestor was 2.5 GiB (p50), 3.3 to 3.7 GiB (p95) and
+  4.4 to 5.1 GiB (maximum), with about 660k head series.
 - Remote-write filtering lives in `application.kube-prometheus.yaml` under
   `prometheusSpec.remoteWrite[0].writeRelabelConfigs`.
 

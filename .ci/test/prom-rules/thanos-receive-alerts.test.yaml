@@ -1,0 +1,62 @@
+# Unit tests for two rules in thanos/thanos-receive-rules.yaml (PrometheusRule
+# thanos/thanos-receive-rules).
+# Run: sh .ci/validate-prom-rules.sh
+rule_files:
+  - thanos/thanos-receive-rules.yaml
+evaluation_interval: 5m
+tests:
+  # Times in milliseconds. 5 minutes are 300000 ms.
+  - name: a head that is not compacted fires, a healthy and an empty one do not
+    interval: 5m
+    input_series:
+      - {series: 'prometheus_tsdb_head_max_time{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="big"}', values: '7200000+300000x200'}
+      - {series: 'prometheus_tsdb_head_min_time{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="big"}', values: '0+0x200'}
+      # Spans 4 hours, the normal maximum.
+      - {series: 'prometheus_tsdb_head_max_time{job="thanos-receive-ingestor-default",instance="b:10902",pod="ingestor-2",tenant="big"}', values: '14400000+300000x200'}
+      - {series: 'prometheus_tsdb_head_min_time{job="thanos-receive-ingestor-default",instance="b:10902",pod="ingestor-2",tenant="big"}', values: '0+300000x200'}
+      # The TSDB reports these limits for an empty head.
+      - {series: 'prometheus_tsdb_head_max_time{job="thanos-receive-ingestor-default",instance="b:10902",pod="ingestor-2",tenant="empty"}', values: '-9.223372036854776e+18+0x200'}
+      - {series: 'prometheus_tsdb_head_min_time{job="thanos-receive-ingestor-default",instance="b:10902",pod="ingestor-2",tenant="empty"}', values: '9.223372036854776e+18+0x200'}
+    alert_rule_test:
+      # More than 5 hours since 3h05m, for 2h55m.
+      - {eval_time: 6h, alertname: ThanosReceiveHeadNotCompacted, exp_alerts: []}
+      - eval_time: 8h
+        alertname: ThanosReceiveHeadNotCompacted
+        exp_alerts:
+          - exp_labels: {severity: critical, job: thanos-receive-ingestor-default, instance: "a:10902", pod: ingestor-1, tenant: big}
+            exp_annotations:
+              summary: Thanos Receive does not compact its head.
+              description: The head of tenant big in ingestor-1 spans 10 hours, normal is at most 4. Compaction fails, and the disk fills in about a day. Look for "compaction failed" in the log of the pod. See docs/thanos-receive-snapshot-corruption.md.
+
+  - name: a long head after a restart stays quiet if compaction catches up
+    interval: 5m
+    input_series:
+      - {series: 'prometheus_tsdb_head_max_time{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-0",tenant="big"}', values: '61200000+300000x100'}
+      - {series: 'prometheus_tsdb_head_min_time{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-0",tenant="big"}', values: '0+0x24 61200000+300000x75'}
+    alert_rule_test:
+      - {eval_time: 2h, alertname: ThanosReceiveHeadNotCompacted, exp_alerts: []}
+      - {eval_time: 4h, alertname: ThanosReceiveHeadNotCompacted, exp_alerts: []}
+
+  - name: a tenant without uploads fires although another tenant uploads
+    interval: 5m
+    input_series:
+      - {series: 'thanos_shipper_uploads_total{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="big"}', values: '5+0x240'}
+      - {series: 'prometheus_tsdb_head_samples_appended_total{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="big",type="float"}', values: '0+1000x240'}
+      - {series: 'thanos_shipper_uploads_total{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="small"}', values: '5+0.05x240'}
+      - {series: 'prometheus_tsdb_head_samples_appended_total{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="small",type="float"}', values: '0+10x240'}
+      # A tenant that gets no samples has nothing to upload.
+      - {series: 'thanos_shipper_uploads_total{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="idle"}', values: '5+0x240'}
+      - {series: 'prometheus_tsdb_head_samples_appended_total{job="thanos-receive-ingestor-default",instance="a:10902",pod="ingestor-1",tenant="idle",type="float"}', values: '100+0x240'}
+      # A new pod, 12 hours after the others, with its first block after 4 hours.
+      - {series: 'thanos_shipper_uploads_total{job="thanos-receive-ingestor-default",instance="c:10902",pod="ingestor-2",tenant="big"}', values: '_x144 0+0x48 1+0x48'}
+      - {series: 'prometheus_tsdb_head_samples_appended_total{job="thanos-receive-ingestor-default",instance="c:10902",pod="ingestor-2",tenant="big",type="float"}', values: '_x144 0+1000x96'}
+    alert_rule_test:
+      - {eval_time: 8h, alertname: ThanosReceiveNoUpload, exp_alerts: []}
+      - eval_time: 19h
+        alertname: ThanosReceiveNoUpload
+        exp_alerts:
+          - exp_labels: {severity: critical, job: thanos-receive-ingestor-default, instance: "a:10902", pod: ingestor-1, tenant: big}
+            exp_annotations:
+              summary: Thanos Receive has not uploaded latest data to object storage.
+              description: Thanos Receive ingestor-1 has not uploaded a block of tenant big to object storage for at least 6 hours.
+              runbook_url: https://github.com/thanos-io/thanos/tree/main/mixin/runbook.md#alert-name-thanosreceivenoupload

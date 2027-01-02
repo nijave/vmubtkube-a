@@ -34,7 +34,7 @@ The bytes on the disk are correct. The records contradict each other.
 | Time | Event |
 |---|---|
 | 2026-12-29 | Clean restart of all ingestors. ingestor-1 starts from a snapshot. |
-| 2026-12-30 00:55 | `vmubtkube-a22` runs out of memory. The kernel kills ingestor-1, which used 3.2 GiB with a request of 1 GiB. |
+| 2026-12-30 00:55 | `vmubtkube-a22` runs out of memory. The kernel kills ingestor-1, which used 3.2 GiB with a request of 1 GiB (4 GiB since 2027-01-02). |
 | from 2026-12-30 | Each compaction fails. |
 | 2026-12-31 11:55 | The volume is full. The pod goes into `CrashLoopBackOff`. |
 
@@ -99,7 +99,8 @@ volume:
 
 - The log of an ingestor has `compaction failed` with `out-of-order series added`,
   or `Overlapping m-map chunks on duplicate series records` at the start.
-- `prometheus_tsdb_wal_storage_size_bytes` grows for more than a few hours. The
-  normal value is about 2.5 GB in tenant `vmubtkube-a`.
-- `ThanosReceiveNoUpload` came 33 hours late, because a small tenant still
-  uploaded blocks.
+- `ThanosReceiveHeadNotCompacted`: the head of a tenant spans more than 5 hours.
+  For this failure, it would have come about 30 hours before the disk was full.
+  `prometheus_tsdb_compactions_failed_total` stayed at 0.
+- `ThanosReceiveNoUpload`: it looks at each tenant. The old rule came 33 hours
+  late, because a small tenant still uploaded blocks.

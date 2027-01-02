@@ -152,7 +152,8 @@ spec:
             memory: 6Gi
             cpu: 1250m
           requests:
-            memory: 1024Mi
+            # p95 of the working set is 3.3 to 3.7 GiB (December 2026).
+            memory: 4Gi
             cpu: 200m
         terminationMessagePolicy: FallbackToLogsOnError
         volumeMounts:
