@@ -79,3 +79,9 @@ repos:
         language: system
         files: ^(weknora/cluster\.weknora\.yaml|\.ci/test/weknora-extension-versions\.sh)$
         pass_filenames: false
+      - id: immich-extension-versions
+        name: Immich CNPG image, vchord extension, and serverName match PG major (no network)
+        entry: sh .ci/test/immich-extension-versions-test.sh
+        language: system
+        files: ^(immich/cluster\.immich\.yaml|\.ci/test/immich-extension-versions(-test)?\.sh)$
+        pass_filenames: false

@@ -241,6 +241,13 @@ steps:
       - sh .ci/test/weknora-extension-versions.sh
       - sh .ci/test/weknora-chart-overlay.sh
 
+  immich-static-checks:
+    # renovate: datasource=docker depName=alpine/k8s
+    image: alpine/k8s:1.38.0
+    commands:
+      - sh .ci/test/immich-extension-versions.sh
+      - sh .ci/test/immich-extension-versions-test.sh
+
   vendir-push:
     # renovate: datasource=docker depName=alpine/k8s
     image: alpine/k8s:1.38.0
