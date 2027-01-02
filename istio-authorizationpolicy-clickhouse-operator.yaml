@@ -1,0 +1,21 @@
+# The operator is a client of ClickHouse. Its only inbound port in use is 9999,
+# its own metrics. The ClickHouse metrics on 8888 have no scrape and stay closed.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: clickhouse-operator-allow
+  namespace: operators
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: altinity-clickhouse-operator
+      app.kubernetes.io/instance: clickhouse-operator
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["9999"]

@@ -1,0 +1,154 @@
+# Transitional: 2181, 9444 and 27017 are open to every client, as they were
+# without sidecars. ClickHouse Keeper and MongoDB restart one pod at a time. With
+# principals here, a pod that has no sidecar yet cannot reach one that has: the
+# first Keeper pod never joins the quorum again, and the rollout stops. The
+# follow-up closes these ports when every pod has its sidecar.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: clickhouse-allow
+  namespace: hyperdx
+spec:
+  selector:
+    matchLabels:
+      clickhouse.altinity.com/chi: hyperdx
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/hyperdx/sa/hyperdx-clickstack-app
+        - cluster.local/ns/monitoring/sa/prom-grafana
+        - cluster.local/ns/operators/sa/clickhouse-operator-altinity-clickhouse-operator
+    to:
+    - operation:
+        ports: ["8123"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/hyperdx/sa/clickhouse
+        - cluster.local/ns/hyperdx/sa/clickhouse-schema-seed
+        - cluster.local/ns/hyperdx/sa/hyperdx-otel-collector
+    to:
+    - operation:
+        ports: ["9000"]
+  # Replication between the replicas
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/hyperdx/sa/clickhouse
+    to:
+    - operation:
+        ports: ["9009"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/hyperdx/sa/hyperdx-otel-collector
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["9363"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: clickhouse-keeper-allow
+  namespace: hyperdx
+spec:
+  selector:
+    matchLabels:
+      clickhouse-keeper.altinity.com/chk: hyperdx
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        ports: ["2181", "9444"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["7000"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: hyperdx-mongo-allow
+  namespace: hyperdx
+spec:
+  selector:
+    matchLabels:
+      app: hyperdx-svc
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        ports: ["27017"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["9216"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: hyperdx-app-allow
+  namespace: hyperdx
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: hyperdx
+      app.kubernetes.io/name: clickstack
+  action: ALLOW
+  rules:
+  # The UI at hyperdx.k8s.somemissing.info, for browsers on the LAN without a
+  # mesh identity.
+  - to:
+    - operation:
+        ports: ["3000"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/hyperdx/sa/hyperdx-otel-collector
+    to:
+    - operation:
+        ports: ["4320"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: hyperdx-otel-collector-allow
+  namespace: hyperdx
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: hyperdx
+      app.kubernetes.io/name: otel-collector
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/otel-collector-opentelemetry-collector
+        - cluster.local/ns/monitoring/sa/otel-logs-opentelemetry-collector
+    to:
+    - operation:
+        ports: ["4317"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/hyperdx/sa/hyperdx-clickstack-app
+    to:
+    - operation:
+        ports: ["4318"]
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["8888"]

@@ -1,5 +1,4 @@
-# Logs DaemonSet is scraped by Prometheus on 8888; outbound to HyperDX is
-# passthrough until Phase 3.
+# Logs DaemonSet is scraped by Prometheus on 8888.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:

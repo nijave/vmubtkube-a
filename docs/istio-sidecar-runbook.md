@@ -130,8 +130,7 @@ that the client used (`PassthroughCluster`). What it loses:
   the OTLP receivers, `weknora-frontend`) have their own TLS. A new one with
   plain HTTP needs an entry to stay encrypted, as `thanos-query` has.
 - **HTTP retries, and balancing for each request.** The client's connection goes
-  to one pod that kube-proxy selects. Today this affects only the OTLP exports to
-  HyperDX, which has one collector pod.
+  to one pod that kube-proxy selects.
 - **Metrics for each destination.** The client's sidecar reports
   `destination_service_name="PassthroughCluster"`. The sidecar of the
   destination still reports the traffic, but without the client's identity.
@@ -203,6 +202,11 @@ NATS client port 4222 is captured and its policy applies, but it has no mesh TLS
 - An application sees `127.0.0.6` as the client address, except on excluded
   ports. HTTP requests have the header `x-forwarded-client-cert` with the
   client's identity.
+- Because of that, a source address check in an application does not work, and
+  it can fail open. ClickHouse takes every `127.x.x.x` for localhost, so a user
+  that is limited to localhost accepts every client that the policy lets in. Give
+  each such user a password (`default` in `hyperdx-clickhouse.yaml`). Look for
+  "no login for local addresses" and similar settings before you add a sidecar.
 - Do not set `interceptionMode: TPROXY` to give the application the client's
   address. In Istio 1.32.2 the sidecar can then reuse the source port of a live
   client connection, and requests fail or hang for about 30 seconds

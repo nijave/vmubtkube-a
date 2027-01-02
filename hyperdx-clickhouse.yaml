@@ -20,6 +20,19 @@ metadata:
 stringData:
   username: otelcollector
 ---
+# `default` has every privilege. ClickHouse takes 127.0.0.6, the address of its
+# sidecar, for localhost, so `networks` no longer limits this user to the pod.
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/basic-auth
+metadata:
+  name: clickhouse-default-credentials
+  namespace: hyperdx
+  annotations:
+    secret-generator.v1.mittwald.de/autogenerate: password
+stringData:
+  username: default
+---
 # Dedicated read-only dashboard user for Grafana. The password is mirrored
 # into monitoring via ExternalSecret (hyperdx-clickhouse-grafana-externalsecret.yaml);
 # SELECT grants on the otel database are applied by the schema-seed job below.
@@ -33,6 +46,13 @@ metadata:
     secret-generator.v1.mittwald.de/autogenerate: password
 stringData:
   username: grafana
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: clickhouse-keeper
+  namespace: hyperdx
+automountServiceAccountToken: false
 ---
 apiVersion: clickhouse-keeper.altinity.com/v1
 kind: ClickHouseKeeperInstallation
@@ -79,7 +99,9 @@ spec:
         metadata:
           labels:
             app: clickhouse-keeper
+            sidecar.istio.io/inject: "true"
         spec:
+          serviceAccountName: clickhouse-keeper
           securityContext:
             seccompProfile:
               type: RuntimeDefault
@@ -122,6 +144,13 @@ spec:
             requests:
               storage: 10Gi
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: clickhouse
+  namespace: hyperdx
+automountServiceAccountToken: false
+---
 apiVersion: clickhouse.altinity.com/v1
 kind: ClickHouseInstallation
 metadata:
@@ -142,6 +171,17 @@ spec:
         - host: keeper-hyperdx
           port: 2181
     users:
+      # Through the sidecar, every connection has the address 127.0.0.6, which
+      # ClickHouse takes for localhost. So `networks` lets every client in, and
+      # istio-authorizationpolicy-hyperdx.yaml decides who can connect. This user
+      # needs the entry, because the operator gives it only its own pod IP.
+      clickhouse_operator/networks/ip:
+        - 127.0.0.6/32
+      default/password:
+        valueFrom:
+          secretKeyRef:
+            name: clickhouse-default-credentials
+            key: password
       app/password:
         valueFrom:
           secretKeyRef:
@@ -217,6 +257,10 @@ spec:
         </clickhouse>
     clusters:
       - name: replicated
+        # Queries from one replica to the other run as the user of the original
+        # query. Without a secret they log in as `default` without a password.
+        secret:
+          auto: "True"
         layout:
           shardsCount: 1
           replicasCount: 2
@@ -238,7 +282,11 @@ spec:
           type: ClusterIP
     podTemplates:
       - name: clickhouse
+        metadata:
+          labels:
+            sidecar.istio.io/inject: "true"
         spec:
+          serviceAccountName: clickhouse
           securityContext:
             seccompProfile:
               type: RuntimeDefault
@@ -255,6 +303,13 @@ spec:
             - name: clickhouse
               image: clickhouse/clickhouse-server:26.12.14.7-alpine
               imagePullPolicy: IfNotPresent
+              env:
+                # For clickhouse-client in this container (kubectl exec).
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom: &default-password
+                    secretKeyRef:
+                      name: clickhouse-default-credentials
+                      key: password
               resources:
                 requests:
                   cpu: 500m
@@ -280,6 +335,8 @@ spec:
                 - secretRef:
                     name: clickhouse-backup-s3
               env:
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom: *default-password
                 - name: REMOTE_STORAGE
                   value: s3
                 - name: S3_ENDPOINT
@@ -412,14 +469,14 @@ data:
     # Wait for every replica to be reachable so the Replicated DB engine
     # can propagate DDL to the full cluster on the first attempt.
     for host in $CH_REPLICAS; do
-      until clickhouse-client --host "$host" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null 2>&1; do
+      until clickhouse-client --host "$host" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null 2>&1; do
         echo "waiting for $host..."
         sleep 3
       done
       echo "$host ready"
     done
 
-    clickhouse-client --host "$CH_HOST" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
+    clickhouse-client --host "$CH_HOST" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
       --query "CREATE DATABASE IF NOT EXISTS $DATABASE ENGINE = Replicated('/clickhouse/databases/$DATABASE', '{shard}', '{replica}')"
 
     BASE_URL="https://raw.githubusercontent.com/hyperdxio/hyperdx/${SQL_REF}/docker/otel-collector/schema/seed"
@@ -429,13 +486,13 @@ data:
         | sed -e "s|\${DATABASE}|$DATABASE|g" \
               -e "s|\${TABLES_TTL}|$TABLES_TTL|g" \
               -e 's|ENGINE = MergeTree|ENGINE = ReplicatedMergeTree|g' \
-        | clickhouse-client --host "$CH_HOST" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery
+        | clickhouse-client --host "$CH_HOST" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery
     done
 
     # The OTel ClickHouse exporter creates these auxiliary trace lookup
     # objects on first write; pre-create them as Replicated so the
     # exporter's CREATE IF NOT EXISTS becomes a no-op.
-    clickhouse-client --host "$CH_HOST" --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery <<SQL
+    clickhouse-client --host "$CH_HOST" --port 9000 --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery <<SQL
     CREATE TABLE IF NOT EXISTS $DATABASE.otel_traces_trace_id_ts (
       TraceId String CODEC(ZSTD(1)),
       Start DateTime CODEC(Delta(4), ZSTD(1)),
@@ -457,6 +514,13 @@ data:
 
     echo "schema seed complete"
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: clickhouse-schema-seed
+  namespace: hyperdx
+automountServiceAccountToken: false
+---
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -471,6 +535,7 @@ spec:
   ttlSecondsAfterFinished: 86400
   template:
     spec:
+      serviceAccountName: clickhouse-schema-seed
       restartPolicy: OnFailure
       containers:
         - name: seed

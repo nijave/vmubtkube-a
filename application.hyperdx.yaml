@@ -83,7 +83,11 @@ spec:
             CLICKHOUSE_PASSWORD: "placeholder"
             CLICKHOUSE_APP_PASSWORD: "placeholder"
             MONGODB_PASSWORD: "placeholder"
+          serviceAccount:
+            create: true
           deployment:
+            podLabels:
+              sidecar.istio.io/inject: "true"
             podSecurityContext:
               seccompProfile:
                 type: RuntimeDefault
@@ -102,6 +106,13 @@ spec:
           ingress:
             enabled: false
         otel-collector:
+          podLabels:
+            sidecar.istio.io/inject: "true"
+          ports:
+            otlp:
+              # TCP for the mesh, so that the sidecar of a client selects this
+              # Service by address and not by the gRPC authority.
+              appProtocol: tcp
           podSecurityContext:
             seccompProfile:
               type: RuntimeDefault
