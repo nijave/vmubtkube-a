@@ -1,10 +1,6 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  annotations:
-    # Temporary, for updateStrategy below: server-side apply cannot remove the
-    # default `rollingUpdate`, and Kubernetes rejects it with OnDelete.
-    argocd.argoproj.io/sync-options: Replace=true
   labels:
     app.kubernetes.io/component: database-write-hashring
     app.kubernetes.io/instance: thanos-receive-ingestor-default
@@ -18,11 +14,8 @@ spec:
   replicas: 5
   podManagementPolicy: "Parallel"
   minReadySeconds: 15
-  # Temporary. Each pod must start one time with an empty volume, by hand, because
-  # the old volumes can have a corrupt head
-  # (docs/thanos-receive-snapshot-corruption.md). Then set RollingUpdate.
   updateStrategy:
-    type: OnDelete
+    type: RollingUpdate
   selector:
     matchLabels:
       app.kubernetes.io/component: database-write-hashring
