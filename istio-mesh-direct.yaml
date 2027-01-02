@@ -9,7 +9,8 @@
 #   Prometheus          pod and endpoint targets, Alertmanager
 #   CNPG operator       instance status on 8000
 #   CNPG instances      the status port of the other instances
-#   Thanos              store and receive endpoints, found through DNS
+#   Thanos              store and receive endpoints, found through DNS (they have
+#                       headless Services of their own)
 #
 # For a headless Service with a TCP port, istiod gives each proxy one listener
 # per pod IP. One headless Service `mesh-direct` in a namespace therefore makes
@@ -377,25 +378,6 @@ spec:
     tls:
       mode: DISABLE
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: mesh-direct
-  namespace: rustfs
-  annotations:
-    # The other proxies do not need these listeners.
-    networking.istio.io/exportTo: ".,monitoring"
-spec:
-  clusterIP: None
-  publishNotReadyAddresses: true
-  selector:
-    security.istio.io/tlsMode: istio
-  ports:
-  # Prometheus
-  - name: tcp-rustfs-metrics
-    port: 8889
-    targetPort: 8889
----
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
 metadata:
@@ -418,6 +400,8 @@ spec:
     tls:
       mode: ISTIO_MUTUAL
 ---
+# Memcached, thanos-query and the receive router have no label in common, so each
+# needs a Service. The other Thanos pods have headless Services of their own.
 apiVersion: v1
 kind: Service
 metadata:
@@ -430,24 +414,49 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
+    app.kubernetes.io/name: memcached
     security.istio.io/tlsMode: istio
   ports:
-  # Prometheus
-  - name: tcp-controller-metrics
-    port: 8080
-    targetPort: 8080
-  # Prometheus
-  - name: tcp-query
-    port: 9090
-    targetPort: 9090
   # Prometheus
   - name: tcp-memcached-metrics
     port: 9150
     targetPort: 9150
-  # thanos-query, receive router
-  - name: tcp-store-api
-    port: 10901
-    targetPort: 10901
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct-query
+  namespace: thanos
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: thanos-query
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-query
+    port: 9090
+    targetPort: 9090
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct-receive-router
+  namespace: thanos
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/component: thanos-receive-router
+    security.istio.io/tlsMode: istio
+  ports:
   # Prometheus
   - name: tcp-thanos-metrics
     port: 10902
