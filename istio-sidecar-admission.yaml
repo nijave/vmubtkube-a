@@ -55,6 +55,7 @@ spec:
         'default/webhook-txt-dnsimple',
         'media/bgutil-provider',
         'media/cross-seed',
+        'media/jellyfin',
         'media/prowlarr',
         'media/radarr',
         'media/rtorrent',

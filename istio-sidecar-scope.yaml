@@ -112,6 +112,7 @@ spec:
     - "immich/mesh-direct.immich.svc.cluster.local"
     - "immich/immich-server-headless.immich.svc.cluster.local"
     - "media/mesh-direct.media.svc.cluster.local"
+    - "media/jellyfin.media.svc.cluster.local"
     - "nats/mesh-direct.nats.svc.cluster.local"
     - "projectcontour/mesh-direct.projectcontour.svc.cluster.local"
     - "rustfs/mesh-direct.rustfs.svc.cluster.local"
