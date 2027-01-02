@@ -25,6 +25,8 @@ pick this up without re-deriving the analysis.
 - Ingestor config is already lean: `--tsdb.retention=6h`,
   `--enable-auto-gomemlimit`, `--tsdb.memory-snapshot-on-shutdown`,
   `--tsdb.out-of-order.time-window=30m`, exemplars disabled.
+  The snapshot flag caused a full disk and must go:
+  [thanos-receive-snapshot-corruption.md](thanos-receive-snapshot-corruption.md).
 - Remote-write filtering lives in `application.kube-prometheus.yaml` under
   `prometheusSpec.remoteWrite[0].writeRelabelConfigs`.
 
