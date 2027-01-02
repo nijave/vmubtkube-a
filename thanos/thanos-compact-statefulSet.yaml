@@ -59,6 +59,7 @@ spec:
         - --retention.resolution-raw=14d
         - --retention.resolution-5m=14d
         - --retention.resolution-1h=1825d
+        # The store's --ignore-deletion-marks-delay must be half of this.
         - --delete-delay=1h
         - --block-files-concurrency=2
         - --compact.concurrency=1
