@@ -79,23 +79,21 @@ replication factor of 3 covers one missing ingestor, so restart one at a time.
 **Not prevented:** the out-of-memory kills, and a disk that fills because
 compaction fails for a different reason.
 
-**Do not only remove the flag and roll out.** The data on the volumes can already
-have refs with two series. In the tests, the first start without the flag lost 300
-of 800 series from the index, or compaction failed again. Each ingestor must start
-one time with an empty data directory:
+**The first start without the flag has a risk.** The data on the volume can already
+have refs with two series. In the tests, this start lost 300 of 800 series from the
+index after a clean stop, and compaction failed again after a crash.
 
-1. Remove the flag, and set `updateStrategy: OnDelete` so that the merge does not
-   restart the pods. This also needs the Argo CD sync option `Replace=true` on the
-   StatefulSet, because server-side apply cannot remove the default `rollingUpdate`.
-2. For one ingestor at a time, make sure that its finished blocks are uploaded.
-   Set the reclaim policy of its volume to `Retain`. Then delete the claim and the
+ingestor-1 got a new empty volume on 2027-01-02. The other ingestors got the change
+with a normal rollout, because a replication factor of 3 covers one damaged
+ingestor. If one of them shows a sign from the next section, give it an empty
+volume:
+
+1. Make sure that its finished blocks are uploaded and that the other ingestors are
+   ready.
+2. Set the reclaim policy of its volume to `Retain`. Then delete the claim and the
    pod.
-3. Before the next one, make sure that the pod is ready, receives samples and has
-   uploaded a block.
-4. Set `updateStrategy` back to `RollingUpdate` and remove `Replace=true`. Delete the old volumes when you do
-   not need them.
-
-Until this is complete, do not restart or evict a healthy ingestor.
+3. Make sure that the pod is ready and receives samples. The routers can need two
+   minutes to use it again.
 
 ## Find it early
 
