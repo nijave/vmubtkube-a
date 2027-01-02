@@ -84,8 +84,12 @@ metadata:
 spec:
   type: ClusterIP
   ports:
+  # TCP, so that the sidecar of a client selects this Service by address. With
+  # HTTP it would use the Host header, and a client that uses the k8s.somemissing.info
+  # name would connect without mTLS.
   - name: http
     port: 80
+    appProtocol: tcp
     targetPort: http
   - name: metrics
     port: 9707
@@ -93,6 +97,13 @@ spec:
   selector:
     app.kubernetes.io/component: prowlarr
     app.kubernetes.io/name: arr
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prowlarr
+  namespace: media
+automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -115,13 +126,15 @@ spec:
       labels:
         app.kubernetes.io/component: prowlarr
         app.kubernetes.io/name: arr
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: prowlarr
       securityContext:
         seccompProfile:
           type: RuntimeDefault
       containers:
       - name: prowlarr
-        image: lscr.io/linuxserver/prowlarr:latest@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f
+        image: lscr.io/linuxserver/prowlarr:latest@sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae
         env:
         - name: TZ
           value: Etc/UTC

@@ -85,6 +85,13 @@ spec:
       decodingStrategy: None
       metadataPolicy: None
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: unpackerr
+  namespace: media
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -108,7 +115,9 @@ spec:
       labels:
         app.kubernetes.io/component: unpackerr
         app.kubernetes.io/name: arr
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: unpackerr
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -125,6 +134,10 @@ spec:
           value: Etc/UTC
         - name: UN_DEBUG
           value: "true"
+        # Empty listen_addr disables the HTTP server/UI/API that v1.0+
+        # enables by default (we don't use the UI or metrics).
+        - name: UN_WEBSERVER_LISTEN_ADDR
+          value: ""
         - name: UN_SONARR_0_URL
           value: http://sonarr.media.svc.cluster.local
         - name: UN_SONARR_0_PATHS_0

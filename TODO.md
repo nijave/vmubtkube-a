@@ -406,6 +406,158 @@ annotations/labels, which promtool does not check), `promql/vector_matching`,
   `# renovate:` annotation and add it to the pre-commit hook's tool list next
   to promtool.
 
+## 17. Create Helm chart for shared kube-rbac-proxy setup
+
+`etcd-metrics-proxy.yaml` and `kube-proxy-metrics-proxy.yaml` (PRs #2108 and
+#2109) are near copies: ServiceAccount, `system:auth-delegator` binding,
+Certificate, host-network DaemonSet and ServiceMonitor. Every fix or
+kube-rbac-proxy bump has to land in each file.
+
+- Put the common parts in one local chart. Values per target: name, upstream
+  URL, metrics and health ports, node selector, tolerations, `serverName` and
+  relabelings.
+- Keep the object names and the DaemonSet selectors, so that the switch does not
+  recreate anything. Compare the rendered output with the live manifests first.
+- Make the `EtcdMetricsMissing` alert optional: only etcd has one.
+- node-exporter stays out: its own chart already has `kubeRBACProxy`.
+- Check that Renovate still finds the image in the chart's values, and that the
+  CI mirror step still copies it (item 18).
+
+## 18. Switch OCI image mirror to use comments instead of complicated parsing
+
+`.ci/mirror-images.sh` works out what to copy from several places: the
+`registryAliases`, `packageRules[].registryUrls` and `ignoreDeps` in
+`renovate.json`, the `# renovate:` annotations, a regex over added diff lines,
+and a yq expression for charts that split the image into `registry:`,
+`repository:` and `tag:`. Each new chart layout needs another case.
+
+- Make a comment next to the image the only source: upstream registry, path and
+  tag. Reuse the `# renovate: datasource=docker registryUrl=... depName=...`
+  annotation if possible, so that Renovate and the mirror read the same line.
+- Annotate the mirrored images that have no comment today, then remove the
+  `renovate.json` lookups and the yq parsing.
+- Fail CI on a `registry.apps.nickv.me` image without a comment. Otherwise a
+  forgotten comment only shows up as a failed pull in the cluster.
+- Keep the skip for locally built images (`datasource=custom.*`).
+- Extend `.ci/test/mirror-images-test.sh` first, and dry-run Renovate to confirm
+  that updates still work.
+
+## 19. Move Jellyfin into the mesh
+
+Jellyfin has no sidecar yet, so calls from Sonarr, Radarr and Prometheus to it
+are plaintext and no `AuthorizationPolicy` applies. The privileged init container
+`enable-bbr` is no obstacle: `istio-require-sidecar` does not check privileges.
+Its sysctls apply to the whole network namespace, so also to the sidecar, which
+then holds the connections to the clients. One thing to solve first:
+
+- **Client address**: behind the sidecar, Jellyfin sees a loopback address for
+  every client. It then takes remote clients for local ones: "allow remote
+  connections" and the remote bitrate limits, global and per user, no longer
+  apply, and the activity log loses the addresses. Decide if that is acceptable.
+  Excluding 8096 from the sidecar keeps the address, but then the mesh does not
+  protect the port.
+
+The policy needs the same two rules as the arr apps
+(`istio-authorizationpolicy-media.yaml`): Sonarr and Radarr by name, and LAN
+clients without an identity. Measure throughput and CPU for a high-bitrate stream
+through the sidecar.
+
+## 20. Enable unpackerr metrics and scraping once it's on the mesh
+
+PR #2130 turned off unpackerr's HTTP server (`UN_WEBSERVER_LISTEN_ADDR: ""`),
+which also serves `/metrics`. Do this after PR #2111 gives it a sidecar.
+
+- Set the listen address again (`0.0.0.0:5656`) and `UN_WEBSERVER_METRICS`. The
+  same port serves the web UI and the API, so set `UN_WEBSERVER_UI_PASSWORD`
+  from Bitwarden: without it, unpackerr writes a temporary password to its log.
+- A scrape needs an API key with the permission `system:metrics:read`. Create a
+  key with only that role in Bitwarden and give it to unpackerr and Prometheus.
+- Add an `AuthorizationPolicy` that lets only `prom-kp-prometheus` reach 5656, and
+  add the port to `mesh-direct` in `media`, because Prometheus scrapes the pod IP.
+- Add a Service and a ServiceMonitor, then an alert for failed extractions.
+
+## 21. Unpin `aminueza/minio` from 3.38.x once the RustFS fix ships (from the 2026-12-24 sleep-store backup work)
+
+The OpenTofu `aminueza/minio` provider is pinned to `~> 3.38.6` (madmin-go v3)
+in `rustfs-config/tofu/main.tf` and `rustfs-config/tofu-vmubthh01/main.tf`
+(PR #1974, `abcb135`), and `renovate.json` holds it there with
+`allowedVersions: "/^3\.38\./"` on `aminueza/minio`, so Renovate proposes no
+bump until that rule is gone. 3.39+ (madmin-go v4) serializes an `insecureTLS`
+bool on replication remote targets; RustFS 1.1.0's `RemoteTargetRequest` has
+`#[serde(deny_unknown_fields)]` and only knows `skipTlsVerify`, so
+`set-remote-target` fails with `unknown field 'insecureTLS'`
+(rustfs/rustfs#10932). The pin is described in `rustfs-config/README.md`
+(`## The bucket list`, entry `minio_s3_bucket.managed`) and in the comment on
+`main.tf`.
+
+rustfs/rustfs#10948 (merged 2026-12-30) accepts `insecureTLS` as an alias for
+`skipTlsVerify`, emits it on `list-remote-targets` readback, and handles
+madmin-go v4's `?update=true&tls=true` flag. No tag contains it yet: the latest
+release is 1.1.0 (2026-12-18), which is what `application.rustfs.yaml`
+(`targetRevision`) and all four pods run. `vmubthh01` runs `rustfs:latest`
+under podman auto-update, so it picks the fix up on its own.
+
+When a RustFS release after 1.1.0 lands:
+
+- Bump `targetRevision` in `application.rustfs.yaml` (and the
+  `rustfs/rustfs:1.1.0` pin in `woodpecker/rustfs.woodpecker.yaml`), let the
+  replication targets round-trip against the new version, and confirm the
+  `rustfs-config-reconcile` and `rustfs-vmubthh01-config-reconcile` Jobs still
+  run `Complete`.
+- Remove the `aminueza/minio` `allowedVersions` rule in `renovate.json`, the
+  `~> 3.38.6` pins with their comments in both `tofu/main.tf` files, and the
+  pin paragraph in `rustfs-config/README.md`.
+- Re-run `tofu init -upgrade` in `rustfs-config/tofu/` and
+  `rustfs-config/tofu-vmubthh01/` to move the lockfiles off 3.38.x, then check
+  that `tofu plan` is a no-op against both stores.
+- `docs/superpowers/specs/2026-12-04-rustfs-vmubthh01-config-design.md` still
+  names `~> 3.48.0`; it predates the pin and is stale either way.
+
+## 22. SABnzbd login/password using mittwald to generate, if possible
+
+The SABnzbd web UI has no login, so everybody on the LAN can use it. The API key
+protects only the API.
+
+- Generate the password in a Secret with the annotation
+  `secret-generator.v1.mittwald.de/autogenerate: password`, as `rtorrent.yaml`
+  and `searxng.yaml` do.
+- SABnzbd reads `username` and `password` from `sabnzbd.ini` on the
+  `sabnzbd-data` volume and rewrites that file itself. Check if the image can take
+  them from the environment. If not, write them into the file with an init
+  container before SABnzbd starts, and leave the other settings alone.
+- Mittwald generates the password once. To rotate it, regenerate the Secret and
+  restart the pod, so that the init container writes the new value.
+- Sonarr, Radarr and Prowlarr use the API key. Confirm that they still work after
+  the change.
+- The liveness and readiness probes request `/`. Check what it returns with a login.
+- Update the comment in `istio-authorizationpolicy-media.yaml` that says the UI is
+  open.
+
+## 23. Combine per-type manifests into per-application files
+
+Resources of one application are spread over files by type, such as
+`istio-authorizationpolicy-<app>.yaml`. Put AuthorizationPolicies, HTTPProxies,
+Certificates, ExternalSecrets, backups and similar resources next to the
+application that they belong to, and in the same Argo CD app. PRs #2162 and #2163
+do this for the mesh objects of SnappyMail and Vikunja.
+
+- **Plain manifests:** one multi-document file per application. An application that
+  the root app deploys stays in the root app, so only the file changes.
+- **Helm or Kustomize:** put the supporting manifests in the same chart or
+  kustomization (`additionalObjects`, `extraObjects`, or a `resources` entry), so
+  that the application's own Argo CD app deploys them.
+- **Moving an object to another Argo CD app takes two merges.** First add
+  `argocd.argoproj.io/sync-options: Prune=false` to the live object, then move it.
+  Otherwise the root app can delete it before the other app adopts it. Without
+  its AuthorizationPolicy, the default deny closes the application.
+- Split `istio-authorizationpolicy-media.yaml` into the files of the applications.
+  Keep the overview of who calls whom in one place.
+- Resources that cover several applications stay shared: the mesh-wide default
+  deny, `istio-sidecar-admission.yaml`, `istio-sidecar-scope.yaml` and
+  `istio-mesh-direct.yaml`.
+- Compare the rendered objects before and after each move. Only the Argo CD
+  tracking metadata may change.
+
 ## Skipped (deliberately, 2026-07-05)
 
 - **Rendered-manifests pattern** (commit flat rendered YAML to a separate

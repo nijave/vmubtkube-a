@@ -84,12 +84,23 @@ metadata:
 spec:
   type: ClusterIP
   ports:
+  # TCP, so that the sidecar of a client selects this Service by address. With
+  # HTTP it would use the Host header, and a client that uses the k8s.somemissing.info
+  # name would connect without mTLS.
   - name: http
     port: 80
+    appProtocol: tcp
     targetPort: http
   selector:
     app.kubernetes.io/component: sabnzbd
     app.kubernetes.io/name: arr
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sabnzbd
+  namespace: media
+automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -112,13 +123,15 @@ spec:
       labels:
         app.kubernetes.io/component: sabnzbd
         app.kubernetes.io/name: arr
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: sabnzbd
       securityContext:
         seccompProfile:
           type: RuntimeDefault
       containers:
       - name: sabnzbd
-        image: lscr.io/linuxserver/sabnzbd:latest@sha256:361b58afad0cd626c467b70ee96380e8d06b7770146d5013271245fa3cc9590a
+        image: lscr.io/linuxserver/sabnzbd:latest@sha256:dfadf85afbfbc13e93454e6f281cfdfc0ede61f91430274c095d35905862466b
         # command: [sleep, infinity]
         env:
         - name: TZ

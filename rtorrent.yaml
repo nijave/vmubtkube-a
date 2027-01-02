@@ -288,6 +288,104 @@ data:
     network.send_buffer.size.set    = 16M
     network.xmlrpc.size_limit.set = 4M
 ---
+# The sidecar of this pod takes only the exporter's port (annotations on the
+# Deployment). The objects up to the Deployment must exist before the pod: a
+# custom resource is applied after a Deployment by default.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rtorrent
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+automountServiceAccountToken: false
+---
+# The mesh label of the pod makes the sidecars of Sonarr, Radarr and cross-seed
+# use mTLS for every port, but the pod's sidecar does not serve these two.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: rtorrent-rpc
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  host: rtorrent-rpc.media.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: DISABLE
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: flood
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  host: flood.media.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: DISABLE
+---
+# The outbound traffic of this pod is not captured, so its sidecar needs no
+# destinations. Without this, it would look up the tracing endpoint, an internal
+# name, through the VPN.
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: rtorrent
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  workloadSelector:
+    labels:
+      app.kubernetes.io/component: rtorrent
+      app.kubernetes.io/name: rtorrent
+  egress:
+  - hosts:
+    - "~/*"
+---
+# The sidecar starts before gluetun. By default it then looks for the metadata
+# server of a cloud, and its DNS query leaves outside the tunnel.
+apiVersion: networking.istio.io/v1beta1
+kind: ProxyConfig
+metadata:
+  name: rtorrent
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: rtorrent
+      app.kubernetes.io/name: rtorrent
+  environmentVariables:
+    CLOUD_PLATFORM: none
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: rtorrent-allow
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: rtorrent
+      app.kubernetes.io/name: rtorrent
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/monitoring/sa/prom-kp-prometheus
+    to:
+    - operation:
+        ports: ["9135"]
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -311,7 +409,22 @@ spec:
       labels:
         app.kubernetes.io/component: rtorrent
         app.kubernetes.io/name: rtorrent
+        sidecar.istio.io/inject: "true"
+      annotations:
+        # The sidecar takes only the exporter's port. All other traffic, in and
+        # out, stays with gluetun and its kill switch. istio-require-sidecar
+        # allows exactly these values for this pod.
+        traffic.sidecar.istio.io/includeInboundPorts: "9135"
+        traffic.sidecar.istio.io/includeOutboundIPRanges: ""
     spec:
+      serviceAccountName: rtorrent
+      # The pod's resolvers are public and behind the tunnel, so the sidecar finds
+      # istiod here. This is the ClusterIP of istio-system/istiod. If that Service
+      # is created again, change it, or this pod does not start.
+      hostAliases:
+      - ip: 192.168.210.106
+        hostnames:
+        - istiod.istio-system.svc
       # No user namespace: NFS volumes do not support idmap mounts, so the
       # torrent-media PVC cannot mount under userns. Kernelspace WireGuard
       # in upstream gluetun >= v3.41 needs no /dev/net/tun, so the forked
@@ -341,7 +454,7 @@ spec:
       # after reloader restarts the pod. The password never appears in
       # argv (piped to openssl's stdin).
       - name: rtorrent-init
-        image: ghcr.io/hotio/rflood:release-0.16.33@sha256:604b59f7db7fcd34c9537b15349f7e074ec8dede1686a669ac436e2f7fae3b36
+        image: ghcr.io/hotio/rflood:release-0.16.33@sha256:1348e0461f005255a9f747378b72920ce8f666b2f7593796bbbc79ea3997d237
         command:
         - sh
         - -c
@@ -421,9 +534,12 @@ spec:
           value: cloudflare.com:443,google.com:443
         # In-cluster traffic to the Services DNATs into the netns and
         # traverses gluetun's INPUT chain; without these allows every
-        # Service blackholes. Health server, nginx RPC2, Flood, exporter.
+        # Service blackholes. nginx RPC2, Flood, and the sidecar: 15006 (captured
+        # connections to the exporter), 15020 (kubelet probes of all containers,
+        # metrics), 15021 (its readiness). Do not add the exporter's 9135: a
+        # connection that the sidecar did not capture must be dropped here.
         - name: FIREWALL_INPUT_PORTS
-          value: "9999,5000,3000,9135"
+          value: "5000,3000,15006,15020,15021"
         - name: FIREWALL_OUTBOUND_SUBNETS
           value: 172.16.0.0/22,192.168.208.0/20,192.168.224.0/20,192.168.240.0/28
         envFrom:
@@ -476,7 +592,7 @@ spec:
         # version the VM runs — with Flood bundled and nginx serving
         # /RPC2. s6-overlay starts as root and drops to PUID/PGID (hotio),
         # so runAsUser is deliberately not set here.
-        image: ghcr.io/hotio/rflood:release-0.16.33@sha256:604b59f7db7fcd34c9537b15349f7e074ec8dede1686a669ac436e2f7fae3b36
+        image: ghcr.io/hotio/rflood:release-0.16.33@sha256:1348e0461f005255a9f747378b72920ce8f666b2f7593796bbbc79ea3997d237
         env:
         - name: PUID
           value: "1002"
@@ -544,7 +660,7 @@ spec:
             memory: 4Gi
             cpu: 2000m
       - name: rtorrent-exporter
-        image: docker.io/aauren/rtorrent-exporter:v1.11.0@sha256:399817340a9be5e7592b79b1f5fb92450c05e9bcb057a00dc3270ca10ac92134
+        image: docker.io/aauren/rtorrent-exporter:v1.12.0@sha256:638ea26bcf63a303c5703a975d7ec005bcacb350cfd730854f9fa8bafcf37f67
         command: ["/rtorrent-exporter"]
         args:
         - --rtorrent.addr=http://127.0.0.1:5000/RPC2

@@ -116,7 +116,7 @@ spec:
                     topologyKey: kubernetes.io/hostname
           containers:
             - name: clickhouse-keeper
-              image: clickhouse/clickhouse-keeper:26.12.10.4-alpine
+              image: clickhouse/clickhouse-keeper:26.12.14.7-alpine
               imagePullPolicy: IfNotPresent
               resources:
                 requests:
@@ -301,7 +301,7 @@ spec:
                     topologyKey: kubernetes.io/hostname
           containers:
             - name: clickhouse
-              image: clickhouse/clickhouse-server:26.12.10.4-alpine
+              image: clickhouse/clickhouse-server:26.12.14.7-alpine
               imagePullPolicy: IfNotPresent
               env:
                 # For clickhouse-client in this container (kubectl exec).
@@ -539,7 +539,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: seed
-          image: clickhouse/clickhouse-server:26.12.10.4-alpine
+          image: clickhouse/clickhouse-server:26.12.14.7-alpine
           command: ["/bin/sh", "/seed/seed.sh"]
           env:
             - name: SQL_REF

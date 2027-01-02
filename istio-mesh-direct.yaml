@@ -12,12 +12,14 @@
 #   Thanos              store and receive endpoints, found through DNS
 #
 # For a headless Service with a TCP port, istiod gives each proxy one listener
-# per pod IP. One headless Service `mesh-direct` per namespace therefore makes
+# per pod IP. One headless Service `mesh-direct` in a namespace therefore makes
 # the listed ports reachable by pod IP, and the DestinationRule turns on mTLS
 # there. No pod IP or CIDR is written in this file.
 #
 #   - The selector is a label that the sidecar injector sets. A pod without a
-#     sidecar is not selected.
+#     sidecar is not selected. In `default` and `immich`, a second label limits
+#     it to the database: a pod that has its own headless Service must not be in
+#     `mesh-direct` too.
 #   - Port names start with `tcp-` on purpose: only a TCP port gets listeners
 #     per pod IP. `port` must equal the container port.
 #   - The application's own Service must be older than `mesh-direct`. When two
@@ -28,10 +30,14 @@
 #     connected to a pod that is not Ready.
 #   - Nothing resolves the Service name. It only configures the proxies.
 #
-# When a policy with `principals` protects a new port and the caller uses the
-# pod IP, add the port here. If the caller is in another namespace, it also needs
-# this Service in its scope (istio-sidecar-scope.yaml) and in `exportTo`. Without
-# them the caller is denied, not let through.
+# For a new application, prefer one headless Service of its own over a port here
+# (docs/istio-sidecar-runbook.md, "Callers that use the pod IP").
+#
+# When a policy with `principals` protects a new port, the caller uses the pod IP
+# and the application's Service cannot be headless, add the port here. If the
+# caller is in another namespace, it also needs this Service in its scope
+# (istio-sidecar-scope.yaml) and in `exportTo`. Without them the caller is denied,
+# not let through.
 #
 # `subjectAltNames` lists the ServiceAccounts behind a `mesh-direct` with several
 # of them. Without the list, istiod 1.32.2 derives it from the running pods, but
@@ -51,21 +57,14 @@ metadata:
   namespace: default
   annotations:
     # The other proxies do not need these listeners.
-    networking.istio.io/exportTo: ".,cnpg-system,monitoring,projectcontour"
+    networking.istio.io/exportTo: ".,cnpg-system,monitoring"
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
+    cnpg.io/podRole: instance
     security.istio.io/tlsMode: istio
   ports:
-  # Contour
-  - name: tcp-vikunja
-    port: 3456
-    targetPort: 3456
-  # Contour
-  - name: tcp-paseo
-    port: 6767
-    targetPort: 6767
   # CNPG operator, other instances
   - name: tcp-cnpg-status
     port: 8000
@@ -186,29 +185,18 @@ metadata:
   namespace: immich
   annotations:
     # The other proxies do not need these listeners.
-    networking.istio.io/exportTo: ".,cnpg-system,monitoring,projectcontour"
+    networking.istio.io/exportTo: ".,cnpg-system,monitoring"
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
+    cnpg.io/podRole: instance
     security.istio.io/tlsMode: istio
   ports:
-  # Contour
-  - name: tcp-immich
-    port: 2283
-    targetPort: 2283
   # CNPG operator, other instances
   - name: tcp-cnpg-status
     port: 8000
     targetPort: 8000
-  # Prometheus
-  - name: tcp-metrics-api
-    port: 8081
-    targetPort: 8081
-  # Prometheus
-  - name: tcp-metrics-ms
-    port: 8082
-    targetPort: 8082
   # Prometheus
   - name: tcp-cnpg-metrics
     port: 9187
@@ -224,6 +212,67 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh-direct
+  namespace: media
+  annotations:
+    # The other proxies do not need these listeners.
+    networking.istio.io/exportTo: ".,monitoring"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    security.istio.io/tlsMode: istio
+  ports:
+  # Prometheus
+  - name: tcp-exportarr
+    port: 9707
+    targetPort: 9707
+  # Prometheus
+  - name: tcp-rtorrent-metrics
+    port: 9135
+    targetPort: 9135
+  # Web UIs. Their policies let in clients without an identity, so a mesh pod that
+  # connects to the pod IP must keep its own, or it gets in as a LAN client.
+  - name: tcp-radarr
+    port: 7878
+    targetPort: 7878
+  - name: tcp-sabnzbd
+    port: 8080
+    targetPort: 8080
+  - name: tcp-sonarr
+    port: 8989
+    targetPort: 8989
+  - name: tcp-prowlarr
+    port: 9696
+    targetPort: 9696
+  - name: tcp-sonarr-https
+    port: 9898
+    targetPort: 9898
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: mesh-direct
+  namespace: media
+spec:
+  host: mesh-direct.media.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+      subjectAltNames:
+      - spiffe://cluster.local/ns/media/sa/bgutil-provider
+      - spiffe://cluster.local/ns/media/sa/cross-seed
+      - spiffe://cluster.local/ns/media/sa/prowlarr
+      - spiffe://cluster.local/ns/media/sa/radarr
+      - spiffe://cluster.local/ns/media/sa/rtorrent
+      - spiffe://cluster.local/ns/media/sa/sabnzbd
+      - spiffe://cluster.local/ns/media/sa/sonarr
+      - spiffe://cluster.local/ns/media/sa/unpackerr
+      - spiffe://cluster.local/ns/media/sa/yt-dlp
 ---
 apiVersion: v1
 kind: Service
@@ -479,25 +528,6 @@ spec:
   trafficPolicy:
     tls:
       mode: ISTIO_MUTUAL
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: mesh-direct
-  namespace: sleep-analyzer
-  annotations:
-    # The other proxies do not need these listeners.
-    networking.istio.io/exportTo: ".,projectcontour"
-spec:
-  clusterIP: None
-  publishNotReadyAddresses: true
-  selector:
-    security.istio.io/tlsMode: istio
-  ports:
-  # Contour
-  - name: tcp-sleep-web
-    port: 8080
-    targetPort: 8080
 ---
 apiVersion: networking.istio.io/v1
 kind: DestinationRule

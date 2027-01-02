@@ -14,6 +14,8 @@ spec:
   replicas: 5
   podManagementPolicy: "Parallel"
   minReadySeconds: 15
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app.kubernetes.io/component: database-write-hashring
@@ -79,7 +81,6 @@ spec:
         - --tsdb.path=/var/thanos/receive
         - --tsdb.retention=6h
         - --tsdb.max-retention-bytes=15GB
-        - --tsdb.memory-snapshot-on-shutdown
         - --tsdb.too-far-in-future.time-window=5m
         - --tsdb.out-of-order.time-window=30m
         # - --label=prometheus_replica="$(NAME)"

@@ -107,6 +107,12 @@
       "allowedVersions": "/^3\\.38\\./"
     },
     {
+      "description": "kube-rbac-proxy in the node-exporter chart values: tracked by the custom regex manager through quay.io. The helm-values manager would look it up on the LAN mirror, which Renovate cannot reach.",
+      "matchManagers": ["helm-values"],
+      "matchPackageNames": ["registry.apps.nickv.me/brancz/kube-rbac-proxy"],
+      "enabled": false
+    },
+    {
       "description": "Group WeKnora chart vendir ref and frontend image bumps together",
       "matchPackageNames": ["Tencent/WeKnora", "wechatopenai/weknora-ui"],
       "groupName": "weknora"
@@ -360,6 +366,12 @@
       "matchPackageNames": ["ghcr.io/nijave/otel-agent-trace-connector"],
       "versioning": "semver",
       "ignoreUnstable": false
+    },
+    {
+      "description": "webhook-txt-dnsimple: built by the GitHub workflow of nijave/webhook-txt-dnsimple, mirrored from ghcr.io; latest = newest build of main, tracked by digest",
+      "matchPackageNames": ["nijave/webhook-txt-dnsimple"],
+      "pinDigests": true,
+      "versioning": "regex:^(?<major>latest)$"
     },
     {
       "description": "cpu-benchmark: self-built, rebuilt by hand rarely; latest is the only tag, tracked by digest",

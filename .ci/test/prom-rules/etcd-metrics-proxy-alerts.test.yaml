@@ -1,0 +1,27 @@
+# Unit tests for etcd-metrics-proxy.yaml's PrometheusRule.
+# Run: sh .ci/validate-prom-rules.sh
+rule_files: [kube-system/etcd-metrics-proxy-alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - name: a failing target is left to the etcd alerts of the chart
+    interval: 1m
+    input_series:
+      - series: 'up{job="kube-etcd",instance="n1:2381"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: EtcdMetricsMissing, exp_alerts: []}
+
+  - name: no targets at all
+    interval: 1m
+    input_series:
+      - series: 'up{job="kube-proxy",instance="n1:10249"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: EtcdMetricsMissing, exp_alerts: []}
+      - eval_time: 16m
+        alertname: EtcdMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: kube-etcd}
+            exp_annotations:
+              summary: "Prometheus has no etcd targets."
+              description: "No etcd member is scraped, so the other etcd alerts cannot fire. Check the DaemonSet etcd-metrics-proxy, the Secret etcd-metrics-proxy-tls and the Service prom-kp-kube-etcd in kube-system."

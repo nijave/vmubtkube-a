@@ -32,6 +32,7 @@ spec:
 
           while true; do
             if [ -f "$FEATURE_FILE" ]; then
+              chmod 0644 "$FEATURE_FILE"
               age=$(( $(date +%s) - $(stat -c %Y "$FEATURE_FILE") ))
               if [ "$age" -lt "$MAX_AGE" ]; then
                 echo "$(date -Iseconds): score still fresh (${age}s old), sleeping"
@@ -48,6 +49,7 @@ spec:
             if [ -n "$score" ] && [ "$score" -gt 0 ]; then
               tmp=$(mktemp /features.d/.cpu-benchmark.XXXXXX)
               echo "cpu-benchmark-score=$score" > "$tmp"
+              chmod 0644 "$tmp"
               mv "$tmp" "$FEATURE_FILE"
               echo "$(date -Iseconds): score=$score"
             else

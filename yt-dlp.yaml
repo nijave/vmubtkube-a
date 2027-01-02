@@ -41,12 +41,22 @@ metadata:
 spec:
   type: ClusterIP
   ports:
+  # TCP, like the arr Services: the client's sidecar selects this Service by
+  # address and not by the Host header.
   - name: http
     port: 4416
+    appProtocol: tcp
     targetPort: http
   selector:
     app.kubernetes.io/component: bgutil-provider
     app.kubernetes.io/name: yt-dlp
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bgutil-provider
+  namespace: media
+automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -67,7 +77,9 @@ spec:
       labels:
         app.kubernetes.io/component: bgutil-provider
         app.kubernetes.io/name: yt-dlp
+        sidecar.istio.io/inject: "true"
     spec:
+      serviceAccountName: bgutil-provider
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -103,6 +115,13 @@ spec:
             memory: 512Mi
             cpu: 500m
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yt-dlp
+  namespace: media
+automountServiceAccountToken: false
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -127,7 +146,11 @@ spec:
           labels:
             app.kubernetes.io/component: yt-dlp
             app.kubernetes.io/name: yt-dlp
+            # The sidecar is an init container with restartPolicy Always, so it
+            # stops when yt-dlp is done and the Job completes.
+            sidecar.istio.io/inject: "true"
         spec:
+          serviceAccountName: yt-dlp
           restartPolicy: Never
           securityContext:
             seccompProfile:
